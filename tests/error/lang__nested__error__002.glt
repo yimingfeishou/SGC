@@ -1,7 +1,7 @@
 // lang__nested__error__002.glt
 // expect error ER 0042
 
-generics Blob<T, int N> {
+generic Blob<T, int N> {
     struct Blob {
         T value
     }
@@ -10,7 +10,7 @@ generics Blob<T, int N> {
     }
 }
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int probe() {
         Blob<int, N + 1>.Blob b
         return b.tag()

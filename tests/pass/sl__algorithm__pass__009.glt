@@ -3,7 +3,7 @@
 // -1 -1 -1 false false 10 20 30
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 hash_table_generic<int, int>

@@ -8,6 +8,10 @@
 
 namespace gallt {
 
+    inline constexpr const char* kCompilerVersion = "0.5.0-1204 Preview";
+
+    inline constexpr const char* kCompilerBuildDate = "2026-12-04";
+
     enum class CommandMode {
         Compile,
         Help,
@@ -33,7 +37,7 @@ namespace gallt {
         CommandMode mode = CommandMode::Compile;
         std::string input;
         std::string output;
-        int optimization_level = 2;
+        int optimization_level = 0;
         int debug_symbols_level = 0;
         bool debug_mode = false;
         bool release_mode = false;
@@ -47,6 +51,7 @@ namespace gallt {
         std::optional<std::uint64_t> constexpr_depth;
         std::optional<std::uint64_t> constexpr_max_steps;
         std::optional<std::uint64_t> constexpr_max_integer_exponent;
+        std::optional<std::uint64_t> max_error_count;
         LinkerMode linker_mode = LinkerMode::Dynamic;
         bool optimization_level_explicit = false;
         bool debug_symbols_explicit = false;

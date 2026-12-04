@@ -1,0 +1,25 @@
+// lang__literal__pass__010.glt
+// expect output
+// 1 7 7 7 2 92 97 7
+
+generic Bell<T: string, T N> {
+    string get() {
+        return N
+    }
+}
+
+string echo(string value) const {
+    return value
+}
+
+const string folded_alert = echo("\a")
+const string alert_text = "\a"
+
+int main() {
+    string raw_alert = literal"\a"
+    output(builtin::strlen("\a"), " ", cast<int>('\a'), " ")
+    output(cast<int>(builtin::strcharat(alert_text, 0)), " ", cast<int>(builtin::strcharat(folded_alert, 0)), " ")
+    output(builtin::strlen(raw_alert), " ", cast<int>(builtin::strcharat(raw_alert, 0)), " ", cast<int>(builtin::strcharat(raw_alert, 1)))
+    output(" ", cast<int>(builtin::strcharat(Bell<string, "\a">.get(), 0)))
+    return 0
+}

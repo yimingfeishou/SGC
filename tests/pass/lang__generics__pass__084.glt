@@ -1,0 +1,16 @@
+// lang__generics__pass__084.glt
+// expect output
+// const int*|int* const|const int* const
+
+generic QualifiedName<T> {
+    string name() {
+        return T.typename
+    }
+}
+
+int main() {
+    output(QualifiedName<const int*>.name(), "|")
+    output(QualifiedName<int* const>.name(), "|")
+    output(QualifiedName<const int* const>.name())
+    return 0
+}

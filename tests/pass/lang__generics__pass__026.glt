@@ -3,7 +3,7 @@
 // 7 0
 // 4 5 6
 
-generics First<int... Ns> {
+generic First<int... Ns> {
     int first() {
         const if (Ns.empty) {
             return 0

@@ -1,9 +1,12 @@
 #include "constexpr_function.hpp"
+#include "builtin_catalog.hpp"
+#include "../common/literal.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <iostream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -14,89 +17,6 @@ using namespace gallt::AST;
 namespace gallt {
 
     namespace {
-
-        bool decode_escaped_text(std::string_view lexeme, char quote,
-            std::string& out) {
-            if (is_literal_string_lexeme(lexeme)) {
-                out.assign(literal_string_content(lexeme));
-                return true;
-            }
-
-            std::string_view content = lexeme;
-            if (content.size() >= 2 && content.front() == quote &&
-                content.back() == quote) {
-                content = content.substr(1, content.size() - 2);
-            }
-
-            out.clear();
-
-            for (std::size_t i = 0; i < content.size(); ++i) {
-                const char c = content[i];
-
-                if (c != '\\') {
-                    out.push_back(c);
-                    continue;
-                }
-
-                if (++i >= content.size()) { return false; }
-                const char escape = content[i];
-
-                switch (escape) {
-                case 'n': out.push_back('\n'); break;
-                case 't': out.push_back('\t'); break;
-                case 'r': out.push_back('\r'); break;
-                case 'b': out.push_back('\b'); break;
-                case 'f': out.push_back('\f'); break;
-                case 'v': out.push_back('\v'); break;
-                case '\\': out.push_back('\\'); break;
-                case '"': out.push_back('"'); break;
-                case '\'': out.push_back('\''); break;
-                case 'x': {
-                    int value = 0;
-                    int digits = 0;
-
-                    while (i + 1 < content.size() && digits < 2) {
-                        const char h = content[i + 1];
-                        int digit = -1;
-                        if (h >= '0' && h <= '9') {
-                            digit = h - '0';
-                        } else if (h >= 'a' && h <= 'f') {
-                            digit = h - 'a' + 10;
-                        } else if (h >= 'A' && h <= 'F') {
-                            digit = h - 'A' + 10;
-                        }
-                        if (digit < 0) { break; }
-                        ++i;
-                        value = value * 16 + digit;
-                        ++digits;
-                    }
-
-                    if (digits == 0) { return false; }
-                    out.push_back(static_cast<char>(value));
-                    break;
-                }
-                default:
-                    if (escape >= '0' && escape <= '7') {
-                        int value = escape - '0';
-                        int digits = 1;
-
-                        while (i + 1 < content.size() && digits < 3 &&
-                            content[i + 1] >= '0' && content[i + 1] <= '7') {
-                            ++i;
-                            value = value * 8 + (content[i] - '0');
-                            ++digits;
-                        }
-
-                        out.push_back(static_cast<char>(value));
-                    } else {
-                        out.push_back(escape);
-                    }
-                    break;
-                }
-            }
-
-            return true;
-        }
 
         bool decode_integer_literal(std::string_view lexeme, long long& out) {
             std::string_view text = Type::strip_integer_suffix(lexeme);
@@ -156,16 +76,6 @@ namespace gallt {
                 }
             }
             return std::string();
-        }
-
-        bool is_string_builtin_name(std::string_view name) {
-            return name == "strlen" || name == "strconcat" ||
-                name == "strcopy" || name == "strcompare" ||
-                name == "strcontains" || name == "strsubstr" ||
-                name == "strfind" || name == "strreplace" ||
-                name == "strupper" || name == "strlower" ||
-                name == "strtrim" || name == "strcharat" ||
-                name == "strsplitcount" || name == "strsplitget";
         }
 
     }
@@ -228,6 +138,28 @@ namespace gallt {
         return value;
     }
 
+    ConstexprValue ConstexprValue::make_reflect(
+        const AST::ReflectExpression* target) {
+        ConstexprValue value;
+        value.type = Type::make_reflect();
+        if (target != nullptr &&
+            target->target_kind == ReflectTargetKind::Type &&
+            target->has_type_target) {
+            value.reflected_type =
+                std::make_shared<Type>(target->target_type);
+        }
+        return value;
+    }
+
+    ConstexprValue ConstexprValue::make_reflect(
+        const AST::Type& type) {
+        ConstexprValue value;
+        value.type = Type::make_reflect();
+        value.reflected_type =
+            std::make_shared<Type>(type);
+        return value;
+    }
+
     bool ConstexprValue::as_bool() const {
         if (type.is_floating()) { return float_value != 0.0; }
         if (type.kind == TypeKind::String) { return !string_value.empty(); }
@@ -255,8 +187,24 @@ namespace gallt {
         return false;
     }
 
+    bool ConstexprInterpreter::report_resource_budget_exhausted() {
+        if (resource_budget_exhausted_) {
+            return false;
+        }
+
+        resource_budget_exhausted_ = true;
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            std::cerr
+                << "sgc: compile-time function expression resource budget exhausted\n";
+        }
+        return true;
+    }
+
     bool ConstexprInterpreter::step() {
         if (steps_ >= max_steps_) {
+            report_resource_budget_exhausted();
             return fail(ConstexprFailure::LimitExceeded);
         }
         ++steps_;
@@ -322,6 +270,16 @@ namespace gallt {
             return true;
         }
 
+        if (type.kind == TypeKind::Reflect) {
+            if (value.type.kind != TypeKind::Reflect ||
+                value.reflected_type == nullptr) {
+                return false;
+            }
+            out = value;
+            out.type = type;
+            return true;
+        }
+
         if (type.kind == TypeKind::String) {
             if (value.type.kind != TypeKind::String) { return false; }
             out = value;
@@ -376,6 +334,7 @@ namespace gallt {
         case TypeKind::Bool:
         case TypeKind::String:
         case TypeKind::Void:
+        case TypeKind::Reflect:
             return true;
         case TypeKind::Array:
             if (!type.array_size.has_value() || type.element_type == nullptr) {
@@ -599,8 +558,12 @@ namespace gallt {
             result = a % b;
             break;
         case ArithmeticOp::Power: {
-            if (b < 0 || static_cast<std::uint64_t>(b) >
-                max_integer_exponent_) {
+            if (b < 0) {
+                return fail(ConstexprFailure::Unsupported);
+            }
+
+            if (static_cast<std::uint64_t>(b) > max_integer_exponent_) {
+                report_resource_budget_exhausted();
                 return fail(ConstexprFailure::Unsupported);
             }
             result = 1;
@@ -867,10 +830,179 @@ namespace gallt {
         }
     }
 
+    bool ConstexprInterpreter::call_builtin(
+        std::string_view name,
+        const std::vector<ConstexprValue>& arguments,
+        ConstexprValue& out) {
+        const builtin_catalog::BuiltinFunctionInfo* info =
+            builtin_catalog::find_internal_function(name);
+        if (info == nullptr ||
+            !builtin_catalog::is_constexpr_callable(info->name)) {
+            return fail(ConstexprFailure::Unsupported);
+        }
+        return eval_string_builtin(std::string(info->name), arguments, out);
+    }
+
+    bool ConstexprInterpreter::eval_reflection_state(
+        const AST::Expression* expression,
+        ReflectionEvaluation& out, bool& recognized) {
+        recognized = false;
+        if (expression == nullptr) {
+            return false;
+        }
+
+        if (auto* reflection =
+            dynamic_cast<const ReflectExpression*>(expression)) {
+            AST::Type type;
+            if (reflection->target_kind == ReflectTargetKind::Type &&
+                reflection->has_type_target) {
+                type = reflection->target_type;
+            } else if (!host_.resolve_reflect_type ||
+                !host_.resolve_reflect_type(reflection, type)) {
+                return false;
+            }
+            recognized = true;
+            out = reflection_type_state(type);
+            return true;
+        }
+
+        if (auto* primary =
+            dynamic_cast<const PrimaryExpression*>(expression)) {
+            if (primary->kind != PrimaryExpression::Kind::Identifier) {
+                return true;
+            }
+            ConstexprValue* local =
+                lookup_local(primary->identifier);
+            if (local == nullptr ||
+                local->type.kind != TypeKind::Reflect ||
+                local->reflected_type == nullptr) {
+                return true;
+            }
+            recognized = true;
+            out = reflection_type_state(*local->reflected_type);
+            return true;
+        }
+
+        auto* post =
+            dynamic_cast<const PostfixExpression*>(expression);
+        if (post == nullptr ||
+            (post->op != PostfixExpression::Operator::Dot &&
+                post->op != PostfixExpression::Operator::Subscript)) {
+            return true;
+        }
+
+        ReflectionEvaluation base;
+        bool base_recognized = false;
+        if (!eval_reflection_state(
+            post->base.get(), base, base_recognized)) {
+            return false;
+        }
+        if (!base_recognized) {
+            ConstexprValue value;
+            if (!eval(post->base.get(), value)) {
+                return true;
+            }
+            if (value.type.kind != TypeKind::Reflect ||
+                value.reflected_type == nullptr) {
+                return true;
+            }
+            base = reflection_type_state(*value.reflected_type);
+        }
+        recognized = true;
+
+        const ReflectionStructLookup lookup =
+            [this](const AST::Type& type)
+                -> const AST::StructDefinition* {
+            const AST::Type& underlying =
+                reflection_underlying_type(type);
+            if (underlying.resolved_struct != nullptr) {
+                return underlying.resolved_struct;
+            }
+            return host_.lookup_struct
+                ? host_.lookup_struct(underlying.struct_name)
+                : nullptr;
+        };
+
+        if (post->op == PostfixExpression::Operator::Dot) {
+            out = reflection_apply_property(base,
+                post->member_name, lookup);
+            return true;
+        }
+
+        ConstexprValue index_value;
+        if (!eval(post->subscript_expr.get(), index_value)) {
+            return false;
+        }
+        ReflectionIndexValue index;
+        if (index_value.type.kind == TypeKind::String) {
+            index.kind = ReflectionIndexKind::String;
+            index.string_value = index_value.string_value;
+        } else if (index_value.type.is_integer()) {
+            index.kind = ReflectionIndexKind::Integer;
+            index.integer_value = index_value.as_integer();
+        } else {
+            out = base;
+            out.error = ReflectionPropertyError::IndexNotConstant;
+            out.query = post->member_name;
+            return true;
+        }
+        out = reflection_apply_index(base, index, lookup);
+        return true;
+    }
+
     bool ConstexprInterpreter::eval(const AST::Expression* expr,
         ConstexprValue& out) {
         if (expr == nullptr) { return fail(ConstexprFailure::Unsupported); }
         if (!step()) { return false; }
+
+        bool reflection_recognized = false;
+        ReflectionEvaluation reflected;
+        if (!eval_reflection_state(
+            expr, reflected, reflection_recognized)) {
+            return false;
+        }
+        if (reflection_recognized) {
+            if (reflected.error != ReflectionPropertyError::None) {
+                if (host_.reflection_error) {
+                    host_.reflection_error(
+                        reflected, expr->location);
+                }
+                return fail(ConstexprFailure::Unsupported);
+            }
+            if (reflected.state != ReflectionStateKind::Type &&
+                !reflected.has_value) {
+                ReflectionEvaluation incomplete = reflected;
+                incomplete.error =
+                    ReflectionPropertyError::Incomplete;
+                if (host_.reflection_error) {
+                    host_.reflection_error(
+                        incomplete, expr->location);
+                }
+                return fail(ConstexprFailure::Unsupported);
+            }
+            if (reflected.has_value) {
+                if (reflected.value.type.kind == TypeKind::String) {
+                    out = ConstexprValue::make_string(
+                        reflected.value.string_value);
+                } else if (reflected.value.type.kind == TypeKind::Bool) {
+                    out = ConstexprValue::make_bool(
+                        reflected.value.integer_value != 0);
+                } else {
+                    out = ConstexprValue::make_integer(
+                        reflected.value.integer_value,
+                        Type::make_int());
+                }
+            } else {
+                out = ConstexprValue::make_reflect(reflected.type);
+            }
+            return true;
+        }
+
+        const AST::FunctionDefinition* operator_function =
+            host_.resolve_operator ? host_.resolve_operator(expr) : nullptr;
+        if (operator_function != nullptr) {
+            return eval_operator(expr, operator_function, out);
+        }
 
         if (auto* primary = dynamic_cast<const PrimaryExpression*>(expr)) {
             return eval_primary(primary, out);
@@ -917,6 +1049,12 @@ namespace gallt {
                     return false;
                 }
                 break;
+            case AssignmentExpression::Operator::PercentAssign:
+                if (!apply_arithmetic(ArithmeticOp::Remainder, *target, right,
+                    result)) {
+                    return false;
+                }
+                break;
             case AssignmentExpression::Operator::AndAssign:
                 if (!apply_bitwise(BitwiseOp::And, *target, right, result)) {
                     return false;
@@ -956,8 +1094,23 @@ namespace gallt {
         }
 
         if (auto* expression = dynamic_cast<const LogicalOrExpression*>(expr)) {
-            bool left = false;
-            if (!evaluate_condition(expression->left.get(), left)) { return false; }
+            ConstexprValue left_value;
+            if (!eval(expression->left.get(), left_value)) { return false; }
+            const bool left = left_value.as_bool();
+            if (host_.operator_may_match_prefix &&
+                host_.operator_may_match_prefix(expr,
+                    { left_value })) {
+                ConstexprValue right_value;
+                if (!eval(expression->right.get(), right_value)) { return false; }
+                bool handled = false;
+                if (!try_eval_operator(expr, { left_value, right_value },
+                    out, handled)) {
+                    return false;
+                }
+                if (handled) { return true; }
+                out = ConstexprValue::make_bool(left || right_value.as_bool());
+                return true;
+            }
             if (left) { out = ConstexprValue::make_bool(true); return true; }
             bool right = false;
             if (!evaluate_condition(expression->right.get(), right)) { return false; }
@@ -966,8 +1119,23 @@ namespace gallt {
         }
 
         if (auto* expression = dynamic_cast<const LogicalAndExpression*>(expr)) {
-            bool left = false;
-            if (!evaluate_condition(expression->left.get(), left)) { return false; }
+            ConstexprValue left_value;
+            if (!eval(expression->left.get(), left_value)) { return false; }
+            const bool left = left_value.as_bool();
+            if (host_.operator_may_match_prefix &&
+                host_.operator_may_match_prefix(expr,
+                    { left_value })) {
+                ConstexprValue right_value;
+                if (!eval(expression->right.get(), right_value)) { return false; }
+                bool handled = false;
+                if (!try_eval_operator(expr, { left_value, right_value },
+                    out, handled)) {
+                    return false;
+                }
+                if (handled) { return true; }
+                out = ConstexprValue::make_bool(left && right_value.as_bool());
+                return true;
+            }
             if (!left) { out = ConstexprValue::make_bool(false); return true; }
             bool right = false;
             if (!evaluate_condition(expression->right.get(), right)) { return false; }
@@ -976,9 +1144,29 @@ namespace gallt {
         }
 
         if (auto* expression = dynamic_cast<const ConditionalExpression*>(expr)) {
-            bool condition = false;
-            if (!evaluate_condition(expression->condition.get(), condition)) {
+            ConstexprValue condition_value;
+            if (!eval(expression->condition.get(), condition_value)) {
                 return false;
+            }
+            const bool condition = condition_value.as_bool();
+            if (host_.operator_may_match_prefix &&
+                host_.operator_may_match_prefix(expr,
+                    { condition_value })) {
+                ConstexprValue then_value;
+                ConstexprValue else_value;
+                if (!eval(expression->then_expr.get(), then_value) ||
+                    !eval(expression->else_expr.get(), else_value)) {
+                    return false;
+                }
+                bool handled = false;
+                if (!try_eval_operator(expr,
+                    { condition_value, then_value, else_value }, out, handled)) {
+                    return false;
+                }
+                if (handled) { return true; }
+                out = condition ? std::move(then_value)
+                                : std::move(else_value);
+                return true;
             }
             return eval(condition ? expression->then_expr.get()
                                   : expression->else_expr.get(), out);
@@ -991,6 +1179,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
             return apply_arithmetic(
                 expression->op == AdditiveExpression::Operator::Plus
                     ? ArithmeticOp::Add : ArithmeticOp::Subtract,
@@ -1004,6 +1197,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
 
             switch (expression->op) {
             case MultiplicativeExpression::Operator::Multiply:
@@ -1023,6 +1221,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
             return apply_arithmetic(ArithmeticOp::Power, left, right, out);
         }
 
@@ -1033,6 +1236,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
 
             CompareOp op = CompareOp::Equal;
             switch (expression->op) {
@@ -1055,6 +1263,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
 
             BitwiseOp op = BitwiseOp::And;
             switch (expression->op) {
@@ -1072,6 +1285,11 @@ namespace gallt {
                 !eval(expression->right.get(), right)) {
                 return false;
             }
+            bool handled = false;
+            if (!try_eval_operator(expr, { left, right }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
             return apply_shift(expression->op == ShiftExpression::Operator::Left
                 ? ShiftOp::Left : ShiftOp::Right, left, right, out);
         }
@@ -1100,6 +1318,11 @@ namespace gallt {
 
             ConstexprValue operand;
             if (!eval(expression->operand.get(), operand)) { return false; }
+            bool handled = false;
+            if (!try_eval_operator(expr, { operand }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
             return apply_unary(static_cast<int>(expression->op), operand, out);
         }
 
@@ -1110,8 +1333,80 @@ namespace gallt {
         return fail(ConstexprFailure::Unsupported);
     }
 
+    bool ConstexprInterpreter::eval_operator(const AST::Expression* expr,
+        const AST::FunctionDefinition* function, ConstexprValue& out) {
+        std::vector<const AST::Expression*> operands;
+
+        if (auto* assignment = dynamic_cast<const AssignmentExpression*>(expr)) {
+            operands = { assignment->left.get(), assignment->right.get() };
+        } else if (auto* conditional = dynamic_cast<const ConditionalExpression*>(expr)) {
+            operands = { conditional->condition.get(), conditional->then_expr.get(),
+                conditional->else_expr.get() };
+        } else if (auto* logical = dynamic_cast<const LogicalOrExpression*>(expr)) {
+            operands = { logical->left.get(), logical->right.get() };
+        } else if (auto* logical = dynamic_cast<const LogicalAndExpression*>(expr)) {
+            operands = { logical->left.get(), logical->right.get() };
+        } else if (auto* comparison = dynamic_cast<const ComparisonExpression*>(expr)) {
+            operands = { comparison->left.get(), comparison->right.get() };
+        } else if (auto* additive = dynamic_cast<const AdditiveExpression*>(expr)) {
+            operands = { additive->left.get(), additive->right.get() };
+        } else if (auto* multiplicative =
+            dynamic_cast<const MultiplicativeExpression*>(expr)) {
+            operands = { multiplicative->left.get(), multiplicative->right.get() };
+        } else if (auto* power = dynamic_cast<const PowerExpression*>(expr)) {
+            operands = { power->left.get(), power->right.get() };
+        } else if (auto* bitwise = dynamic_cast<const BitwiseExpression*>(expr)) {
+            operands = { bitwise->left.get(), bitwise->right.get() };
+        } else if (auto* shift = dynamic_cast<const ShiftExpression*>(expr)) {
+            operands = { shift->left.get(), shift->right.get() };
+        } else if (auto* unary = dynamic_cast<const UnaryExpression*>(expr)) {
+            operands = { unary->operand.get() };
+        } else if (auto* postfix = dynamic_cast<const PostfixExpression*>(expr)) {
+            operands = { postfix->base.get() };
+
+            if (postfix->op == PostfixExpression::Operator::Subscript) {
+                operands.push_back(postfix->subscript_expr.get());
+            }
+        } else {
+            return fail(ConstexprFailure::Unsupported);
+        }
+
+        std::vector<ConstexprValue> arguments;
+        arguments.reserve(operands.size());
+
+        for (const AST::Expression* operand : operands) {
+            ConstexprValue value;
+            if (!eval(operand, value)) { return false; }
+            arguments.push_back(std::move(value));
+        }
+
+        if (function->parameters.size() != arguments.size()) {
+            return fail(ConstexprFailure::Unsupported);
+        }
+
+        return call(function, arguments, out);
+    }
+
+    bool ConstexprInterpreter::try_eval_operator(const AST::Expression* expr,
+        const std::vector<ConstexprValue>& arguments,
+        ConstexprValue& out, bool& handled) {
+        handled = false;
+        if (!host_.resolve_operator_overload) { return true; }
+
+        const AST::FunctionDefinition* function =
+            host_.resolve_operator_overload(expr, arguments);
+        if (function == nullptr) { return true; }
+
+        handled = true;
+        return call(function, arguments, out);
+    }
+
     bool ConstexprInterpreter::eval_primary(const PrimaryExpression* expr,
         ConstexprValue& out) {
+        if (expr->is_layout_type) {
+            return fail(ConstexprFailure::Unsupported);
+        }
+
         switch (expr->kind) {
         case PrimaryExpression::Kind::Literal: {
             const Token& token = expr->literal_token;
@@ -1137,7 +1432,8 @@ namespace gallt {
             }
             case TokenType::CharLiteral: {
                 std::string text;
-                if (!decode_escaped_text(token.lexeme, '\'', text)) {
+                if (!literal::decode_escaped_bytes(
+                    token.lexeme, '\'', false, text)) {
                     return fail(ConstexprFailure::Unsupported);
                 }
                 const long long value = text.empty()
@@ -1150,7 +1446,8 @@ namespace gallt {
                 return true;
             case TokenType::StringLiteral: {
                 std::string text;
-                if (!decode_escaped_text(token.lexeme, '"', text)) {
+                if (!literal::decode_escaped_bytes(
+                    token.lexeme, '"', false, text)) {
                     return fail(ConstexprFailure::Unsupported);
                 }
                 out = ConstexprValue::make_string(std::move(text));
@@ -1171,6 +1468,20 @@ namespace gallt {
             }
             return fail(ConstexprFailure::Unsupported);
         }
+        case PrimaryExpression::Kind::NamespaceQualified: {
+            std::string name;
+            for (const std::string& part : expr->qualified_path) {
+                if (!name.empty()) {
+                    name += "::";
+                }
+                name += part;
+            }
+            if (host_.lookup_constant &&
+                host_.lookup_constant(name, out)) {
+                return true;
+            }
+            return fail(ConstexprFailure::Unsupported);
+        }
         case PrimaryExpression::Kind::Parens:
             return eval(expr->paren_expr.get(), out);
         default:
@@ -1186,6 +1497,11 @@ namespace gallt {
             ConstexprValue index;
             if (!eval(expr->base.get(), base)) { return false; }
             if (!eval(expr->subscript_expr.get(), index)) { return false; }
+            bool handled = false;
+            if (!try_eval_operator(expr, { base, index }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
 
             if (base.type.kind != TypeKind::Array) {
                 return fail(ConstexprFailure::Unsupported);
@@ -1237,6 +1553,11 @@ namespace gallt {
             }
             ConstexprValue base;
             if (!eval(expr->base.get(), base)) { return false; }
+            bool handled = false;
+            if (!try_eval_operator(expr, { base }, out, handled)) {
+                return false;
+            }
+            if (handled) { return true; }
             if (!coerce(base, expr->cast_type, out)) {
                 return fail(ConstexprFailure::Unsupported);
             }
@@ -1267,7 +1588,9 @@ namespace gallt {
 
             if (auto* primary = dynamic_cast<const PrimaryExpression*>(
                 call->arguments[0].get())) {
-                if (primary->kind == PrimaryExpression::Kind::Identifier &&
+                if (primary->is_layout_type && host_.layout_of_type) {
+                    resolved = host_.layout_of_type(primary->layout_type, size, align);
+                } else if (primary->kind == PrimaryExpression::Kind::Identifier &&
                     host_.layout_of_name) {
                     resolved = host_.layout_of_name(primary->identifier, size,
                         align);
@@ -1298,8 +1621,30 @@ namespace gallt {
             arguments.push_back(std::move(value));
         }
 
-        if (is_string_builtin_name(name)) {
-            return eval_string_builtin(name, arguments, out);
+        if (name == "static_assert") {
+            if (arguments.empty() || arguments.size() > 2 ||
+                !arguments[0].type.is_arithmetic()) {
+                return fail(ConstexprFailure::Unsupported);
+            }
+            if (!arguments[0].as_bool()) {
+                const std::string message = arguments.size() > 1
+                    ? arguments[1].string_value : std::string();
+                if (host_.static_assertion_failed) {
+                    host_.static_assertion_failed(
+                        call->location, message);
+                }
+                return fail(ConstexprFailure::Unsupported);
+            }
+            out = ConstexprValue::make_void();
+            return true;
+        }
+
+        const builtin_catalog::BuiltinFunctionInfo* builtin =
+            builtin_catalog::find_internal_function(name);
+        if (builtin != nullptr &&
+            builtin_catalog::is_constexpr_callable(builtin->name)) {
+            return eval_string_builtin(std::string(builtin->name),
+                arguments, out);
         }
 
         const AST::FunctionDefinition* function = host_.resolve_function
@@ -1318,8 +1663,11 @@ namespace gallt {
         }
 
         const std::string name = display_text_of(call->base.get());
+        const builtin_catalog::BuiltinFunctionInfo* builtin =
+            builtin_catalog::find_internal_function(name);
         if (name.empty() || name == "size" || name == "align" ||
-            is_string_builtin_name(name)) {
+            (builtin != nullptr &&
+                builtin_catalog::is_constexpr_callable(builtin->name))) {
             return false;
         }
 

@@ -1,0 +1,12 @@
+// lang__generics__error__072.glt
+// expect error ER 0072
+
+generic Bad<file value> {
+    struct Box {
+        int value
+    }
+}
+
+int main() {
+    return 0
+}

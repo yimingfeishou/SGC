@@ -1,0 +1,14 @@
+// lang__reflect__pass__008.glt
+// expect output
+// void
+// 1
+// string
+// void(string)
+
+int main() {
+    output(reflect<void(string text)*>.return_type, "\n")
+    output(reflect<void(string text)*>.parameter_count, "\n")
+    output(reflect<void(string text)*>.parameter_type[0], "\n")
+    output(reflect<void(string text)*>.pointee_type, "\n")
+    return 0
+}

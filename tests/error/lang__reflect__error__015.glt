@@ -1,0 +1,12 @@
+// lang__reflect__error__015.glt
+// expect error ER 0163
+
+struct User {
+    int id
+}
+
+int main() {
+    string name = "id"
+    output(reflect<User>.structure.field[name].name)
+    return 0
+}

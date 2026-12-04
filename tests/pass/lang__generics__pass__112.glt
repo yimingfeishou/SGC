@@ -1,0 +1,24 @@
+// lang__generics__pass__112.glt
+// expect output
+// 1 2
+
+namespace left {
+    generic Box<T> {
+        int value() {
+            return 1
+        }
+    }
+}
+
+namespace right {
+    generic Box<T> {
+        int value() {
+            return 2
+        }
+    }
+}
+
+int main() {
+    output(left::Box<int>.value(), " ", right::Box<int>.value())
+    return 0
+}

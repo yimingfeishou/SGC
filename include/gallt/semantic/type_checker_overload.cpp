@@ -68,6 +68,16 @@ namespace gallt {
         }
 
         const std::string& op = node->overloaded_operator;
+        if (node->is_constexpr_function &&
+            (op == "++" || op == "--" || op == "+=" || op == "-=" ||
+                op == "*=" || op == "/=" || op == "%=" || op == "&=" ||
+                op == "|=" || op == "^=" || op == "<<=" || op == ">>=")) {
+            report_error_template(node->location,
+                ErrorCode::ConstexprDisallowedOperation,
+                { node->name, op });
+            return false;
+        }
+
         if (op == "." || op == "::" || op == "=" || op.empty()) {
             report_error_template(node->location, ErrorCode::OperatorCannotBeOverloaded,
                 { op });
@@ -76,7 +86,7 @@ namespace gallt {
         bool binary_operator = (op == "/" || op == "%" || op == "**" || op == "==" ||
             op == "!=" || op == ">" || op == "<" || op == ">=" || op == "<=" ||
             op == "&&" || op == "||" || op == "+=" || op == "-=" ||
-            op == "*=" || op == "/=" ||
+            op == "*=" || op == "/=" || op == "%=" ||
             op == "^" || op == "|" || op == "<<" || op == ">>" ||
             op == "&=" || op == "|=" || op == "^=" || op == "<<=" || op == ">>=");
         std::size_t expected = binary_operator ? 2u : 1u;
@@ -121,7 +131,7 @@ namespace gallt {
         }
 
         if (op == "+=" || op == "-=" || op == "*=" || op == "/=" ||
-            op == "&=" || op == "|=" || op == "^=" ||
+            op == "%=" || op == "&=" || op == "|=" || op == "^=" ||
             op == "<<=" || op == ">>=") {
             if (node->parameters[0].kind != TypeKind::Pointer ||
                 node->parameters[0].pointee_type == nullptr ||
@@ -634,6 +644,8 @@ namespace gallt {
                 symbol = "*=";
             } else if (assign->op == AST::AssignmentExpression::Operator::SlashAssign) {
                 symbol = "/=";
+            } else if (assign->op == AST::AssignmentExpression::Operator::PercentAssign) {
+                symbol = "%=";
             } else if (assign->op == AST::AssignmentExpression::Operator::AndAssign) {
                 symbol = "&=";
             } else if (assign->op == AST::AssignmentExpression::Operator::OrAssign) {
@@ -755,6 +767,7 @@ namespace gallt {
                 return "A" + (t.array_size.has_value() ? std::to_string(*t.array_size) : "u") +
                     (t.element_type ? encode(*t.element_type) : std::string("v"));
             case TypeKind::Struct: return "S" + sanitize_identifier(t.struct_name);
+            case TypeKind::Reflect: return "r";
             case TypeKind::Error: return "E";
             case TypeKind::Function: {
                 std::string out = "R" + (t.return_type ? encode(*t.return_type) : std::string("v"));
@@ -981,24 +994,13 @@ namespace gallt {
         constexpr int kExact = 0;
         constexpr int kPromotion = 100;
         constexpr int kConversion = 200;
-        auto arithmetic_position = [](const AST::Type& t) -> int {
-            switch (t.kind) {
-            case TypeKind::Char:
-            case TypeKind::Bool:
-                return 0;
-            case TypeKind::Uchar: return 1;
-            case TypeKind::Sint: return 2;
-            case TypeKind::Suint: return 3;
-            case TypeKind::Int: return 4;
-            case TypeKind::Uint: return 5;
-            case TypeKind::Lint: return 6;
-            case TypeKind::Luint: return 7;
-            case TypeKind::Float: return 8;
-            case TypeKind::Double: return 9;
-            default: return -1;
-            }
-        };
         if (from == to) { return 0; }
+        if (from.kind == TypeKind::Function &&
+            to.kind == TypeKind::Function &&
+            !from.function_pointer && to.function_pointer &&
+            function_signatures_match(from, to)) {
+            return kExact;
+        }
 
         if (from.kind == TypeKind::Pointer && to.kind == TypeKind::Pointer) {
             if (from.pointee_type && to.pointee_type &&
@@ -1009,8 +1011,10 @@ namespace gallt {
             return can_implicit_convert(from, to) ? kConversion : -1;
         }
 
-        const int from_pos = arithmetic_position(from);
-        const int to_pos = arithmetic_position(to);
+        const int from_pos =
+            from.is_arithmetic() ? from.promotion_rank() : -1;
+        const int to_pos =
+            to.is_arithmetic() ? to.promotion_rank() : -1;
 
         if (from_pos >= 0 && to_pos >= 0) {
             const bool small_integer = from.kind == TypeKind::Bool ||
@@ -1148,6 +1152,12 @@ namespace gallt {
                 }
 
                 int rank = conversion_rank(arg_types[i], want);
+
+                if (rank < 0 && call->is_constructor_initializer_call &&
+                    i == 0 && constructor_this_pointer_compatible(
+                        arg_types[i], want)) {
+                    rank = 0;
+                }
 
                 if (rank < 0 && arg_is_null[i] && want.kind == TypeKind::Pointer) {
                     rank = 0;

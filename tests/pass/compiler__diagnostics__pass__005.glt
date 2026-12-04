@@ -1,7 +1,7 @@
 // compiler__diagnostics__pass__005.glt
 // expect output
 
-generics G<T> {
+generic G<T> {
     emit {
         int itn() {
             return 1

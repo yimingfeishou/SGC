@@ -1,0 +1,30 @@
+// lang__generics__pass__083.glt
+// expect output
+// 1 2
+
+struct Tag {
+    int value
+}
+
+generic Qualified<T> {
+    int tag() {
+        return 0
+    }
+}
+
+generic Qualified<Tag> {
+    int tag() {
+        return 1
+    }
+}
+
+generic Qualified<const Tag> {
+    int tag() {
+        return 2
+    }
+}
+
+int main() {
+    output(Qualified<Tag>.tag(), " ", Qualified<const Tag>.tag())
+    return 0
+}

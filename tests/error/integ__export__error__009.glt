@@ -1,0 +1,10 @@
+// integ__export__error__009.glt
+// expect error ER 0125
+
+export int sum(int first, int... rest) {
+    return first
+}
+
+int main() {
+    return sum(1, 2)
+}

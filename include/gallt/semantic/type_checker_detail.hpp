@@ -4,9 +4,12 @@
 #include "../semantic/type_checker.hpp"
 #include "../parser/ast.hpp"
 #include "../semantic/constant_folding.hpp"
+#include "builtin_catalog.hpp"
+#include "../common/unicode_identifier.hpp"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <limits>
 #include <system_error>
 #include <unordered_set>
 #include <functional>
@@ -20,27 +23,29 @@ namespace gallt {
             return prim != nullptr && prim->kind == AST::PrimaryExpression::Kind::Null;
         }
 
-        inline bool is_legal_export_identifier(const std::string& name) {
-            if (name.empty()) { return false; }
-            const unsigned char first = static_cast<unsigned char>(name.front());
-            if (!(std::isalpha(first) || first == '_')) { return false; }
-
-            for (char c : name) {
-                const unsigned char value = static_cast<unsigned char>(c);
-                if (!(std::isalnum(value) || value == '_')) { return false; }
-            }
-
-            return true;
-        }
-
         inline bool is_source_identifier_text(std::string_view name) {
             if (name.empty()) { return false; }
 
-            for (char c : name) {
-                const unsigned char value = static_cast<unsigned char>(c);
-                if (!(std::isalnum(value) || value == '_' || value == '$')) {
-                    return false;
+            std::size_t offset = 0;
+            bool first = true;
+            while (offset < name.size()) {
+                if (name[offset] == '$') {
+                    ++offset;
+                    first = false;
+                    continue;
                 }
+
+                const unicode_identifier::Utf8Codepoint codepoint =
+                    unicode_identifier::decode_utf8(name, offset);
+                if (codepoint.length == 0) { return false; }
+
+                const bool valid = first
+                    ? unicode_identifier::is_identifier_start(codepoint.value)
+                    : unicode_identifier::is_identifier_continue(codepoint.value);
+                if (!valid) { return false; }
+
+                offset += codepoint.length;
+                first = false;
             }
 
             return true;
@@ -54,109 +59,6 @@ namespace gallt {
             case SymbolKind::FunctionPointer: return "function pointer declaration";
             default: return "declaration";
             }
-        }
-
-        enum class FileParamKind {
-            FileHandle,
-            Buffer,
-            IntValue,
-            SizeValue,
-            StringValue,
-            TextValue,
-            SeekOrigin
-        };
-
-        enum class FileResultKind {
-            FileHandlePtr,
-            Bool,
-            Int,
-            String
-        };
-
-        struct FileBuiltinInfo {
-            std::vector<FileParamKind> params;
-            FileResultKind result;
-        };
-
-        inline const std::unordered_map<std::string, FileBuiltinInfo>& file_builtin_table() {
-            static const std::unordered_map<std::string, FileBuiltinInfo> table = {
-                { "fileopen",       { { FileParamKind::StringValue, FileParamKind::StringValue }, FileResultKind::FileHandlePtr } },
-                { "fileclose",      { { FileParamKind::FileHandle }, FileResultKind::Bool } },
-                { "fileflush",      { { FileParamKind::FileHandle }, FileResultKind::Bool } },
-                { "fileread",       { { FileParamKind::FileHandle, FileParamKind::Buffer, FileParamKind::SizeValue }, FileResultKind::Int } },
-                { "filewrite",      { { FileParamKind::FileHandle, FileParamKind::TextValue }, FileResultKind::Int } },
-                { "filewritebytes", { { FileParamKind::FileHandle, FileParamKind::Buffer, FileParamKind::SizeValue }, FileResultKind::Int } },
-                { "filegetc",       { { FileParamKind::FileHandle }, FileResultKind::Int } },
-                { "fileputc",       { { FileParamKind::FileHandle, FileParamKind::IntValue }, FileResultKind::Int } },
-                { "filereadline",   { { FileParamKind::FileHandle }, FileResultKind::String } },
-                { "filewriteline",  { { FileParamKind::FileHandle, FileParamKind::TextValue }, FileResultKind::Int } },
-                { "fileseek",       { { FileParamKind::FileHandle, FileParamKind::IntValue, FileParamKind::SeekOrigin }, FileResultKind::Bool } },
-                { "filetell",       { { FileParamKind::FileHandle }, FileResultKind::Int } },
-                { "fileeof",        { { FileParamKind::FileHandle }, FileResultKind::Bool } },
-                { "fileerror",      { { FileParamKind::FileHandle }, FileResultKind::Int } },
-                { "fileremove",     { { FileParamKind::StringValue }, FileResultKind::Bool } },
-                { "filerename",     { { FileParamKind::StringValue, FileParamKind::StringValue }, FileResultKind::Bool } },
-                { "fileexists",     { { FileParamKind::StringValue }, FileResultKind::Bool } },
-                { "filesize",       { { FileParamKind::StringValue }, FileResultKind::Int } },
-                { "filecopy",       { { FileParamKind::StringValue, FileParamKind::StringValue }, FileResultKind::Bool } },
-                { "filemkdir",      { { FileParamKind::StringValue }, FileResultKind::Bool } },
-                { "fileremovedir",  { { FileParamKind::StringValue }, FileResultKind::Bool } },
-            };
-            return table;
-        }
-
-        inline bool is_file_builtin_name(const std::string& name) {
-            return file_builtin_table().find(name) != file_builtin_table().end();
-        }
-
-        enum class StringParamKind {
-            StringValue,
-            StringPointer,
-            IntValue,
-            CharValue,
-            FileHandle
-        };
-
-        enum class StringResultKind {
-            Int,
-            Bool,
-            Char,
-            String,
-            Void
-        };
-
-        struct StringBuiltinInfo {
-            std::vector<StringParamKind> params;
-            StringResultKind result;
-        };
-
-        inline const std::unordered_map<std::string, StringBuiltinInfo>& string_builtin_table() {
-            static const std::unordered_map<std::string, StringBuiltinInfo> table = {
-                { "strlen",       { { StringParamKind::StringValue }, StringResultKind::Int } },
-                { "strconcat",    { { StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::String } },
-                { "strcopy",      { { StringParamKind::StringValue }, StringResultKind::String } },
-                { "strmove",      { { StringParamKind::StringPointer }, StringResultKind::String } },
-                { "strcompare",   { { StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::Int } },
-                { "strcontains",  { { StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::Bool } },
-                { "strsubstr",    { { StringParamKind::StringValue, StringParamKind::IntValue, StringParamKind::IntValue }, StringResultKind::String } },
-                { "strfind",      { { StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::Int } },
-                { "strreplace",   { { StringParamKind::StringValue, StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::String } },
-                { "strupper",     { { StringParamKind::StringValue }, StringResultKind::String } },
-                { "strlower",     { { StringParamKind::StringValue }, StringResultKind::String } },
-                { "strtrim",      { { StringParamKind::StringValue }, StringResultKind::String } },
-                { "strcharat",    { { StringParamKind::StringValue, StringParamKind::IntValue }, StringResultKind::Char } },
-                { "strsetchar",   { { StringParamKind::StringPointer, StringParamKind::IntValue, StringParamKind::CharValue }, StringResultKind::Bool } },
-                { "strsplitcount",{ { StringParamKind::StringValue, StringParamKind::StringValue }, StringResultKind::Int } },
-                { "strsplitget",  { { StringParamKind::StringValue, StringParamKind::StringValue, StringParamKind::IntValue }, StringResultKind::String } },
-                { "strread",      { {}, StringResultKind::String } },
-                { "strwrite",     { { StringParamKind::StringValue }, StringResultKind::Void } },
-                { "strwritefile", { { StringParamKind::FileHandle, StringParamKind::StringValue }, StringResultKind::Int } },
-            };
-            return table;
-        }
-
-        inline bool is_string_builtin_name(const std::string& name) {
-            return string_builtin_table().find(name) != string_builtin_table().end();
         }
 
         inline bool is_valid_file_open_mode(std::string_view mode) {
@@ -210,6 +112,10 @@ namespace gallt {
             case TypeKind::Struct:
                 return a.struct_name == b.struct_name;
             case TypeKind::Function:
+                if (a.function_pointer != b.function_pointer) {
+                    return false;
+                }
+
                 if (a.parameter_types.size() != b.parameter_types.size()) { return false; }
 
                 for (std::size_t i = 0; i < a.parameter_types.size(); ++i) {
@@ -244,6 +150,10 @@ namespace gallt {
                 }
                 return true;
             case TypeKind::Function:
+                if (from.function_pointer != to.function_pointer) {
+                    return false;
+                }
+
                 if ((from.return_type == nullptr) != (to.return_type == nullptr)) {
                     return false;
                 }
@@ -270,6 +180,21 @@ namespace gallt {
             }
         }
 
+        inline bool constructor_this_pointer_compatible(const AST::Type& from,
+            const AST::Type& to) {
+            if (from.kind != AST::TypeKind::Pointer ||
+                to.kind != AST::TypeKind::Pointer ||
+                from.pointee_type == nullptr || to.pointee_type == nullptr) {
+                return false;
+            }
+
+            return from.pointee_type->is_const &&
+                !to.pointee_type->is_const &&
+                from.pointee_type->kind == AST::TypeKind::Struct &&
+                to.pointee_type->kind == AST::TypeKind::Struct &&
+                from.pointee_type->struct_name == to.pointee_type->struct_name;
+        }
+
         inline AST::Type without_top_level_const(AST::Type type) {
             type.is_const = false;
             return type;
@@ -292,6 +217,7 @@ namespace gallt {
             case TypeKind::Function:
                 if ((left.return_type == nullptr) !=
                         (right.return_type == nullptr) ||
+                    left.function_pointer != right.function_pointer ||
                     left.parameter_types.size() != right.parameter_types.size()) {
                     return false;
                 }
@@ -317,6 +243,229 @@ namespace gallt {
             left.is_const = false;
             right.is_const = false;
             return left == right;
+        }
+
+        using StructDefinitionLookup =
+            std::function<const AST::StructDefinition*(const AST::Type&)>;
+
+        inline const AST::StructDefinition* struct_definition_for(
+            const AST::Type& type,
+            const StructDefinitionLookup& lookup_struct) {
+            if (type.kind != TypeKind::Struct) { return nullptr; }
+            if (type.resolved_struct != nullptr) {
+                return type.resolved_struct;
+            }
+            return lookup_struct ? lookup_struct(type) : nullptr;
+        }
+
+        inline const AST::StructDefinition::Member* struct_member_for(
+            const AST::Type& type, std::string_view name,
+            const StructDefinitionLookup& lookup_struct) {
+            const AST::StructDefinition* definition =
+                struct_definition_for(type, lookup_struct);
+            if (definition == nullptr) { return nullptr; }
+
+            for (const AST::StructDefinition::Member& member :
+                definition->members) {
+                if (member.name == name) { return &member; }
+            }
+
+            return nullptr;
+        }
+
+        inline bool function_signatures_equal(const AST::Type& expected,
+            const AST::Type& actual) {
+            if (expected.kind != TypeKind::Function ||
+                actual.kind != TypeKind::Function) {
+                return false;
+            }
+            if (!expected.return_type || !actual.return_type) {
+                return false;
+            }
+            if (!(*expected.return_type == *actual.return_type)) {
+                return false;
+            }
+            if (expected.is_variadic != actual.is_variadic) {
+                return false;
+            }
+            if (expected.is_variadic) {
+                if (static_cast<bool>(expected.variadic_element_type) !=
+                    static_cast<bool>(actual.variadic_element_type)) {
+                    return false;
+                }
+                if (expected.variadic_element_type &&
+                    actual.variadic_element_type &&
+                    !(*expected.variadic_element_type ==
+                        *actual.variadic_element_type)) {
+                    return false;
+                }
+            }
+            if (expected.parameter_types.size() !=
+                actual.parameter_types.size()) {
+                return false;
+            }
+            for (std::size_t i = 0;
+                i < expected.parameter_types.size(); ++i) {
+                if (!(expected.parameter_types[i] ==
+                    actual.parameter_types[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        inline bool implicitly_convertible(const AST::Type& from,
+            const AST::Type& to) {
+            AST::Type unqualified_from = from;
+            AST::Type unqualified_to = to;
+            unqualified_from.is_const = false;
+            unqualified_to.is_const = false;
+
+            if (unqualified_from == unqualified_to) { return true; }
+
+            auto documented_lattice_rank =
+                [](const AST::Type& type) -> int {
+                switch (type.kind) {
+                case TypeKind::Char: return 0;
+                case TypeKind::Uchar: return 1;
+                case TypeKind::Sint: return 2;
+                case TypeKind::Suint: return 3;
+                case TypeKind::Int: return 4;
+                case TypeKind::Uint: return 5;
+                case TypeKind::Lint: return 6;
+                case TypeKind::Luint: return 7;
+                case TypeKind::Float: return 8;
+                case TypeKind::Double: return 9;
+                default: return -1;
+                }
+            };
+
+            if (documented_lattice_rank(from) >= 0 &&
+                documented_lattice_rank(to) >= 0) {
+                return true;
+            }
+            if (to.kind == TypeKind::Bool && from.is_arithmetic()) {
+                return true;
+            }
+            if (from.kind == TypeKind::Bool && to.is_arithmetic()) {
+                return true;
+            }
+            if (from.kind == TypeKind::Pointer &&
+                to.kind == TypeKind::Pointer) {
+                if (from.pointee_type && to.pointee_type &&
+                    (from.pointee_type->kind == TypeKind::Void ||
+                        to.pointee_type->kind == TypeKind::Void)) {
+                    return !from.pointee_type->is_const ||
+                        to.pointee_type->is_const;
+                }
+                if (!from.pointee_type || !to.pointee_type ||
+                    !const_qualification_ok(*from.pointee_type,
+                        *to.pointee_type)) {
+                    return false;
+                }
+                return types_equal_modulo_const(*from.pointee_type,
+                    *to.pointee_type);
+            }
+            if (from.kind == TypeKind::Function &&
+                to.kind == TypeKind::Function &&
+                !from.function_pointer && to.function_pointer) {
+                return function_signatures_equal(from, to);
+            }
+            if (from.kind == TypeKind::Array &&
+                to.kind == TypeKind::Pointer) {
+                if (from.element_type && to.pointee_type) {
+                    if (to.pointee_type->kind == TypeKind::Void) {
+                        return !from.element_type->is_const ||
+                            to.pointee_type->is_const;
+                    }
+                    if (!const_qualification_ok(*from.element_type,
+                        *to.pointee_type)) {
+                        return false;
+                    }
+                    return types_equal_modulo_const(*from.element_type,
+                        *to.pointee_type);
+                }
+            }
+            return false;
+        }
+
+        inline bool aligned_offset(std::size_t value,
+            std::size_t alignment, std::size_t& out) {
+            if (alignment <= 1) {
+                out = value;
+                return true;
+            }
+            const std::size_t limit =
+                std::numeric_limits<std::size_t>::max();
+            if (value > limit - (alignment - 1)) { return false; }
+            out = (value + alignment - 1) / alignment * alignment;
+            return true;
+        }
+
+        inline bool type_layout_of(const AST::Type& type,
+            const StructDefinitionLookup& lookup_struct,
+            std::size_t& size, std::size_t& align,
+            std::size_t depth = 0) {
+            if (type.primitive_layout(size, align)) { return true; }
+
+            switch (type.kind) {
+            case TypeKind::Array: {
+                if (!type.array_size.has_value() ||
+                    type.element_type == nullptr) {
+                    return false;
+                }
+                std::size_t element_size = 0;
+                std::size_t element_align = 1;
+                if (!type_layout_of(*type.element_type, lookup_struct,
+                    element_size, element_align, depth)) {
+                    return false;
+                }
+                const std::size_t count = *type.array_size;
+                if (count != 0 &&
+                    element_size >
+                        std::numeric_limits<std::size_t>::max() / count) {
+                    return false;
+                }
+                size = element_size * count;
+                align = element_align;
+                return true;
+            }
+            case TypeKind::Struct: {
+                if (depth >= 64) { return false; }
+                const AST::StructDefinition* definition =
+                    struct_definition_for(type, lookup_struct);
+                if (definition == nullptr) { return false; }
+
+                std::size_t offset = 0;
+                std::size_t max_align = 1;
+                for (const AST::StructDefinition::Member& member :
+                    definition->members) {
+                    std::size_t member_size = 0;
+                    std::size_t member_align = 1;
+                    if (!type_layout_of(member.effective_type(),
+                        lookup_struct, member_size, member_align,
+                        depth + 1)) {
+                        return false;
+                    }
+                    max_align = std::max(max_align, member_align);
+                    if (!aligned_offset(offset, member_align, offset)) {
+                        return false;
+                    }
+                    if (member_size >
+                        std::numeric_limits<std::size_t>::max() - offset) {
+                        return false;
+                    }
+                    offset += member_size;
+                }
+                if (!aligned_offset(offset, max_align, size)) {
+                    return false;
+                }
+                align = max_align;
+                return true;
+            }
+            default:
+                return false;
+            }
         }
 
         inline bool cast_pointer_conversion_allowed(const AST::Type& from,

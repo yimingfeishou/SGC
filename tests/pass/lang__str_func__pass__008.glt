@@ -8,11 +8,11 @@
 
 int main() {
     string text = "  Gallt,Standard,Compiler  "
-    string trimmed = strtrim(text)
-    output(strsplitcount(trimmed, ","), "\n")
-    output(strsplitget(trimmed, ",", 1), "\n")
-    output(strreplace(trimmed, ",", " | "), "\n")
-    output(strupper(strsplitget(trimmed, ",", 2)), "\n")
-    output(strfind(trimmed, "Standard"), "\n")
+    string trimmed = builtin::strtrim(text)
+    output(builtin::strsplitcount(trimmed, ","), "\n")
+    output(builtin::strsplitget(trimmed, ",", 1), "\n")
+    output(builtin::strreplace(trimmed, ",", " | "), "\n")
+    output(builtin::strupper(builtin::strsplitget(trimmed, ",", 2)), "\n")
+    output(builtin::strfind(trimmed, "Standard"), "\n")
     return 0
 }

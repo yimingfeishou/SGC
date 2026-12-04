@@ -1,7 +1,7 @@
 // lang__type__error__003.glt
 // expect error ER 0066
 
-generics FixedArray<T, int N> {
+generic FixedArray<T, int N> {
     struct FixedArray {
         T data[N]
     }

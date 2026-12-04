@@ -7,7 +7,7 @@ namespace ns {
         int x
     }
 }
-generics Box<T> {
+generic Box<T> {
     struct Box {
         T value
     }

@@ -1,0 +1,33 @@
+// lang__generics__pass__126.glt
+// expect output
+// true true true true true
+
+typealias int = AliasInt
+typealias lint = AliasLint
+
+generic Probe<T, U> {
+    bool same_alias() {
+        return T.is_same<AliasInt>
+    }
+
+    bool same_multi() {
+        return T.is_same<U, AliasInt>
+    }
+
+    bool convertible_alias() {
+        return T.is_convertible<AliasLint>
+    }
+
+    bool same_matrix() {
+        return T.is_same<int[2][3]>
+    }
+
+    bool convertible_matrix() {
+        return T.is_convertible<void*>
+    }
+}
+
+int main() {
+    output(Probe<int, int>.same_alias(), " ", Probe<int, int>.same_multi(), " ", Probe<int, int>.convertible_alias(), " ", Probe<int[2][3], int[2][3]>.same_matrix(), " ", Probe<int[2][3], int[2][3]>.convertible_matrix())
+    return 0
+}

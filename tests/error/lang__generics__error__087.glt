@@ -1,0 +1,14 @@
+// lang__generics__error__087.glt
+// expect error ER 0069
+
+generic Box<T> {
+    int Alias = 1
+}
+
+typealias int = Alias
+
+Box<int>
+
+int main() {
+    return 0
+}

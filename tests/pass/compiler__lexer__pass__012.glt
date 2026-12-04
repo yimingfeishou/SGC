@@ -1,0 +1,14 @@
+// compiler__lexer__pass__012.glt
+// expect output 7
+
+generic 盒子<类型> {
+    类型 取值(类型 数值) {
+        return 数值
+    }
+}
+
+int main() {
+    盒子<int>
+    output(取值(7))
+    return 0
+}

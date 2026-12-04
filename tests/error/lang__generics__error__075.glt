@@ -1,0 +1,14 @@
+// lang__generics__error__075.glt
+// expect error ER 0065
+
+generic Address<int* value> {
+    int get() {
+        return *value
+    }
+}
+
+int main() {
+    int local = 1
+    output(Address<&local>.get())
+    return 0
+}

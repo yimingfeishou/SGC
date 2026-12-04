@@ -1,0 +1,22 @@
+// lang__generics__pass__101.glt
+// expect output
+// 28
+
+generic ConstValue<T> {
+    int seven() const {
+        return 7
+    }
+}
+
+generic ConstHolder<T> {
+    int data[ConstValue<T>.seven()]
+
+    int length() {
+        return size(data)
+    }
+}
+
+int main() {
+    output(ConstHolder<int>.length(), "\n")
+    return 0
+}

@@ -1,0 +1,24 @@
+// sl__hash_table__pass__005.glt
+// expect output
+// false true 5 78 16 | 5 true
+
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    hash_table_generic<int, int>
+    hash_table table = hash_table(64)
+    for (int i = 0; i < 40; i++) {
+        set(&table, i, i * 2)
+    }
+    bool failed_reserve = reserve(&table, 1073741824)
+    for (int i = 0; i < 35; i++) {
+        erase(&table, i)
+    }
+    int value = 0
+    get(&table, 39, &value)
+    output(failed_reserve, " ", get(&table, 39, &value), " ", length(&table), " ", value, " ", get_capacity(&table), " | ")
+    int keys[8]
+    output(keys_to_array(&table, keys, 8), " ", contains(&table, 39))
+    return 0
+}

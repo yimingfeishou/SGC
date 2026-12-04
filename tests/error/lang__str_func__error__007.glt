@@ -1,11 +1,11 @@
 // lang__str_func__error__007.glt
-// expect error ER 0108
+// expect error ER 0107
 
 const string FIXED = "abc"
 
 int main() {
-    output(strsetchar(&FIXED, 0, 'x'))
-    string moved = strmove(&FIXED)
+    output(builtin::strsetchar(&FIXED, 0, 'x'))
+    string moved = builtin::strmove(&FIXED)
     output(" ", moved)
     return 0
 }

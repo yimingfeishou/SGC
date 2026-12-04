@@ -2,7 +2,7 @@
 // expect output
 // 3 5 8
 
-generics Shadow<T> {
+generic Shadow<T> {
     int value() {
         return 8
     }

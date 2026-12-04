@@ -1,5 +1,5 @@
 // lang__access__error__001.glt
-// expect error ER 0096
+// expect error ER 0095
 
 access namespace missing_namespace
 int main() {

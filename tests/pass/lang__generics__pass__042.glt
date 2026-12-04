@@ -2,7 +2,7 @@
 // expect output
 // 7
 
-generics Box<T> {
+generic Box<T> {
     struct Inner {
         T k
         constructor (T v) {

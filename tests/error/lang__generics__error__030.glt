@@ -1,7 +1,7 @@
 // lang__generics__error__030.glt
-// expect error ER 0076
+// expect error ER 0075
 
-generics Box<T> {
+generic Box<T> {
     struct Box {
         T value
     }

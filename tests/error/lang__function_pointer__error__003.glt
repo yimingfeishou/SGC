@@ -1,0 +1,11 @@
+// lang__function_pointer__error__003.glt
+// expect error ER 0041
+
+int add(int value) {
+    return value
+}
+
+int main() {
+    int(int, int)* pointer = add
+    return 0
+}

@@ -6,7 +6,7 @@ int square(int x) const {
     return x * x
 }
 const int n = square(3)
-generics G<T: int, T N> {
+generic G<T: int, T N> {
     int value() {
         return N
     }

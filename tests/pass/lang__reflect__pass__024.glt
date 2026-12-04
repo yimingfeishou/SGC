@@ -1,0 +1,22 @@
+// lang__reflect__pass__024.glt
+// expect output
+// 2 2
+
+struct Pair {
+    int left
+    int right
+}
+
+generic Fixed<T, int N> {
+    struct ArrayBox {
+        T data[N]
+    }
+}
+
+int values[reflect<Pair>.field_count] = {1, 2}
+Fixed<int, reflect<Pair>.field_count>.ArrayBox box = {{3, 4}}
+
+int main() {
+    output(size(values) / size(values[0]), " ", size(box.data) / size(box.data[0]), "\n")
+    return 0
+}

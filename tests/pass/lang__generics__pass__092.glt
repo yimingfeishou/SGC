@@ -1,0 +1,51 @@
+// lang__generics__pass__092.glt
+// expect output
+// 7 3 2 3 4 3
+
+int global_value = 7
+
+int data[2] = {1, 2}
+
+int increment(int value) {
+    return value + 1
+}
+
+struct Pair {
+    int first
+    int second
+}
+
+const Pair origin = {3, 4}
+
+generic DirectValues<int* P, int F(int)*, int A[2], Pair Q> {
+    emit "int* pointer_value() {\n"
+    emit "    return ", P, "\n"
+    emit "}\n"
+
+    emit "int(int)* function_value() {\n"
+    emit "    return ", F, "\n"
+    emit "}\n"
+
+    emit "int* array_value() {\n"
+    emit "    return ", A, "\n"
+    emit "}\n"
+
+    emit "Pair pair_value() {\n"
+    emit "    return ", Q, "\n"
+    emit "}\n"
+
+    emit "int call_value() {\n"
+    emit "    return ", F(2), "\n"
+    emit "}\n"
+}
+
+int main() {
+    DirectValues<&global_value, &increment, data, origin>
+    output(*pointer_value(), " ")
+    output(function_value()(2), " ")
+    output(array_value()[1], " ")
+    Pair value = pair_value()
+    output(value.first, " ", value.second, " ")
+    output(call_value())
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // size = 2arr[1] = 20front = 99pop = 20
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

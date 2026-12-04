@@ -5,11 +5,11 @@
 // 81
 
 int order(string a, string b) const {
-    return strcompare(a, b)
+    return builtin::strcompare(a, b)
 }
 
 bool same(string a, string b) const {
-    if (strcompare(a, b) == 0) {
+    if (builtin::strcompare(a, b) == 0) {
         return true
     }
     return false

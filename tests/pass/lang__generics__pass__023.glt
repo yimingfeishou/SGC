@@ -2,7 +2,7 @@
 // expect output
 // [] 0 false abc7true
 
-generics Probe<T: int | bool | string> {
+generic Probe<T: int | bool | string> {
     struct Item {
         T value
     }

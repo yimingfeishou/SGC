@@ -1,5 +1,5 @@
 // lang__nocopy__error__002.glt
-// expect error ER 0086
+// expect error ER 0085
 
 [nocopy] struct C {
     int x

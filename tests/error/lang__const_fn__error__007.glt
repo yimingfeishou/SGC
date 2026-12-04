@@ -1,5 +1,5 @@
 // lang__const_fn__error__007.glt
-// expect error ER 0148
+// expect error ER 0147
 
 int report() const {
     erroutput("stderr")

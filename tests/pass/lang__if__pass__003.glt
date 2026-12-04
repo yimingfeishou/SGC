@@ -2,7 +2,7 @@
 // expect output
 // 0false0.0
 
-generics DefaultValue<T: int | float | double | bool | string> {
+generic DefaultValue<T: int | float | double | bool | string> {
     emit T.typename + " get_default() {\n"
     const if (T.is_integer == true) {
         emit "    return 0\n"

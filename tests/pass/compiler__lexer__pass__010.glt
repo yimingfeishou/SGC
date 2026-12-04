@@ -1,0 +1,10 @@
+// compiler__lexer__pass__010.glt
+// expect output 12
+
+int 全局变量 = 7
+const int 全局常量 = 5
+
+int main() {
+    output(全局变量 + 全局常量)
+    return 0
+}

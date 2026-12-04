@@ -1,0 +1,10 @@
+// compiler__parser__error__011.glt
+// expect error ER 0019
+
+int main() {
+    int values[] = {
+        1, 2, 3
+    }
+    output(values[1])
+    return 0
+}

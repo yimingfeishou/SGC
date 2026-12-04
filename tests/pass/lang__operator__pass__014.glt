@@ -1,0 +1,37 @@
+// lang__operator__pass__014.glt
+// expect output
+// 1
+
+struct Value {
+    int value
+}
+
+int operator + (Value left, int right) const {
+    return left.value + right
+}
+
+bool is_two(int value) const {
+    Value item = {value}
+    return item + 1 == 2
+}
+
+generic G<T: int> {
+    const if (is_two(1)) {
+        emit {
+            int result() {
+                return 1
+            }
+        }
+    } const else {
+        emit {
+            int result() {
+                return 0
+            }
+        }
+    }
+}
+
+int main() {
+    output(G<int>.result(), "\n")
+    return 0
+}

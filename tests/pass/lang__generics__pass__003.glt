@@ -2,7 +2,7 @@
 // expect output
 // 111213emit block
 
-generics Emitter<T> {
+generic Emitter<T> {
     T direct() {
         emit "    return 11\n"
     }

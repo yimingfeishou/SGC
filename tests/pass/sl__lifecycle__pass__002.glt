@@ -1,0 +1,35 @@
+// sl__lifecycle__pass__002.glt
+// expect output
+// 4 alpha beta delta tail | 4 alpha beta delta | 1 alpha beta | alpha | 2 | true two | true
+
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    dynamic_array_generic<string>
+    dynamic_array values = dynamic_array(2)
+    push(&values, "alpha")
+    push(&values, "beta")
+    push(&values, "gamma")
+    set(&values, 2, "delta")
+    dynamic_array copied = copy(values)
+    push(&copied, "tail")
+    dynamic_array assigned = dynamic_array(1)
+    assigned = copied
+    output(length(&copied), " ", get(&copied, 0), " ", get(&copied, 1), " ", get(&copied, 2), " ", get(&copied, 3), " | ")
+    output(length(&assigned), " ", get(&assigned, 0), " ", get(&assigned, 1), " ", get(&assigned, 2), " | ")
+
+    erase(&values, 2)
+    string popped = pop(&values)
+    output(length(&values), " ", get(&values, 0), " ", popped, " | ")
+    output(front(&values), " | ")
+
+    hash_table_generic<string, string>
+    hash_table table = hash_table(16)
+    hash_table_generic<string, string>.set(&table, "one", "two")
+    hash_table_generic<string, string>.set(&table, "alpha", "beta")
+    string stored = ""
+    hash_table_generic<string, string>.get(&table, "one", &stored)
+    output(hash_table_generic<string, string>.length(&table), " | ", hash_table_generic<string, string>.get(&table, "one", &stored), " ", stored, " | ", hash_table_generic<string, string>.contains_key(&table, "alpha"))
+    return 0
+}

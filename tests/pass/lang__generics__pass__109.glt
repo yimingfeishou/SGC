@@ -1,0 +1,15 @@
+// lang__generics__pass__109.glt
+// expect output
+// 3
+
+generic ArrayBox<T: array> {
+    struct Box {
+        T value
+    }
+}
+
+int main() {
+    ArrayBox<int[3]>.Box box = {{1, 2, 3}}
+    output(box.value[2])
+    return 0
+}

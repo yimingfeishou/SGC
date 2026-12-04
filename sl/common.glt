@@ -1,38 +1,56 @@
 // common.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the sl namespace
+// All standard library statements are stored in the `sl` namespace
 // Copyright (c) Yimingfeishou
+// This module provides platform helpers, character classification, `string` and
+// view operations, numeric conversion, path utilities, memory operations, and
+// assertion handling for the standard library.
+
+@if (!is_defined("__COMMON_GLT"))
+@cond __COMMON_GLT
 
 guide "sl.glt"
 
 addition namespace sl {
 
+    // Platform-specific process controls are imported from the C runtime so
+    // callers can terminate or delegate commands consistently.
     @if (is_defined("WINDOWS_PLATFORM")) {
+        // Executes a host command and returns its process status.
         extern int system from libucrt (string command)
+        // Terminates the current process with the supplied status.
         extern void exit from libucrt (int status)
+        // Aborts the current process through the host runtime.
         extern void abort from libucrt ()
     } @else {
         @if (is_defined("LINUX_PLATFORM")) {
+            // Executes a host command and returns its process status.
             extern int system from libc (string command)
+            // Terminates the current process with the supplied status.
             extern void exit from libc (int status)
+            // Aborts the current process through the host runtime.
             extern void abort from libc ()
         } @else {
+            // Reports unsupported platform operation and returns -1.
             int system(string command) {
                 output("your environment is currently not supported")
                 return -1
             }
 
+            // Reports unsupported platform operation without terminating.
             void exit(int status) {
                 output("your environment is currently not supported")
             }
 
+            // Reports unsupported platform operation without aborting.
             void abort() {
                 output("your environment is currently not supported")
             }
         }
     }
 
+    // Reports whether `c` is an ASCII decimal digit.
     bool is_digit(char c) {
         if (c < '0') {
             return false
@@ -43,6 +61,7 @@ addition namespace sl {
         return true
     }
 
+    // Reports whether `c` is an ASCII lowercase letter.
     bool is_lower(char c) {
         if (c < 'a') {
             return false
@@ -53,6 +72,7 @@ addition namespace sl {
         return true
     }
 
+    // Reports whether `c` is an ASCII uppercase letter.
     bool is_upper(char c) {
         if (c < 'A') {
             return false
@@ -63,6 +83,7 @@ addition namespace sl {
         return true
     }
 
+    // Reports whether `c` is an ASCII alphabetic character.
     bool is_alpha(char c) {
         bool lower = is_lower(c)
         if (lower) {
@@ -75,6 +96,7 @@ addition namespace sl {
         return false
     }
 
+    // Reports whether `c` is an ASCII letter or decimal digit.
     bool is_alnum(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -87,6 +109,7 @@ addition namespace sl {
         return false
     }
 
+    // Reports whether `c` is space, tab, newline, or carriage return.
     bool is_space(char c) {
         if (c == ' ') {
             return true
@@ -103,6 +126,7 @@ addition namespace sl {
         return false
     }
 
+    // Reports whether `c` is a hexadecimal digit in either letter case.
     bool is_hex_digit(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -121,6 +145,7 @@ addition namespace sl {
         return false
     }
 
+    // Reports whether `c` is an ASCII octal digit.
     bool is_octal_digit(char c) {
         if (c < '0') {
             return false
@@ -131,6 +156,7 @@ addition namespace sl {
         return true
     }
 
+    // Converts an ASCII lowercase letter to uppercase and preserves others.
     char to_upper(char c) {
         bool lower = is_lower(c)
         if (lower) {
@@ -141,6 +167,7 @@ addition namespace sl {
         return c
     }
 
+    // Converts an ASCII uppercase letter to lowercase and preserves others.
     char to_lower(char c) {
         bool upper = is_upper(c)
         if (upper) {
@@ -151,6 +178,7 @@ addition namespace sl {
         return c
     }
 
+    // Returns the numeric `value` of a hexadecimal digit, or -1 if invalid.
     int hex_value(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -172,33 +200,39 @@ addition namespace sl {
         return -1
     }
 
+    // Reports whether the byte `length` of `s` is zero.
     bool string_is_empty(string s) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         if (n == 0) {
             return true
         }
         return false
     }
 
+    // Reports byte-for-byte equality through the `string` comparison primitive.
     bool string_equals(string a, string b) {
-        int cmp = strcompare(a, b)
+        int cmp = builtin::strcompare(a, b)
         if (cmp == 0) {
             return true
         }
         return false
     }
 
+    // Reports whether `prefix` occurs at byte `offset` zero of `s`.
     bool string_starts_with(string s, string prefix) {
-        int index = strfind(s, prefix)
+        int index = builtin::strfind(s, prefix)
         if (index == 0) {
             return true
         }
         return false
     }
 
+    // Reports whether `suffix` matches the end of `s`. Empty suffixes match
+    // every
+    // `string`, including an empty `string`.
     bool string_ends_with(string s, string suffix) {
-        int n = strlen(s)
-        int p = strlen(suffix)
+        int n = builtin::strlen(s)
+        int p = builtin::strlen(suffix)
         if (p > n) {
             return false
         }
@@ -206,26 +240,29 @@ addition namespace sl {
             return true
         }
         int start = n - p
-        string tail = strsubstr(s, start, p)
-        int cmp = strcompare(tail, suffix)
+        string tail = builtin::strsubstr(s, start, p)
+        int cmp = builtin::strcompare(tail, suffix)
         if (cmp == 0) {
             return true
         }
         return false
     }
 
+    // Creates a one-byte owned `string` containing `c`.
     string char_to_string(char c) {
         string result = " "
-        strsetchar(&result, 0, c)
+        builtin::strsetchar(&result, 0, c)
         return result
     }
 
+    // Returns the first byte `offset` of `c`, or -1 when it is absent.
     int string_index_of_char(string s, char c) {
         string needle = char_to_string(c)
-        int index = strfind(s, needle)
+        int index = builtin::strfind(s, needle)
         return index
     }
 
+    // Reports whether `c` occurs anywhere in `s`.
     bool string_contains_char(string s, char c) {
         int index = string_index_of_char(s, c)
         if (index >= 0) {
@@ -234,11 +271,13 @@ addition namespace sl {
         return false
     }
 
+    // Scans backward and returns the last byte `offset` of `c`, or -1 when
+    // absent.
     int string_last_index_of_char(string s, char c) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = n - 1
         while (i >= 0) {
-            char current = strcharat(s, i)
+            char current = builtin::strcharat(s, i)
             if (current == c) {
                 return i
             }
@@ -247,12 +286,13 @@ addition namespace sl {
         return -1
     }
 
+    // Counts occurrences of `c` in `s` by scanning every byte.
     int string_count_char(string s, char c) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int count = 0
         int i = 0
         while (i < n) {
-            char current = strcharat(s, i)
+            char current = builtin::strcharat(s, i)
             if (current == c) {
                 count = count + 1
             }
@@ -261,36 +301,46 @@ addition namespace sl {
         return count
     }
 
+    // Returns an owned `string` containing `s` repeated `count` times. A
+    // non-positive
+    // `count` or empty `source` produces an empty `string`. Repeated
+    // concatenation
+    // grows the `result` until the requested byte `length` is reached.
     string string_repeat(string s, int count) {
         if (count <= 0) {
             return ""
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         if (n == 0) {
             return ""
         }
         int target = n * count
-        string result = strcopy(s)
-        while (strlen(result) < target) {
-            int remaining = target - strlen(result)
+        string result = builtin::strcopy(s)
+        while (builtin::strlen(result) < target) {
+            int remaining = target - builtin::strlen(result)
             string piece = result
-            if (strlen(piece) > remaining) {
-                piece = strsubstr(piece, 0, remaining)
+            if (builtin::strlen(piece) > remaining) {
+                piece = builtin::strsubstr(piece, 0, remaining)
             }
-            result = strconcat(result, piece)
+            result = builtin::strconcat(result, piece)
         }
-        if (strlen(result) > target) {
-            result = strsubstr(result, 0, target)
+        if (builtin::strlen(result) > target) {
+            result = builtin::strsubstr(result, 0, target)
         }
         return result
     }
 
+    // Mirrors the standard `string` object representation so views can locate
+    // inline or heap-backed bytes without changing ownership.
     struct __string_storage {
         lint __length
         lint __capacity
         uchar __data[16]
     }
 
+    // Returns the backing byte pointer for a non-null `string`. Small strings
+    // use
+    // inline storage; larger strings retrieve the pointer stored in the object.
     const char* __string_view_source_data(const string* source) {
         if (source == null) {
             return null
@@ -303,15 +353,20 @@ addition namespace sl {
         return *slot
     }
 
+    // Represents a non-owning, read-only byte range. The caller must keep the
+    // referenced storage alive and unmodified while the view is in use.
     struct string_view {
         const char* data
         int length
 
+        // Creates an empty view with no backing storage.
         constructor () {
             data = null
             length = 0
         }
 
+        // Creates a view over a `string`'s current bytes without copying them.
+        // A `null` `source` produces an empty view.
         constructor (const string* source) {
             if (source == null) {
                 data = null
@@ -323,6 +378,8 @@ addition namespace sl {
             length = cast<int>(storage->__length)
         }
 
+        // Creates a view over a caller-owned byte range. Null sources and
+        // non-positive counts produce an empty view.
         constructor (const char* source, int count) {
             if (source == null || count <= 0) {
                 data = null
@@ -334,10 +391,13 @@ addition namespace sl {
         }
     }
 
+    // Returns the `view`'s byte `length`, which may be zero for a `null` `data`
+    // pointer.
     int string_view_length(string_view view) {
         return view.length
     }
 
+    // Reports whether the `view` has no positive-length byte range.
     bool string_view_empty(string_view view) {
         if (view.length <= 0) {
             return true
@@ -345,10 +405,14 @@ addition namespace sl {
         return false
     }
 
+    // Returns the borrowed backing pointer without transferring ownership.
     const char* string_view_data(string_view view) {
         return view.data
     }
 
+    // Returns the byte at `index`, or a `null` character when the `index` is
+    // outside
+    // the logical `view`.
     char string_view_at(string_view view, int index) {
         if (index < 0) {
             return '\0'
@@ -359,6 +423,8 @@ addition namespace sl {
         return view.data[index]
     }
 
+    // Returns a borrowed subsection after clamping negative offsets and counts
+    // and truncating the requested `length` at the end of the `source` `view`.
     string_view string_view_substr(string_view view, int start, int count) {
         if (start < 0) {
             start = 0
@@ -376,6 +442,8 @@ addition namespace sl {
         return string_view(view.data + start, count)
     }
 
+    // Compares bytes as unsigned values and then compares logical lengths.
+    // Results are -1, 0, or 1 for lexical less, equal, or greater.
     int string_view_compare(string_view left, string_view right) {
         int limit = left.length
         if (right.length < limit) {
@@ -402,6 +470,9 @@ addition namespace sl {
         return 0
     }
 
+    // Reports whether `prefix` matches the beginning of `view`. An empty
+    // `prefix`
+    // always matches, provided it does not exceed the `source` `length`.
     bool string_view_starts_with(string_view view, string_view prefix) {
         if (prefix.length > view.length) {
             return false
@@ -413,6 +484,9 @@ addition namespace sl {
         return false
     }
 
+    // Reports whether `suffix` matches the end of `view`. An empty `suffix`
+    // matches
+    // every valid `view`.
     bool string_view_ends_with(string_view view, string_view suffix) {
         if (suffix.length > view.length) {
             return false
@@ -425,6 +499,7 @@ addition namespace sl {
         return false
     }
 
+    // Returns the first byte `offset` containing `value`, or -1 when absent.
     int string_view_find_char(string_view view, char value) {
         int i = 0
         while (i < view.length) {
@@ -436,6 +511,9 @@ addition namespace sl {
         return -1
     }
 
+    // Creates an owned `string` containing the `view` bytes. An empty `view`
+    // yields
+    // an empty `string` without allocating.
     string string_view_to_string(string_view view) {
         if (view.length <= 0) {
             return ""
@@ -443,57 +521,64 @@ addition namespace sl {
         string result = string_repeat(" ", view.length)
         int i = 0
         while (i < view.length) {
-            strsetchar(&result, i, view.data[i])
+            builtin::strsetchar(&result, i, view.data[i])
             i = i + 1
         }
         return result
     }
 
+    // Returns an owned byte-reversed copy of `s`.
     string string_reverse(string s) {
-        int n = strlen(s)
-        string result = strcopy(s)
+        int n = builtin::strlen(s)
+        string result = builtin::strcopy(s)
         int half = n / 2
         int i = 0
         while (i < half) {
             int j = n - 1 - i
-            char left = strcharat(result, i)
-            char right = strcharat(result, j)
-            strsetchar(&result, i, right)
-            strsetchar(&result, j, left)
+            char left = builtin::strcharat(result, i)
+            char right = builtin::strcharat(result, j)
+            builtin::strsetchar(&result, i, right)
+            builtin::strsetchar(&result, j, left)
             i = i + 1
         }
         return result
     }
 
+    // Returns an owned copy padded on the left until it reaches `width` bytes.
+    // Strings already at least as long as `width` are copied unchanged.
     string string_pad_left(string s, int width, char padding) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         if (n >= width) {
-            return strcopy(s)
+            return builtin::strcopy(s)
         }
         int pad_count = width - n
         string one = char_to_string(padding)
         string pad = string_repeat(one, pad_count)
-        string result = strconcat(pad, s)
+        string result = builtin::strconcat(pad, s)
         return result
     }
 
+    // Returns an owned copy padded on the right until it reaches `width` bytes.
+    // Strings already at least as long as `width` are copied unchanged.
     string string_pad_right(string s, int width, char padding) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         if (n >= width) {
-            return strcopy(s)
+            return builtin::strcopy(s)
         }
         int pad_count = width - n
         string one = char_to_string(padding)
         string pad = string_repeat(one, pad_count)
-        string result = strconcat(s, pad)
+        string result = builtin::strconcat(s, pad)
         return result
     }
 
+    // Returns an owned copy with leading whitespace removed. An all-whitespace
+    // `string` produces an empty `string`.
     string string_trim_left(string s) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             bool sp = is_space(c)
             if (!sp) {
                 break
@@ -501,22 +586,24 @@ addition namespace sl {
             i = i + 1
         }
         if (i == 0) {
-            return strcopy(s)
+            return builtin::strcopy(s)
         }
         if (i >= n) {
             return ""
         }
         int count = n - i
-        string result = strsubstr(s, i, count)
+        string result = builtin::strsubstr(s, i, count)
         return result
     }
 
+    // Returns an owned copy with trailing whitespace removed. An all-whitespace
+    // `string` produces an empty `string`.
     string string_trim_right(string s) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int end = n
         while (end > 0) {
             int index = end - 1
-            char c = strcharat(s, index)
+            char c = builtin::strcharat(s, index)
             bool sp = is_space(c)
             if (!sp) {
                 break
@@ -524,31 +611,37 @@ addition namespace sl {
             end = end - 1
         }
         if (end == n) {
-            return strcopy(s)
+            return builtin::strcopy(s)
         }
         if (end <= 0) {
             return ""
         }
-        string result = strsubstr(s, 0, end)
+        string result = builtin::strsubstr(s, 0, end)
         return result
     }
 
+    // Returns the number of fields produced by the separator.
     int string_split_count(string s, string sep) {
-        int count = strsplitcount(s, sep)
+        int count = builtin::strsplitcount(s, sep)
         return count
     }
 
+    // Returns the selected split field, or an empty `string` when `out` of
+    // range.
     string string_split(string s, string sep, int index) {
-        string result = strsplitget(s, sep, index)
+        string result = builtin::strsplitget(s, sep, index)
         return result
     }
 
+    // Returns a new `string` formed as `a` + `sep` + `b`.
     string string_join(string a, string b, string sep) {
-        string left = strconcat(a, sep)
-        string result = strconcat(left, b)
+        string left = builtin::strconcat(a, sep)
+        string result = builtin::strconcat(left, b)
         return result
     }
 
+    // Reports whitespace accepted around numeric text, including vertical tab
+    // and form feed in addition to basic `string` whitespace.
     bool __parse_is_space(char c) {
         if (c == ' ') {
             return true
@@ -571,6 +664,8 @@ addition namespace sl {
         return false
     }
 
+    // Converts an unsigned 64-bit `value` to decimal digits, prepending each
+    // derived digit so the `result` is in normal most-significant-first order.
     string luint_to_string(luint value) {
         if (value == 0lu) {
             return "0"
@@ -580,33 +675,40 @@ addition namespace sl {
         while (current > 0lu) {
             int digit = cast<int>(current % 10lu)
             char symbol = cast<char>(digit + 48)
-            digits = strconcat(char_to_string(symbol), digits)
+            digits = builtin::strconcat(char_to_string(symbol), digits)
             current = current / 10lu
         }
         return digits
     }
 
+    // Converts an unsigned 32-bit `value` through the wider decimal converter.
     string uint_to_string(uint value) {
         return luint_to_string(cast<luint>(value))
     }
 
+    // Converts a signed 32-bit `value` to decimal. The magnitude is formed in a
+    // wider unsigned type before a sign is prepended.
     string int_to_string(int value) {
         lint wide = cast<lint>(value)
         if (wide < 0l) {
             luint magnitude = 0lu - cast<luint>(wide)
-            return strconcat("-", luint_to_string(magnitude))
+            return builtin::strconcat("-", luint_to_string(magnitude))
         }
         return luint_to_string(cast<luint>(wide))
     }
 
+    // Converts a signed 64-bit `value` to decimal while avoiding overflow when
+    // forming the magnitude of the minimum representable `value`.
     string lint_to_string(lint value) {
         if (value < 0l) {
             luint magnitude = 0lu - cast<luint>(value)
-            return strconcat("-", luint_to_string(magnitude))
+            return builtin::strconcat("-", luint_to_string(magnitude))
         }
         return luint_to_string(cast<luint>(value))
     }
 
+    // Formats the integral portion of a large finite `double` or handles
+    // infinities. Decimal scaling bounds the `lint` conversion range.
     string __double_integer_digits(double value, bool negative) {
         if (value != 0.0 && value / 2.0 == value) {
             if (negative) {
@@ -622,14 +724,17 @@ addition namespace sl {
         }
         string digits = lint_to_string(cast<lint>(current + 0.5))
         for (int i = 0; i < dropped; i++) {
-            digits = strconcat(digits, "0")
+            digits = builtin::strconcat(digits, "0")
         }
         if (negative) {
-            return strconcat("-", digits)
+            return builtin::strconcat("-", digits)
         }
         return digits
     }
 
+    // Converts a `double` to decimal with a requested fractional `precision` of
+    // zero through seventeen. The implementation rounds through a `lint` scaled
+    // `value` and falls back to integer digit formatting on range overflow.
     string double_to_string(double value, int precision = 6) {
         if (precision < 0) {
             precision = 0
@@ -673,15 +778,16 @@ addition namespace sl {
         if (effective > 0) {
             string frac = luint_to_string(cast<luint>(frac_part))
             frac = string_pad_left(frac, effective, '0')
-            result = strconcat(result, ".")
-            result = strconcat(result, frac)
+            result = builtin::strconcat(result, ".")
+            result = builtin::strconcat(result, frac)
         }
         if (negative) {
-            return strconcat("-", result)
+            return builtin::strconcat("-", result)
         }
         return result
     }
 
+    // Returns the lowercase textual representation of a boolean.
     string bool_to_string(bool value) {
         if (value) {
             return "true"
@@ -689,14 +795,17 @@ addition namespace sl {
         return "false"
     }
 
+    // Parses an optionally signed decimal `int` after surrounding whitespace.
+    // The function requires complete input consumption and checks bounds before
+    // storing the `result`.
     bool parse_int(string s, int* out) {
         if (out == null) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char skip = strcharat(s, i)
+            char skip = builtin::strcharat(s, i)
             if (!__parse_is_space(skip)) {
                 break
             }
@@ -704,7 +813,7 @@ addition namespace sl {
         }
         bool negative = false
         if (i < n) {
-            char sign = strcharat(s, i)
+            char sign = builtin::strcharat(s, i)
             if (sign == '-') {
                 negative = true
                 i = i + 1
@@ -722,7 +831,7 @@ addition namespace sl {
         lint magnitude = 0l
         bool overflow = false
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             if (!is_digit(c)) {
                 break
             }
@@ -746,7 +855,7 @@ addition namespace sl {
             return false
         }
         while (i < n) {
-            char tail = strcharat(s, i)
+            char tail = builtin::strcharat(s, i)
             if (!__parse_is_space(tail)) {
                 return false
             }
@@ -760,14 +869,17 @@ addition namespace sl {
         return true
     }
 
+    // Parses an optionally signed decimal `lint` with complete-input and
+    // overflow
+    // validation. The output is written only on success.
     bool parse_lint(string s, lint* out) {
         if (out == null) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char skip = strcharat(s, i)
+            char skip = builtin::strcharat(s, i)
             if (!__parse_is_space(skip)) {
                 break
             }
@@ -775,7 +887,7 @@ addition namespace sl {
         }
         bool negative = false
         if (i < n) {
-            char sign = strcharat(s, i)
+            char sign = builtin::strcharat(s, i)
             if (sign == '-') {
                 negative = true
                 i = i + 1
@@ -793,7 +905,7 @@ addition namespace sl {
         luint magnitude = 0lu
         bool overflow = false
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             if (!is_digit(c)) {
                 break
             }
@@ -817,7 +929,7 @@ addition namespace sl {
             return false
         }
         while (i < n) {
-            char tail = strcharat(s, i)
+            char tail = builtin::strcharat(s, i)
             if (!__parse_is_space(tail)) {
                 return false
             }
@@ -831,21 +943,23 @@ addition namespace sl {
         return true
     }
 
+    // Parses an unsigned decimal `uint`. Negative signs, overflow, and trailing
+    // non-whitespace are rejected.
     bool parse_uint(string s, uint* out) {
         if (out == null) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char skip = strcharat(s, i)
+            char skip = builtin::strcharat(s, i)
             if (!__parse_is_space(skip)) {
                 break
             }
             i = i + 1
         }
         if (i < n) {
-            char sign = strcharat(s, i)
+            char sign = builtin::strcharat(s, i)
             if (sign == '-') {
                 return false
             }
@@ -858,7 +972,7 @@ addition namespace sl {
         luint magnitude = 0lu
         bool overflow = false
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             if (!is_digit(c)) {
                 break
             }
@@ -882,7 +996,7 @@ addition namespace sl {
             return false
         }
         while (i < n) {
-            char tail = strcharat(s, i)
+            char tail = builtin::strcharat(s, i)
             if (!__parse_is_space(tail)) {
                 return false
             }
@@ -892,21 +1006,23 @@ addition namespace sl {
         return true
     }
 
+    // Parses an unsigned decimal `luint` with complete-input and overflow
+    // checks.
     bool parse_luint(string s, luint* out) {
         if (out == null) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char skip = strcharat(s, i)
+            char skip = builtin::strcharat(s, i)
             if (!__parse_is_space(skip)) {
                 break
             }
             i = i + 1
         }
         if (i < n) {
-            char sign = strcharat(s, i)
+            char sign = builtin::strcharat(s, i)
             if (sign == '-') {
                 return false
             }
@@ -919,7 +1035,7 @@ addition namespace sl {
         luint magnitude = 0lu
         bool overflow = false
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             if (!is_digit(c)) {
                 break
             }
@@ -943,7 +1059,7 @@ addition namespace sl {
             return false
         }
         while (i < n) {
-            char tail = strcharat(s, i)
+            char tail = builtin::strcharat(s, i)
             if (!__parse_is_space(tail)) {
                 return false
             }
@@ -953,14 +1069,17 @@ addition namespace sl {
         return true
     }
 
+    // Parses a decimal `double` with an optional sign, fractional part, and
+    // decimal exponent. The implementation bounds exponent application to 400
+    // steps and rejects incomplete or non-numeric text.
     bool parse_double(string s, double* out) {
         if (out == null) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         int i = 0
         while (i < n) {
-            char skip = strcharat(s, i)
+            char skip = builtin::strcharat(s, i)
             if (!__parse_is_space(skip)) {
                 break
             }
@@ -968,7 +1087,7 @@ addition namespace sl {
         }
         bool negative = false
         if (i < n) {
-            char sign = strcharat(s, i)
+            char sign = builtin::strcharat(s, i)
             if (sign == '-') {
                 negative = true
                 i = i + 1
@@ -981,7 +1100,7 @@ addition namespace sl {
         double value = 0.0
         bool any_digit = false
         while (i < n) {
-            char c = strcharat(s, i)
+            char c = builtin::strcharat(s, i)
             if (!is_digit(c)) {
                 break
             }
@@ -991,11 +1110,11 @@ addition namespace sl {
             i = i + 1
         }
         if (i < n) {
-            if (strcharat(s, i) == '.') {
+            if (builtin::strcharat(s, i) == '.') {
                 i = i + 1
                 double place = 0.1
                 while (i < n) {
-                    char c = strcharat(s, i)
+                    char c = builtin::strcharat(s, i)
                     if (!is_digit(c)) {
                         break
                     }
@@ -1012,12 +1131,12 @@ addition namespace sl {
         }
         int exponent = 0
         if (i < n) {
-            char marker = strcharat(s, i)
+            char marker = builtin::strcharat(s, i)
             if (marker == 'e' || marker == 'E') {
                 i = i + 1
                 bool exp_negative = false
                 if (i < n) {
-                    char exp_sign = strcharat(s, i)
+                    char exp_sign = builtin::strcharat(s, i)
                     if (exp_sign == '-') {
                         exp_negative = true
                         i = i + 1
@@ -1029,7 +1148,7 @@ addition namespace sl {
                 }
                 int exp_start = i
                 while (i < n) {
-                    char c = strcharat(s, i)
+                    char c = builtin::strcharat(s, i)
                     if (!is_digit(c)) {
                         break
                     }
@@ -1050,7 +1169,7 @@ addition namespace sl {
             }
         }
         while (i < n) {
-            char tail = strcharat(s, i)
+            char tail = builtin::strcharat(s, i)
             if (!__parse_is_space(tail)) {
                 return false
             }
@@ -1074,6 +1193,9 @@ addition namespace sl {
         return true
     }
 
+    // Creates an owned `string` from a null-terminated C `string`. A `null`
+    // pointer
+    // produces an empty `string`.
     string char_ptr_to_string(char* p) {
         if (p == null) {
             return ""
@@ -1088,27 +1210,32 @@ addition namespace sl {
         string result = string_repeat(" ", n)
         int i = 0
         while (i < n) {
-            strsetchar(&result, i, p[i])
+            builtin::strsetchar(&result, i, p[i])
             i = i + 1
         }
         return result
     }
 
+    // Allocates a null-terminated heap copy of `s`. The caller owns the
+    // returned
+    // `buffer` and must free it; allocation failure returns `null`.
     char* string_to_char_ptr(string s) {
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         char* buffer = heap(char, n + 1)
         if (buffer == null) {
             return null
         }
         int i = 0
         while (i < n) {
-            buffer[i] = strcharat(s, i)
+            buffer[i] = builtin::strcharat(s, i)
             i = i + 1
         }
         buffer[n] = '\0'
         return buffer
     }
 
+    // Copies `s` and its terminator into a caller `buffer` when `capacity` is
+    // sufficient. The destination remains unchanged on validation failure.
     bool string_to_char_buffer(string s, char* buffer, int capacity) {
         if (buffer == null) {
             return false
@@ -1116,31 +1243,35 @@ addition namespace sl {
         if (capacity <= 0) {
             return false
         }
-        int n = strlen(s)
+        int n = builtin::strlen(s)
         if (n + 1 > capacity) {
             return false
         }
         int i = 0
         while (i < n) {
-            buffer[i] = strcharat(s, i)
+            buffer[i] = builtin::strcharat(s, i)
             i = i + 1
         }
         buffer[n] = '\0'
         return true
     }
 
+    // Compares ASCII-lowercased copies for case-insensitive equality.
     bool string_equals_ignore_case(string a, string b) {
-        string left = strlower(a)
-        string right = strlower(b)
-        if (strcompare(left, right) == 0) {
+        string left = builtin::strlower(a)
+        string right = builtin::strlower(b)
+        if (builtin::strcompare(left, right) == 0) {
             return true
         }
         return false
     }
 
+    // Returns the last `offset` of `needle`. An empty `needle` reports the
+    // `source`
+    // `length`, while a missing non-empty `needle` reports -1.
     int string_rfind(string s, string needle) {
-        int n = strlen(s)
-        int m = strlen(needle)
+        int n = builtin::strlen(s)
+        int m = builtin::strlen(needle)
         if (m == 0) {
             return n
         }
@@ -1149,8 +1280,8 @@ addition namespace sl {
         }
         int i = n - m
         while (i >= 0) {
-            string window = strsubstr(s, i, m)
-            if (strcompare(window, needle) == 0) {
+            string window = builtin::strsubstr(s, i, m)
+            if (builtin::strcompare(window, needle) == 0) {
                 return i
             }
             i = i - 1
@@ -1158,26 +1289,29 @@ addition namespace sl {
         return -1
     }
 
+    // Reports case-insensitive containment. The empty `needle` always matches.
     bool string_contains_ignore_case(string s, string needle) {
-        if (strlen(needle) == 0) {
+        if (builtin::strlen(needle) == 0) {
             return true
         }
-        string haystack = strlower(s)
-        string pattern = strlower(needle)
-        return strcontains(haystack, pattern)
+        string haystack = builtin::strlower(s)
+        string pattern = builtin::strlower(needle)
+        return builtin::strcontains(haystack, pattern)
     }
 
+    // Counts non-overlapping occurrences of `needle`. Empty needles produce
+    // zero.
     int string_count_substring(string s, string needle) {
-        int n = strlen(s)
-        int m = strlen(needle)
+        int n = builtin::strlen(s)
+        int m = builtin::strlen(needle)
         if (m == 0) {
             return 0
         }
         int count = 0
         int i = 0
         while (i + m <= n) {
-            string window = strsubstr(s, i, m)
-            if (strcompare(window, needle) == 0) {
+            string window = builtin::strsubstr(s, i, m)
+            if (builtin::strcompare(window, needle) == 0) {
                 count = count + 1
                 i = i + m
             } else {
@@ -1187,38 +1321,41 @@ addition namespace sl {
         return count
     }
 
+    // Joins two path fragments with one separator. An empty side is returned as
+    // an owned copy, and adjacent slash or backslash separators are collapsed.
     string path_join(string a, string b) {
-        int na = strlen(a)
-        int nb = strlen(b)
+        int na = builtin::strlen(a)
+        int nb = builtin::strlen(b)
         if (na == 0) {
-            return strcopy(b)
+            return builtin::strcopy(b)
         }
         if (nb == 0) {
-            return strcopy(a)
+            return builtin::strcopy(a)
         }
-        char last = strcharat(a, na - 1)
-        char first = strcharat(b, 0)
+        char last = builtin::strcharat(a, na - 1)
+        char first = builtin::strcharat(b, 0)
         bool last_sep = last == '/' || last == '\\'
         bool first_sep = first == '/' || first == '\\'
         if (last_sep && first_sep) {
-            string tail = strsubstr(b, 1, nb - 1)
-            return strconcat(a, tail)
+            string tail = builtin::strsubstr(b, 1, nb - 1)
+            return builtin::strconcat(a, tail)
         }
         if (last_sep || first_sep) {
-            return strconcat(a, b)
+            return builtin::strconcat(a, b)
         }
-        string head = strconcat(a, "/")
-        return strconcat(head, b)
+        string head = builtin::strconcat(a, "/")
+        return builtin::strconcat(head, b)
     }
 
+    // Returns the final path component after removing trailing separators.
     string path_basename(string p) {
-        int n = strlen(p)
+        int n = builtin::strlen(p)
         if (n == 0) {
             return ""
         }
         int end = n
         while (end > 1) {
-            char tail = strcharat(p, end - 1)
+            char tail = builtin::strcharat(p, end - 1)
             if (tail != '/' && tail != '\\') {
                 break
             }
@@ -1226,24 +1363,26 @@ addition namespace sl {
         }
         int i = end - 1
         while (i >= 0) {
-            char current = strcharat(p, i)
+            char current = builtin::strcharat(p, i)
             if (current == '/' || current == '\\') {
                 break
             }
             i = i - 1
         }
         int start = i + 1
-        return strsubstr(p, start, end - start)
+        return builtin::strsubstr(p, start, end - start)
     }
 
+    // Returns the directory portion of a path. Root-only paths normalize to a
+    // single slash, and paths without a directory return an empty `string`.
     string path_dirname(string p) {
-        int n = strlen(p)
+        int n = builtin::strlen(p)
         if (n == 0) {
             return ""
         }
         int end = n
         while (end > 1) {
-            char tail = strcharat(p, end - 1)
+            char tail = builtin::strcharat(p, end - 1)
             if (tail != '/' && tail != '\\') {
                 break
             }
@@ -1251,7 +1390,7 @@ addition namespace sl {
         }
         int i = end - 1
         while (i >= 0) {
-            char current = strcharat(p, i)
+            char current = builtin::strcharat(p, i)
             if (current == '/' || current == '\\') {
                 break
             }
@@ -1262,31 +1401,33 @@ addition namespace sl {
         }
         int cut = i
         while (cut > 0) {
-            char before = strcharat(p, cut - 1)
+            char before = builtin::strcharat(p, cut - 1)
             if (before != '/' && before != '\\') {
                 break
             }
             cut = cut - 1
         }
         if (cut == 0) {
-            char first = strcharat(p, 0)
+            char first = builtin::strcharat(p, 0)
             if (first == '/' || first == '\\') {
                 return "/"
             }
             return ""
         }
-        return strsubstr(p, 0, cut)
+        return builtin::strsubstr(p, 0, cut)
     }
 
+    // Returns the final extension including its dot. Files without an extension
+    // and hidden files whose dot starts the basename produce an empty `string`.
     string path_extension(string p) {
-        int n = strlen(p)
+        int n = builtin::strlen(p)
         if (n == 0) {
             return ""
         }
         int separator = -1
         int i = n - 1
         while (i >= 0) {
-            char current = strcharat(p, i)
+            char current = builtin::strcharat(p, i)
             if (current == '/' || current == '\\') {
                 separator = i
                 break
@@ -1296,7 +1437,7 @@ addition namespace sl {
         int dot = -1
         i = n - 1
         while (i > separator) {
-            if (strcharat(p, i) == '.') {
+            if (builtin::strcharat(p, i) == '.') {
                 dot = i
                 break
             }
@@ -1308,9 +1449,11 @@ addition namespace sl {
         if (dot == separator + 1) {
             return ""
         }
-        return strsubstr(p, dot, n - dot)
+        return builtin::strsubstr(p, dot, n - dot)
     }
 
+    // Fills `count` bytes with the low byte of `value`. Null pointers and
+    // non-positive counts require no operation.
     void mem_fill(char* p, int value, int count) {
         if (p == null) {
             return
@@ -1325,6 +1468,9 @@ addition namespace sl {
         }
     }
 
+    // Copies `count` bytes without protecting overlapping regions. Null
+    // pointers
+    // and non-positive counts require no operation.
     void mem_copy(char* dst, char* src, int count) {
         if (dst == null || src == null) {
             return
@@ -1339,6 +1485,9 @@ addition namespace sl {
         }
     }
 
+    // Compares `count` bytes as unsigned values. Null pointers are ordered
+    // before
+    // non-null pointers, and non-positive counts `compare` equal.
     int mem_compare(char* a, char* b, int count) {
         if (count <= 0) {
             return 0
@@ -1367,6 +1516,12 @@ addition namespace sl {
         return 0
     }
 
+    // Terminates the process when `condition` is false. A failure prints
+    // optional
+    // `source_file` location and `message`, then uses `abort` when requested or
+    // exits
+    // with
+    // the supplied `status`.
     void assert(bool condition, string message = "", string source_file = "", int line = 0, int status = 1, bool is_abort = false) {
         if (condition) {
             return
@@ -1389,4 +1544,7 @@ addition namespace sl {
         }
     }
 
-} // namespace sl
+// Ends the standard library namespace additions.
+}
+
+@endif

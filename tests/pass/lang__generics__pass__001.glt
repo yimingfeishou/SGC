@@ -2,13 +2,13 @@
 // expect output
 // 5 9
 
-generics Inner<U> {
+generic Inner<U> {
     struct Box {
         U value
     }
 }
 
-generics Outer<T> {
+generic Outer<T> {
     struct Box {
         Inner<T>.Box inner
         T tag

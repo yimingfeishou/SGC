@@ -2,7 +2,7 @@
 // expect output
 // 10
 
-generics Table<int... Ns> {
+generic Table<int... Ns> {
     int build() {
         int data[4] = {Ns...}
         int total = 0

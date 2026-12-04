@@ -1,0 +1,10 @@
+// lang__reflect__error__014.glt
+// expect error ER 0166
+
+struct Holder {
+    reflect target
+}
+
+int main() {
+    return 0
+}

@@ -1,0 +1,34 @@
+// lang__type__pass__012.glt
+// expect output
+// 1 1 1 0 0
+
+struct Plain {
+    int value
+}
+
+struct Initialized {
+    int value = 7
+}
+
+generic Probe<T> {
+    int char_value() {
+        return T.is_char
+    }
+
+    int array_value() {
+        return T.is_array
+    }
+
+    int trivial_value() {
+        return T.is_trivial
+    }
+
+    int trivial_construct_value() {
+        return T.is_trivially_construct
+    }
+}
+
+int main() {
+    output(Probe<char>.char_value(), " ", Probe<int[2]>.array_value(), " ", Probe<Plain>.trivial_value(), " ", Probe<Initialized>.trivial_value(), " ", Probe<Initialized>.trivial_construct_value())
+    return 0
+}

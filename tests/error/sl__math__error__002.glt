@@ -1,10 +1,10 @@
 // sl__math__error__002.glt
-// expect error ER 0019
+// expect error ER 0105
 
 guide "math.glt"
 access namespace sl
 
-generics math_ops_generic<T: int | lint | uint | luint | float | double> {
+generic math_ops_generic<T: int | lint | uint | luint | float | double> {
     T __math_zero() {
         T dummy
         const if (T.is_float == true) {

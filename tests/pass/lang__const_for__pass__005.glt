@@ -1,0 +1,28 @@
+// lang__const_for__pass__005.glt
+// expect output
+// 0 1 5
+
+generic DirectContinue<T> {
+    const for (int i = 0; i < 2; i++) {
+        emit "int continued_" + i + "() {\n"
+        emit "    return ", i, "\n"
+        emit "}\n"
+        const continue
+    }
+}
+
+generic DirectBreak<T> {
+    const for (int i = 0; i < 3; i++) {
+        emit "int stopped() {\n"
+        emit "    return ", i + 5, "\n"
+        emit "}\n"
+        const break
+    }
+}
+
+int main() {
+    DirectContinue<int>
+    DirectBreak<int>
+    output(continued_0(), " ", continued_1(), " ", stopped())
+    return 0
+}

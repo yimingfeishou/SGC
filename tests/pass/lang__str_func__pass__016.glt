@@ -3,12 +3,12 @@
 // 5 0
 
 int take(string text) {
-    return strlen(text)
+    return builtin::strlen(text)
 }
 
 int main() {
     string a = "hello"
     output(take(move(a)), " ")
-    output(strlen(a))
+    output(builtin::strlen(a))
     return 0
 }

@@ -1,0 +1,17 @@
+// lang__lifecycle__pass__040.glt
+// expect output
+// 12
+
+struct Person {
+    int age
+
+    constructor (int age) {
+        this->age = age
+    }
+}
+
+int main() {
+    Person person = Person(12)
+    output(person.age)
+    return 0
+}

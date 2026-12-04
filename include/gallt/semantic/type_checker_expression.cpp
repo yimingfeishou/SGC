@@ -56,6 +56,38 @@ namespace gallt {
             result = check_unary(unary);
         } else if (auto* post = dynamic_cast<AST::PostfixExpression*>(expr)) {
             result = check_postfix(post);
+        } else if (auto* reflection =
+            dynamic_cast<AST::ReflectExpression*>(expr)) {
+            const std::optional<AST::ReflectTargetKind> target_kind =
+                reflection_target_kind(reflection);
+            if (target_kind == AST::ReflectTargetKind::Type &&
+                reflection->has_type_target) {
+                bind_struct_type_identity(reflection->target_type,
+                    current_function_ != nullptr
+                        ? current_function_->owning_struct
+                        : nullptr);
+                if (!is_complete_type(reflection->target_type)) {
+                    report_error(reflection->location,
+                        ErrorCode::ExpressionSyntaxError,
+                        "reflect target is not a complete type");
+                    result = AST::Type::make_error();
+                } else {
+                    result = AST::Type::make_reflect();
+                }
+            } else if (target_kind !=
+                    AST::ReflectTargetKind::Expression ||
+                reflection->target_expression == nullptr) {
+                report_error(reflection->location,
+                    ErrorCode::ExpressionSyntaxError,
+                    "reflect expression target is missing");
+                result = AST::Type::make_error();
+            } else {
+                const AST::Type target_type =
+                    check_expression(reflection->target_expression.get());
+                result = target_type.is_error()
+                    ? AST::Type::make_error()
+                    : AST::Type::make_reflect();
+            }
         } else if (auto* prim = dynamic_cast<AST::PrimaryExpression*>(expr)) {
             result = check_primary(prim);
         } else {
@@ -87,6 +119,13 @@ namespace gallt {
         expected_type_ = saved_expected;
 
         if (left_type.is_error() || right_type.is_error()) {
+            return AST::Type::make_error();
+        }
+        if (left_type.kind == TypeKind::Reflect ||
+            right_type.kind == TypeKind::Reflect) {
+            report_error(expr->location,
+                ErrorCode::ReflectRuntimeContext,
+                "reflect value cannot be used in a runtime context");
             return AST::Type::make_error();
         }
 
@@ -160,6 +199,11 @@ namespace gallt {
         bool operator_mismatch_reported = false;
         if (expr->op == AST::AssignmentExpression::Operator::Assign) {
             ok = can_implicit_convert(right_type, left_type);
+            if (!ok && left_type.kind == TypeKind::Function &&
+                left_type.function_pointer &&
+                is_null_literal_expr(expr->right.get())) {
+                ok = true;
+            }
             if (!ok && left_type.kind == TypeKind::File) {
                 if (auto* prim = dynamic_cast<AST::PrimaryExpression*>(expr->right.get())) {
                     if (prim->kind == AST::PrimaryExpression::Kind::Null) { ok = true; }
@@ -204,6 +248,7 @@ namespace gallt {
         } else if (expr->op == AST::AssignmentExpression::Operator::AndAssign ||
             expr->op == AST::AssignmentExpression::Operator::OrAssign ||
             expr->op == AST::AssignmentExpression::Operator::XorAssign ||
+            expr->op == AST::AssignmentExpression::Operator::PercentAssign ||
             expr->op == AST::AssignmentExpression::Operator::ShiftLeftAssign ||
             expr->op == AST::AssignmentExpression::Operator::ShiftRightAssign) {
             const char* compound_text = "&=";
@@ -211,6 +256,7 @@ namespace gallt {
             case AST::AssignmentExpression::Operator::AndAssign: compound_text = "&="; break;
             case AST::AssignmentExpression::Operator::OrAssign: compound_text = "|="; break;
             case AST::AssignmentExpression::Operator::XorAssign: compound_text = "^="; break;
+            case AST::AssignmentExpression::Operator::PercentAssign: compound_text = "%="; break;
             case AST::AssignmentExpression::Operator::ShiftLeftAssign: compound_text = "<<="; break;
             case AST::AssignmentExpression::Operator::ShiftRightAssign: compound_text = ">>="; break;
             default: break;
@@ -709,7 +755,10 @@ namespace gallt {
                         }
                         record_function_resolution(prim, *chosen);
                         note_builtin_reference(*chosen);
-                        return function_type_of(*chosen);
+                        AST::Type function =
+                            function_type_of(*chosen);
+                        function.function_pointer = true;
+                        return function;
                     }
                 }
             }
@@ -777,6 +826,7 @@ namespace gallt {
         }
         case AST::UnaryExpression::Operator::AddressOf:
             if (operand.kind == TypeKind::Function) {
+                operand.function_pointer = true;
                 return operand;
             }
             if (!expr->operand->is_lvalue()) {
@@ -821,6 +871,13 @@ namespace gallt {
                     return cached->second;
                 }
             }
+        }
+
+        bool reflection_handled = false;
+        AST::Type reflection_type =
+            check_reflection_postfix(expr, reflection_handled);
+        if (reflection_handled) {
+            return reflection_type;
         }
 
         if (auto* bitcopy =
@@ -984,6 +1041,10 @@ namespace gallt {
                 }
             }
 
+            if (func_name == "static_assert") {
+                return check_static_assert_call(expr);
+            }
+
             if (direct_primary != nullptr && !func_name.empty()) {
                 std::vector<Symbol>* set = sym_table_.lookup_overloads(func_name);
                 if (set != nullptr && set->size() > 1) {
@@ -995,12 +1056,18 @@ namespace gallt {
                 }
             }
 
-            if (is_file_builtin_name(func_name)) {
-                return check_file_builtin_call(expr, func_name);
-            }
-
-            if (is_string_builtin_name(func_name)) {
-                return check_string_builtin_call(expr, func_name);
+            const builtin_catalog::BuiltinFunctionInfo* builtin =
+                builtin_catalog::find_internal_function(func_name);
+            if (builtin != nullptr) {
+                const std::string name(builtin->name);
+                if (builtin->family ==
+                    builtin_catalog::BuiltinFamily::File) {
+                    return check_file_builtin_call(expr, name);
+                }
+                if (builtin->family ==
+                    builtin_catalog::BuiltinFamily::String) {
+                    return check_string_builtin_call(expr, name);
+                }
             }
 
             if (func_name == "output" || func_name == "erroutput") {
@@ -1043,10 +1110,19 @@ namespace gallt {
                         arg_type.kind == TypeKind::Function ||
                         arg_type.kind == TypeKind::Array;
                     if (!arg_type.is_error() && !printable) {
-                        report_error_template(expr->arguments[i]->location,
-                            ErrorCode::FunctionArgTypeMismatch,
-                            { std::to_string(i + 1), "printable value",
-                              arg_type.to_string() });
+                        if (arg_type.kind == TypeKind::Reflect) {
+                            report_error(
+                                expr->arguments[i]->location,
+                                ErrorCode::ReflectRuntimeContext,
+                                "reflect value cannot be used in a runtime context");
+                        } else {
+                            report_error_template(
+                                expr->arguments[i]->location,
+                                ErrorCode::FunctionArgTypeMismatch,
+                                { std::to_string(i + 1),
+                                  "printable value",
+                                  arg_type.to_string() });
+                        }
                     }
                 }
                 return AST::Type::make_void();
@@ -1062,16 +1138,33 @@ namespace gallt {
                     return AST::Type::make_error();
                 }
                 auto* arg = expr->arguments[0].get();
+                if (auto* prim_arg = dynamic_cast<AST::PrimaryExpression*>(arg)) {
+                    if (prim_arg->is_layout_type) {
+                        if (prim_arg->layout_type.kind == TypeKind::Void) {
+                            report_error(arg->location, ErrorCode::InvalidTypeCast,
+                                "cannot take size/align of void");
+                            return AST::Type::make_error();
+                        }
+
+                        std::size_t size = 0;
+                        std::size_t align = 1;
+                        bind_struct_type_identity(prim_arg->layout_type);
+                        if (!can_query_layout_type(prim_arg->layout_type) ||
+                            !type_layout(prim_arg->layout_type, size, align)) {
+                            report_error(arg->location, ErrorCode::InvalidTypeCast,
+                                "cannot determine the layout of type '" +
+                                prim_arg->layout_type.to_source_string() + "'");
+                            return AST::Type::make_error();
+                        }
+                        return AST::Type::make_int();
+                    }
+                }
+
                 bool is_type_name = false;
                 if (auto* prim_arg = dynamic_cast<AST::PrimaryExpression*>(arg)) {
                     if (prim_arg->kind == AST::PrimaryExpression::Kind::Identifier) {
                         std::string name = prim_arg->identifier;
-                        if (name == "int" || name == "lint" || name == "sint" ||
-                            name == "uint" || name == "luint" || name == "suint" ||
-                            name == "float" || name == "double" ||
-                            name == "char" || name == "uchar" ||
-                            name == "bool" || name == "string" || name == "file" ||
-                            name == "void") {
+                        if (AST::Type::is_builtin_name(name)) {
                             is_type_name = true;
                         } else if (get_struct_definition(name) != nullptr) {
                             is_type_name = true;
@@ -1086,6 +1179,12 @@ namespace gallt {
                     if (!arg_type.is_error() && arg_type.kind == TypeKind::Void) {
                         report_error(arg->location, ErrorCode::InvalidTypeCast,
                             "cannot take size/align of void");
+                    }
+                    if (!arg_type.is_error() &&
+                        arg_type.kind == TypeKind::Reflect) {
+                        report_error(arg->location,
+                            ErrorCode::ReflectRuntimeContext,
+                            "reflect value cannot be used in a runtime context");
                     }
                     return AST::Type::make_int();
                 }
@@ -1381,6 +1480,15 @@ namespace gallt {
                         continue;
                     }
 
+                    if (arg_type.kind == TypeKind::Reflect &&
+                        func_type.parameter_types[i].kind !=
+                            TypeKind::Reflect) {
+                        report_error(expr->arguments[i]->location,
+                            ErrorCode::ReflectRuntimeContext,
+                            "reflect value cannot be used in a runtime context");
+                        continue;
+                    }
+
                     if (func_type.parameter_types[i].kind == TypeKind::Struct &&
                         arg_type.kind == TypeKind::Struct &&
                         arg_type.struct_name == func_type.parameter_types[i].struct_name) {
@@ -1402,6 +1510,11 @@ namespace gallt {
                     }
 
                     bool compatible = can_implicit_convert(arg_type, func_type.parameter_types[i]);
+                    if (!compatible && expr->is_constructor_initializer_call &&
+                        i == 0 && constructor_this_pointer_compatible(
+                            arg_type, func_type.parameter_types[i])) {
+                        compatible = true;
+                    }
                     if (!compatible && arg_type.kind == TypeKind::Pointer &&
                         arg_type.pointee_type && arg_type.pointee_type->kind == TypeKind::Void &&
                         func_type.parameter_types[i].kind == TypeKind::Pointer) {
@@ -1410,6 +1523,14 @@ namespace gallt {
                                 compatible = true;
                             }
                         }
+                    }
+                    if (!compatible &&
+                        func_type.parameter_types[i].kind ==
+                            TypeKind::Function &&
+                        func_type.parameter_types[i].function_pointer &&
+                        is_null_literal_expr(
+                            expr->arguments[i].get())) {
+                        compatible = true;
                     }
 
                     if (!compatible) {
@@ -1429,6 +1550,16 @@ namespace gallt {
             return AST::Type::make_void();
         }
         case AST::PostfixExpression::Operator::Cast: {
+            if (expr->cast_type.kind == TypeKind::Reflect) {
+                report_error(expr->location,
+                    expr->is_bitcopy
+                    ? ErrorCode::ReflectRuntimeContext
+                    : ErrorCode::ReflectCreationFromValue,
+                    expr->is_bitcopy
+                    ? "reflect value cannot be used in a runtime context"
+                    : "a reflect type cannot be created from an ordinary value through constructors, type conversions, or any other means");
+                return AST::Type::make_error();
+            }
             if (expr->is_bitcopy &&
                 !is_null_literal_expr(expr->base.get())) {
                 return expr->cast_type;
@@ -1522,6 +1653,12 @@ namespace gallt {
 
             const auto* member = get_struct_member(base_type, expr->member_name);
             if (expr->member_name == "destructor") {
+                const AST::StructDefinition* def =
+                    get_struct_definition(base_type.struct_name);
+                if (def != nullptr && def->no_dtor) {
+                    report_error_template(expr->location,
+                        ErrorCode::NoDestructorViolation, { def->name });
+                }
                 return AST::Type::make_function(
                     std::make_shared<AST::Type>(AST::Type::make_void()),
                     std::vector<AST::Type>{});
@@ -1567,6 +1704,12 @@ namespace gallt {
             }
 
             if (expr->member_name == "destructor") {
+                const AST::StructDefinition* def =
+                    get_struct_definition(pointee->struct_name);
+                if (def != nullptr && def->no_dtor) {
+                    report_error_template(expr->location,
+                        ErrorCode::NoDestructorViolation, { def->name });
+                }
                 return AST::Type::make_function(
                     std::make_shared<AST::Type>(AST::Type::make_void()),
                     std::vector<AST::Type>{});
@@ -1594,26 +1737,20 @@ namespace gallt {
 
     AST::Type TypeChecker::check_string_builtin_call(AST::PostfixExpression* expr,
         const std::string& func_name) {
-        auto info_it = string_builtin_table().find(func_name);
-        if (info_it == string_builtin_table().end()) {
+        const builtin_catalog::BuiltinFunctionInfo* info =
+            builtin_catalog::find_function(func_name);
+        if (info == nullptr ||
+            info->family != builtin_catalog::BuiltinFamily::String) {
             return AST::Type::make_void();
         }
 
-        const StringBuiltinInfo& info = info_it->second;
+        AST::Type result_type =
+            builtin_catalog::result_type(info->result);
 
-        AST::Type result_type;
-        switch (info.result) {
-        case StringResultKind::Int: result_type = AST::Type::make_int(); break;
-        case StringResultKind::Bool: result_type = AST::Type::make_bool(); break;
-        case StringResultKind::Char: result_type = AST::Type::make_char(); break;
-        case StringResultKind::String: result_type = AST::Type::make_string(); break;
-        case StringResultKind::Void: result_type = AST::Type::make_void(); break;
-        }
-
-        if (expr->arguments.size() != info.params.size()) {
+        if (expr->arguments.size() != info->parameters.size()) {
             report_error_template(expr->location,
                 ErrorCode::FunctionArgCountMismatch,
-                { std::to_string(info.params.size()),
+                { std::to_string(info->parameters.size()),
                   std::to_string(expr->arguments.size()) });
             for (auto& arg : expr->arguments) {
                 check_expression(arg.get());
@@ -1639,8 +1776,8 @@ namespace gallt {
                 }
             }
 
-            switch (info.params[i]) {
-            case StringParamKind::StringValue:
+            switch (info->parameters[i]) {
+            case builtin_catalog::BuiltinParameterKind::StringValue:
                 if (arg_type.kind != TypeKind::String) {
                     report_error_template(arg->location,
                         ErrorCode::FunctionArgTypeMismatch,
@@ -1648,7 +1785,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case StringParamKind::StringPointer:
+            case builtin_catalog::BuiltinParameterKind::StringPointer:
                 if (is_null_literal) {
                     break;
                 }
@@ -1666,7 +1803,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case StringParamKind::IntValue:
+            case builtin_catalog::BuiltinParameterKind::IntValue:
                 if (!arg_type.is_integer()) {
                     report_error_template(arg->location,
                         ErrorCode::FunctionArgTypeMismatch,
@@ -1674,7 +1811,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case StringParamKind::CharValue:
+            case builtin_catalog::BuiltinParameterKind::CharValue:
                 if (!arg_type.is_integer()) {
                     report_error_template(arg->location,
                         ErrorCode::FunctionArgTypeMismatch,
@@ -1682,13 +1819,15 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case StringParamKind::FileHandle:
+            case builtin_catalog::BuiltinParameterKind::FileHandle:
                 if (!is_file_pointer_type(arg_type) && !is_null_literal) {
                     report_error_template(arg->location,
                         ErrorCode::FunctionArgTypeMismatch,
                         { index, "file*", arg_type.to_string() });
                     reported = true;
                 }
+                break;
+            default:
                 break;
             }
         }
@@ -1697,28 +1836,20 @@ namespace gallt {
 
     AST::Type TypeChecker::check_file_builtin_call(AST::PostfixExpression* expr,
         const std::string& func_name) {
-        auto info_it = file_builtin_table().find(func_name);
-        if (info_it == file_builtin_table().end()) {
+        const builtin_catalog::BuiltinFunctionInfo* info =
+            builtin_catalog::find_function(func_name);
+        if (info == nullptr ||
+            info->family != builtin_catalog::BuiltinFamily::File) {
             return AST::Type::make_void();
         }
 
-        const FileBuiltinInfo& info = info_it->second;
+        AST::Type result_type =
+            builtin_catalog::result_type(info->result);
 
-        AST::Type result_type;
-        switch (info.result) {
-        case FileResultKind::FileHandlePtr:
-            result_type = AST::Type::make_pointer(
-                std::make_shared<AST::Type>(AST::Type::make_file()));
-            break;
-        case FileResultKind::Bool: result_type = AST::Type::make_bool(); break;
-        case FileResultKind::Int: result_type = AST::Type::make_int(); break;
-        case FileResultKind::String: result_type = AST::Type::make_string(); break;
-        }
-
-        if (expr->arguments.size() != info.params.size()) {
+        if (expr->arguments.size() != info->parameters.size()) {
             report_error(expr->location, ErrorCode::FileArgCountMismatch,
                 "file operation '" + func_name + "' expects " +
-                std::to_string(info.params.size()) + " argument(s), but " +
+                std::to_string(info->parameters.size()) + " argument(s), but " +
                 std::to_string(expr->arguments.size()) + " provided");
             for (auto& arg : expr->arguments) {
                 check_expression(arg.get());
@@ -1744,8 +1875,8 @@ namespace gallt {
                 }
             }
 
-            switch (info.params[i]) {
-            case FileParamKind::FileHandle:
+            switch (info->parameters[i]) {
+            case builtin_catalog::BuiltinParameterKind::FileHandle:
                 if (!is_file_pointer_type(arg_type) && !is_null_literal) {
                     report_error(arg->location, ErrorCode::FileHandleRequired,
                         "file operation '" + func_name + "' argument " + index +
@@ -1753,7 +1884,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::Buffer:
+            case builtin_catalog::BuiltinParameterKind::Buffer:
                 if (arg_type.kind != TypeKind::Pointer && arg_type.kind != TypeKind::Array) {
                     report_error(arg->location, ErrorCode::FileBufferNotPointer,
                         "file operation '" + func_name + "' argument " + index +
@@ -1761,7 +1892,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::IntValue:
+            case builtin_catalog::BuiltinParameterKind::IntValue:
                 if (!arg_type.is_integer()) {
                     report_error(arg->location, ErrorCode::FileArgTypeMismatch,
                         "file operation '" + func_name + "' argument " + index +
@@ -1769,7 +1900,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::SizeValue:
+            case builtin_catalog::BuiltinParameterKind::SizeValue:
                 if (!arg_type.is_integer()) {
                     report_error(arg->location, ErrorCode::FileSizeNotInt,
                         "file operation '" + func_name + "' argument " + index +
@@ -1777,7 +1908,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::StringValue:
+            case builtin_catalog::BuiltinParameterKind::StringValue:
                 if (arg_type.kind != TypeKind::String) {
                     report_error(arg->location, ErrorCode::FilePathOrModeNotString,
                         "file operation '" + func_name + "' argument " + index +
@@ -1785,7 +1916,7 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::TextValue:
+            case builtin_catalog::BuiltinParameterKind::TextValue:
                 if (arg_type.kind != TypeKind::String) {
                     report_error(arg->location, ErrorCode::FileArgTypeMismatch,
                         "file operation '" + func_name + "' argument " + index +
@@ -1793,13 +1924,15 @@ namespace gallt {
                     reported = true;
                 }
                 break;
-            case FileParamKind::SeekOrigin:
+            case builtin_catalog::BuiltinParameterKind::SeekOrigin:
                 if (!arg_type.is_integer()) {
                     report_error(arg->location, ErrorCode::FileArgTypeMismatch,
                         "file operation '" + func_name + "' argument " + index +
                         " type mismatch: expected 'int', got '" + arg_type.to_string() + "'");
                     reported = true;
                 }
+                break;
+            default:
                 break;
             }
 
@@ -1828,6 +1961,12 @@ namespace gallt {
             }
         }
         case AST::PrimaryExpression::Kind::Identifier: {
+            if (expr->is_layout_type) {
+                report_error(expr->location, ErrorCode::InvalidTypeCast,
+                    "type name cannot be used as a value");
+                return AST::Type::make_error();
+            }
+
             if (const VariadicPack* pack = find_variadic_pack(expr->identifier)) {
                 report_error(expr->location, ErrorCode::ParameterPackUsedAsValue,
                     "parameter pack '" + pack->name +
@@ -2001,69 +2140,7 @@ namespace gallt {
     }
 
     bool TypeChecker::can_implicit_convert(const AST::Type& from, const AST::Type& to) {
-        AST::Type unqualified_from = from;
-        AST::Type unqualified_to = to;
-        unqualified_from.is_const = false;
-        unqualified_to.is_const = false;
-
-        if (unqualified_from == unqualified_to) { return true; }
-
-        auto documented_lattice_rank = [](const AST::Type& type) -> int {
-            switch (type.kind) {
-            case TypeKind::Char: return 0;
-            case TypeKind::Uchar: return 1;
-            case TypeKind::Sint: return 2;
-            case TypeKind::Suint: return 3;
-            case TypeKind::Int: return 4;
-            case TypeKind::Uint: return 5;
-            case TypeKind::Lint: return 6;
-            case TypeKind::Luint: return 7;
-            case TypeKind::Float: return 8;
-            case TypeKind::Double: return 9;
-            default: return -1;
-            }
-        };
-
-        if (documented_lattice_rank(from) >= 0 &&
-            documented_lattice_rank(to) >= 0) {
-            return true;
-        }
-        if (to.kind == TypeKind::Bool && from.is_arithmetic()) { return true; }
-        if (from.kind == TypeKind::Bool && to.is_arithmetic()) { return true; }
-
-        if (from.kind == TypeKind::Pointer && to.kind == TypeKind::Pointer) {
-            if (from.pointee_type && to.pointee_type &&
-                (from.pointee_type->kind == TypeKind::Void ||
-                    to.pointee_type->kind == TypeKind::Void)) {
-                return !from.pointee_type->is_const ||
-                    to.pointee_type->is_const;
-            }
-            if (!from.pointee_type || !to.pointee_type ||
-                !const_qualification_ok(*from.pointee_type,
-                    *to.pointee_type)) {
-                return false;
-            }
-            return types_equal_modulo_const(*from.pointee_type,
-                *to.pointee_type);
-        }
-
-        if (from.kind == TypeKind::Pointer && to.kind == TypeKind::Function) {
-            if (from.pointee_type && from.pointee_type->kind == TypeKind::Void) { return true; }
-        }
-
-        if (from.kind == TypeKind::Function && to.kind == TypeKind::Pointer) {
-            if (to.pointee_type && to.pointee_type->kind == TypeKind::Void) { return true; }
-        }
-
-        if (from.kind == TypeKind::Array && to.kind == TypeKind::Pointer) {
-            if (from.element_type && to.pointee_type) {
-                if (!const_qualification_ok(*from.element_type, *to.pointee_type)) {
-                    return false;
-                }
-                return types_equal_modulo_const(*from.element_type, *to.pointee_type);
-            }
-        }
-        return false;
+        return implicitly_convertible(from, to);
     }
 
     AST::Type TypeChecker::usual_arithmetic_conversion(const AST::Type& left, const AST::Type& right) {
@@ -2115,43 +2192,7 @@ namespace gallt {
 
     bool TypeChecker::function_signatures_match(const AST::Type& expected,
         const AST::Type& actual) {
-        if (expected.kind != TypeKind::Function || actual.kind != TypeKind::Function) {
-            return false;
-        }
-
-        if (!expected.return_type || !actual.return_type) {
-            return false;
-        }
-
-        if (!(*expected.return_type == *actual.return_type)) {
-            return false;
-        }
-
-        if (expected.is_variadic != actual.is_variadic) {
-            return false;
-        }
-
-        if (expected.is_variadic) {
-            if (static_cast<bool>(expected.variadic_element_type) !=
-                static_cast<bool>(actual.variadic_element_type)) {
-                return false;
-            }
-            if (expected.variadic_element_type && actual.variadic_element_type &&
-                !(*expected.variadic_element_type == *actual.variadic_element_type)) {
-                return false;
-            }
-        }
-
-        if (expected.parameter_types.size() != actual.parameter_types.size()) {
-            return false;
-        }
-
-        for (std::size_t i = 0; i < expected.parameter_types.size(); ++i) {
-            if (!(expected.parameter_types[i] == actual.parameter_types[i])) {
-                return false;
-            }
-        }
-        return true;
+        return function_signatures_equal(expected, actual);
     }
 
     bool TypeChecker::is_void_type(const AST::Type& type) const {

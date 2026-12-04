@@ -2,7 +2,7 @@
 // expect output
 // 3 6 9
 
-guide "generics.glt"
+guide "generic.glt"
 
 int first_capacity() {
     sl::dynamic_array_generic<int>

@@ -2,7 +2,7 @@
 // expect output
 // 4 4
 
-generics Holder<U> {
+generic Holder<U> {
     int size_of_holder() { return size(U) }
     int align_of_holder() { return align(U) }
 }

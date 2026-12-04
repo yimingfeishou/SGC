@@ -1,5 +1,5 @@
 // lang__array__error__001.glt
-// expect error ER 0136
+// expect error ER 0135
 
 void bad(int... rest) {
     output(rest["text"])

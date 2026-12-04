@@ -1,5 +1,5 @@
 // lang__lifecycle__error__009.glt
-// expect error ER 0155
+// expect error ER 0154
 
 [nocopyctor] struct Invalid {
     copy_constructor (Invalid* other) {

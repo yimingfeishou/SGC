@@ -3,11 +3,11 @@ export int add(int a, int b) {
 }
 
 export int text_length(string text) {
-    return strlen(text)
+    return builtin::strlen(text)
 }
 
 export string combine(string first, string second) {
-    return strconcat(first, second)
+    return builtin::strconcat(first, second)
 }
 
 export double scale(double value, int factor) {

@@ -1,5 +1,5 @@
 // lang__const__error__037.glt
-// expect error ER 0144
+// expect error ER 0143
 
 int runtime_size = 4
 int square(int x) const {

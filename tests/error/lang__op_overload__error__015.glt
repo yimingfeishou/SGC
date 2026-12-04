@@ -1,5 +1,5 @@
 // lang__op_overload__error__015.glt
-// expect error ER 0111
+// expect error ER 0110
 
 struct S {
     int v

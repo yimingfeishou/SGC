@@ -2,12 +2,12 @@
 // expect error ER 0064
 
 namespace ns {
-    generics F<T, int N> {
+    generic F<T, int N> {
         struct F {
             T data[N]
         }
     }
-    generics F<T, (N)> {
+    generic F<T, (N)> {
         struct F {
             T data[1]
         }

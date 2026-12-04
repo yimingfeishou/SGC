@@ -1,0 +1,32 @@
+// lang__reflect__pass__021.glt
+// expect output
+// g=Source
+// int
+
+struct Source {
+    int id
+}
+
+generic TypeTools<T: struct> {
+    string describe(reflect target, string prefix) const {
+        return prefix + target.typename
+    }
+
+    reflect first(reflect target) const {
+        return target.structure.field[0].type
+    }
+
+    string member_description() {
+        return reflect<T>.describe("g=")
+    }
+
+    string first_type() {
+        return reflect<T>.first().typename
+    }
+}
+
+int main() {
+    output(TypeTools<Source>.member_description(), "\n")
+    output(TypeTools<Source>.first_type(), "\n")
+    return 0
+}

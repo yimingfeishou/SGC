@@ -7,15 +7,15 @@ struct Point {
     int y
 }
 
-generics Single<T> {
+generic Single<T> {
     T value
 }
 
-generics ArraySingle<T, int N> {
+generic ArraySingle<T, int N> {
     T value[N]
 }
 
-generics FixedSingle<T> {
+generic FixedSingle<T> {
     const T value = 1
 }
 

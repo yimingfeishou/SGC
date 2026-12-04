@@ -1,0 +1,73 @@
+// lang__reflect__pass__027.glt
+// expect output
+// false true true false
+
+generic Choice<T> {
+    int pick(int primary) {
+        return 1
+    }
+
+    bool stable() {
+        return reflect<&pick>.structure.pointee.structure.parameter[0].has_stable_name
+    }
+}
+
+generic Choice<int> {
+    int pick(int specialized) {
+        return 2
+    }
+
+    bool stable() {
+        const if (reflect<&pick>.structure.pointee.structure.parameter[0].has_stable_name) {
+            return true
+        }
+        return false
+    }
+}
+
+generic Same<T> {
+    int pick(int value) {
+        return 3
+    }
+
+    bool stable() {
+        return reflect<&pick>.structure.pointee.structure.parameter[0].has_stable_name
+    }
+}
+
+generic Mixed<T> {
+    int pick(int primary) {
+        return 4
+    }
+
+    bool stable() {
+        return reflect<&pick>.structure.pointee.structure.parameter[0].has_stable_name
+    }
+}
+
+generic Mixed<int> {
+    int pick(int) {
+        return 5
+    }
+
+    bool stable() {
+        return reflect<&pick>.structure.pointee.structure.parameter[0].has_stable_name
+    }
+}
+
+generic TypeStability<T> {
+    bool stable() {
+        const if (reflect<T>.structure.pointee.structure.parameter[0].has_stable_name) {
+            return true
+        }
+        return false
+    }
+}
+
+typealias void(string text)* = UnstableType
+
+int main() {
+    output(Choice<int>.stable(), " ", Same<int>.stable(), " ", Mixed<int>.stable(), " ")
+    output(TypeStability<UnstableType>.stable(), "\n")
+    return 0
+}

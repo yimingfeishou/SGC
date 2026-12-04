@@ -2,13 +2,13 @@
 // expect output
 // 7
 
-generics Inner<U, string tag> {
+generic Inner<U, string tag> {
     emit "int probe_" + tag + "() {\n"
     emit "    return 7\n"
     emit "}\n"
 }
 
-generics Outer<T, string member> {
+generic Outer<T, string member> {
     int go() {
         return Inner<T, member>.probe_x()
     }

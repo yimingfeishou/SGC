@@ -1,0 +1,17 @@
+// lang__generics__pass__129.glt
+// expect output
+// 3 4
+
+generic Box<T> {
+    T base = 3
+
+    T compute() {
+        return base + 1
+    }
+}
+
+int main() {
+    access Box<int>.compute
+    output(base, " ", compute())
+    return 0
+}

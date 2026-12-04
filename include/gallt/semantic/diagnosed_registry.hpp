@@ -10,7 +10,7 @@ namespace gallt {
     enum class SemanticStage : int {
         Conditions = 1,
         Namespaces = 2,
-        Generics = 3,
+        GenericExpansion = 3,
         Lifecycle = 4,
         TypeCheck = 5,
     };

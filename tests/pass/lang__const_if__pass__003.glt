@@ -1,0 +1,17 @@
+// lang__const_if__pass__003.glt
+// expect output
+// 7
+
+generic LocalConstant<T> {
+    int select() {
+        const bool enabled = true
+        const if (enabled) return 7
+        return 0
+    }
+}
+
+int main() {
+    LocalConstant<int>
+    output(select())
+    return 0
+}

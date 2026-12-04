@@ -137,6 +137,15 @@ namespace gallt {
                 switch (member->kind) {
                 case SpecialMemberFunction::Kind::Constructor:
                     info.constructors.push_back(member.get());
+                    {
+                        std::vector<bool> defaults;
+                        defaults.reserve(member->parameter_defaults.size());
+                        for (const std::unique_ptr<Expression>& value :
+                            member->parameter_defaults) {
+                            defaults.push_back(value != nullptr);
+                        }
+                        info.ctor_defaults.push_back(std::move(defaults));
+                    }
                     break;
                 case SpecialMemberFunction::Kind::Destructor:
                     if (info.destructor != nullptr) {
@@ -213,6 +222,46 @@ namespace gallt {
         }
         auto found = structs_.find(name);
         return found == structs_.end() ? nullptr : &found->second;
+    }
+
+    bool LifecycleLowering::constructor_accepts_argument_count(
+        const StructInfo& info, std::size_t index,
+        std::size_t argument_count) const {
+        if (index >= info.constructors.size() ||
+            index >= info.ctor_defaults.size()) {
+            return false;
+        }
+
+        const std::size_t parameter_count =
+            info.constructors[index]->parameters.size();
+        if (argument_count > parameter_count) {
+            return false;
+        }
+
+        const std::vector<bool>& defaults = info.ctor_defaults[index];
+        for (std::size_t i = argument_count; i < parameter_count; ++i) {
+            if (i >= defaults.size() || !defaults[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    int LifecycleLowering::default_constructor_index(
+        const StructInfo& info) const {
+        int result = -1;
+
+        for (std::size_t i = 0; i < info.constructors.size(); ++i) {
+            if (constructor_accepts_argument_count(info, i, 0)) {
+                if (result >= 0) {
+                    return -1;
+                }
+                result = static_cast<int>(i);
+            }
+        }
+
+        return result;
     }
 
     void LifecycleLowering::register_visible_struct(AST::StructDefinition* def) {

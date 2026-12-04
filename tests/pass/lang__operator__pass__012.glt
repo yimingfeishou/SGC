@@ -1,0 +1,23 @@
+// lang__operator__pass__012.glt
+// expect output
+// 7
+
+struct Raw {
+    int value
+}
+
+operator int (Raw input) const {
+    return input.value
+}
+
+int convert_value() const {
+    Raw input = {7}
+    return cast<int>(input)
+}
+
+const int converted = convert_value()
+
+int main() {
+    output(converted, "\n")
+    return 0
+}

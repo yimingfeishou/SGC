@@ -1,0 +1,17 @@
+// lang__emit_generic__pass__005.glt
+// expect output
+// 12
+
+generic BuildString<T> {
+    emit "generic ImmediateValue<U> {\n"
+    emit "    int value = 12\n"
+    emit "}\n"
+    emit "ImmediateValue<int>\n"
+}
+
+BuildString<int>
+
+int main() {
+    output(value, "\n")
+    return 0
+}

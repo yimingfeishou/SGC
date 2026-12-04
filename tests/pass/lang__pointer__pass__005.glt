@@ -7,7 +7,7 @@ struct Node {
     int b
 }
 
-generics Probe<T> {
+generic Probe<T> {
     emit {
         int size_of() {
             return T.size

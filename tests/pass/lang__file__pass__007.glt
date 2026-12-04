@@ -4,9 +4,9 @@
 
 int main() {
     string mode = "R"
-    file* fp = fileopen("./audit_io.txt", mode)
+    file* fp = builtin::fileopen("./audit_io.txt", mode)
     output(fp == null)
-    file* bad = fileopen("./audit_io.txt", "q")
+    file* bad = builtin::fileopen("./audit_io.txt", "q")
     output(" ", bad == null)
     return 0
 }

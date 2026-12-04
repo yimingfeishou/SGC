@@ -15,33 +15,33 @@
 // 3 1
 // a|c||
 // moved||0
-// stdout via strwrite
+// stdout via builtin::strwrite
 
 int main() {
     string a = "Hello"
     string b = "World"
-    output(strlen(a), "\n")
-    string joined = strconcat(a, " ")
-    joined = strconcat(joined, b)
+    output(builtin::strlen(a), "\n")
+    string joined = builtin::strconcat(a, " ")
+    joined = builtin::strconcat(joined, b)
     output(joined, "\n")
-    string copied = strcopy(joined)
+    string copied = builtin::strcopy(joined)
     output(copied, "\n")
-    output(strcompare(a, b), " ", strcompare(b, a), " ", strcompare(a, a), "\n")
-    output(strcontains(joined, "lo W"), " ", strcontains(joined, "zz"), "\n")
-    output(strsubstr(joined, 6, 5), "|", strsubstr(joined, 0, 5), "|\n")
-    output(strfind(joined, "World"), " ", strfind(joined, "zz"), "\n")
-    string replaced = strreplace(joined, "World", "Gallt")
+    output(builtin::strcompare(a, b), " ", builtin::strcompare(b, a), " ", builtin::strcompare(a, a), "\n")
+    output(builtin::strcontains(joined, "lo W"), " ", builtin::strcontains(joined, "zz"), "\n")
+    output(builtin::strsubstr(joined, 6, 5), "|", builtin::strsubstr(joined, 0, 5), "|\n")
+    output(builtin::strfind(joined, "World"), " ", builtin::strfind(joined, "zz"), "\n")
+    string replaced = builtin::strreplace(joined, "World", "Gallt")
     output(replaced, "\n")
-    output(strupper(a), " ", strlower("ABC"), "\n")
-    output("[", strtrim("  padded  "), "]", "\n")
-    output(strcharat(a, 1) == 'e', " ", strcharat(a, 99) == '\0', "\n")
-    bool ok = strsetchar(&a, 1, 'a')
-    output(ok, " ", a, " ", strsetchar(&a, 99, 'z'), "\n")
-    output(strsplitcount("a,b,c", ","), " ", strsplitcount("abc", ","), "\n")
-    output(strsplitget("a,b,c", ",", 0), "|", strsplitget("a,b,c", ",", 2), "|", strsplitget("a,b,c", ",", 5), "|\n")
+    output(builtin::strupper(a), " ", builtin::strlower("ABC"), "\n")
+    output("[", builtin::strtrim("  padded  "), "]", "\n")
+    output(builtin::strcharat(a, 1) == 'e', " ", builtin::strcharat(a, 99) == '\0', "\n")
+    bool ok = builtin::strsetchar(&a, 1, 'a')
+    output(ok, " ", a, " ", builtin::strsetchar(&a, 99, 'z'), "\n")
+    output(builtin::strsplitcount("a,b,c", ","), " ", builtin::strsplitcount("abc", ","), "\n")
+    output(builtin::strsplitget("a,b,c", ",", 0), "|", builtin::strsplitget("a,b,c", ",", 2), "|", builtin::strsplitget("a,b,c", ",", 5), "|\n")
     string spare = "moved"
-    string taken = strmove(&spare)
-    output(taken, "|", spare, "|", strlen(spare), "\n")
-    strwrite("stdout via strwrite\n")
+    string taken = builtin::strmove(&spare)
+    output(taken, "|", spare, "|", builtin::strlen(spare), "\n")
+    builtin::strwrite("stdout via builtin::strwrite\n")
     return 0
 }

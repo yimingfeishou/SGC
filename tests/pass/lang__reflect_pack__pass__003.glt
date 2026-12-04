@@ -1,0 +1,16 @@
+// lang__reflect_pack__pass__003.glt
+// expect output
+// 0
+
+generic Pack<T...> {
+    struct Value {
+        int marker
+    }
+}
+
+Pack<>.Value value = {0}
+
+int main() {
+    output(reflect<Pack<>.Value>.argument_count, "\n")
+    return 0
+}

@@ -2,19 +2,19 @@
 // expect output
 // 42
 
-generics Payload<T> {
+generic Payload<T> {
     struct Item {
         T marker
     }
 }
 
-generics Box<T, U> {
+generic Box<T, U> {
     struct Value {
         T data
     }
 }
 
-generics Reader<T, R: struct> {
+generic Reader<T, R: struct> {
     T read_value(R* record) {
         return record->data
     }

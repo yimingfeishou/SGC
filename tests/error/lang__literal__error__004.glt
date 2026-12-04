@@ -2,6 +2,6 @@
 // expect error ER 0012
 
 int main() {
-    bool r = strsetchar("abc", 0, 'x')
+    bool r = builtin::strsetchar("abc", 0, 'x')
     return 0
 }

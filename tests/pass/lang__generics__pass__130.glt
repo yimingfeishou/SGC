@@ -1,0 +1,19 @@
+// lang__generics__pass__130.glt
+// expect output
+// 7
+// 9
+
+generic Box<T> {
+    void Show(T value) {
+        output(value, "\n")
+    }
+
+    T member = 1
+}
+
+int main() {
+    access Box<int>.Show(7)
+    access Box<int>.member = 9
+    output(member)
+    return 0
+}

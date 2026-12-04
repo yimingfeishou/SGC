@@ -1,0 +1,22 @@
+// lang__generics__pass__118.glt
+// expect output
+// Shared
+
+namespace imported {}
+
+access namespace imported
+
+guide "../support/scope_guide_value.glt"
+
+generic ArrayBox<int N> {
+    struct Storage {
+        int data[N]
+    }
+}
+
+ArrayBox<Shared>.Storage box = {{1, 2}}
+
+int main() {
+    output(reflect<ArrayBox<Shared>.Storage>.argument_value[0], "\n")
+    return 0
+}

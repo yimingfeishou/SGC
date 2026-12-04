@@ -1,0 +1,45 @@
+// integ__reflect_emit_container__pass__001.glt
+// expect output
+// 3 12 alpha beta 1 nine
+
+guide "generic.glt"
+access namespace sl
+
+struct SourceCatalog {
+    int matrix[2][2]
+    dynamic_array_generic<string>.dynamic_array names
+    hash_table_generic<int, string>.hash_table labels
+}
+
+generic BuildCatalogMirror<T: struct> {
+    emit "struct GeneratedCatalog {\n"
+    emit reflect<T>.fields
+    emit "\n}\n"
+    emit "int generated_field_count() {\n"
+    emit "    return ", reflect<T>.field_count, "\n"
+    emit "}\n"
+}
+
+BuildCatalogMirror<SourceCatalog>
+
+int main() {
+    dynamic_array_generic<string>
+    hash_table_generic<int, string>
+
+    GeneratedCatalog catalog
+    catalog.names = dynamic_array(2)
+    catalog.labels = hash_table(4)
+    catalog.matrix[1][1] = 12
+    dynamic_array_generic<string>.push(&catalog.names, "alpha")
+    dynamic_array_generic<string>.push(&catalog.names, "beta")
+    hash_table_generic<int, string>.set(&catalog.labels, 9, "nine")
+
+    string value = ""
+    hash_table_generic<int, string>.get(&catalog.labels, 9, &value)
+    output(generated_field_count(), " ", catalog.matrix[1][1], " ")
+    output(dynamic_array_generic<string>.get(&catalog.names, 0), " ")
+    output(dynamic_array_generic<string>.get(&catalog.names, 1), " ")
+    output(hash_table_generic<int, string>.length(&catalog.labels), " ")
+    output(value, "\n")
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // 2
 
-generics Box<T> {
+generic Box<T> {
     T value
 }
 

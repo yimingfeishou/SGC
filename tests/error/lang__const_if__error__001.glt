@@ -1,7 +1,7 @@
 // lang__const_if__error__001.glt
 // expect error ER 0017
 
-generics Pick<T> {
+generic Pick<T> {
     const if (T.is_integer == true)
         emit "int kind() {\n    return 1\n}\n"
 }

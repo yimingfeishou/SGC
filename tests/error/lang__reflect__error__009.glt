@@ -1,0 +1,10 @@
+// lang__reflect__error__009.glt
+// expect error ER 0167
+
+int inspect(reflect target) {
+    return 0
+}
+
+int main() {
+    return inspect(reflect<int>)
+}

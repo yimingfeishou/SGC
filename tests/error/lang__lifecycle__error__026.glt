@@ -1,0 +1,15 @@
+// lang__lifecycle__error__026.glt
+// expect error ER 0088
+
+struct AmbiguousDefault {
+    constructor () {
+    }
+
+    constructor (int value = 0) {
+    }
+}
+
+int main() {
+    AmbiguousDefault instance
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // AB
 
-generics FloatIdentity<double Value> {
+generic FloatIdentity<double Value> {
     void print() {
         if (Value == 1.2345671) {
             output("A")

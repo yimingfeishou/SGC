@@ -1,0 +1,147 @@
+// lang__type__pass__008.glt
+// expect output
+// 11111
+// 11111
+// 00000
+// 01111
+// 01111
+// 10111
+// 11011
+// 11110
+// 11101
+// 11110
+// 11010
+// 11100
+// 11110
+// 10111
+// 11110
+// 11110
+// 1 1 0 0 0
+
+struct Plain {
+    int value
+}
+
+struct Constructed {
+    int value
+
+    constructor (int source) {
+        value = source
+    }
+}
+
+[noctor] struct NoConstructor {
+    int value
+}
+
+[nodtor] struct NoDestructor {
+    int value
+}
+
+[nocopyctor] struct NoCopyConstructor {
+    int value
+}
+
+[nocopyassign] struct NoCopyAssignment {
+    int value
+}
+
+[nomovector] struct NoMoveConstructor {
+    int value
+}
+
+[nomoveassign] struct NoMoveAssignment {
+    int value
+}
+
+[nocopy] struct NoCopy {
+    int value
+}
+
+[nomove] struct NoMove {
+    int value
+}
+
+struct WrapperCopyAssignment {
+    NoCopyAssignment value
+}
+
+struct ExplicitDestructor {
+    int value
+
+    destructor () {
+    }
+}
+
+struct ExplicitCopyAssignment {
+    int value
+
+    copy_assignment (ExplicitCopyAssignment* other) {
+        value = other->value
+    }
+}
+
+struct ExplicitMoveAssignment {
+    int value
+
+    move_assignment (ExplicitMoveAssignment* other) {
+        value = other->value
+    }
+}
+
+generic Traits<T> {
+    int construct() {
+        const if (T.is_trivially_construct == true) return 1
+        const else return 0
+    }
+
+    int destruct() {
+        const if (T.is_trivially_destruct == true) return 1
+        const else return 0
+    }
+
+    int copy() {
+        const if (T.is_trivially_copy == true) return 1
+        const else return 0
+    }
+
+    int move() {
+        const if (T.is_trivially_move == true) return 1
+        const else return 0
+    }
+
+    int assign() {
+        const if (T.is_trivially_assign == true) return 1
+        const else return 0
+    }
+
+    int all() {
+        const if (T.is_trivial == true) return 1
+        const else return 0
+    }
+}
+
+void print_traits(int construct, int destruct, int copy, int move, int assign) {
+    output(construct, destruct, copy, move, assign, "\n")
+}
+
+int main() {
+    print_traits(Traits<int>.construct(), Traits<int>.destruct(), Traits<int>.copy(), Traits<int>.move(), Traits<int>.assign())
+    print_traits(Traits<Plain>.construct(), Traits<Plain>.destruct(), Traits<Plain>.copy(), Traits<Plain>.move(), Traits<Plain>.assign())
+    print_traits(Traits<string>.construct(), Traits<string>.destruct(), Traits<string>.copy(), Traits<string>.move(), Traits<string>.assign())
+    print_traits(Traits<Constructed>.construct(), Traits<Constructed>.destruct(), Traits<Constructed>.copy(), Traits<Constructed>.move(), Traits<Constructed>.assign())
+    print_traits(Traits<NoConstructor>.construct(), Traits<NoConstructor>.destruct(), Traits<NoConstructor>.copy(), Traits<NoConstructor>.move(), Traits<NoConstructor>.assign())
+    print_traits(Traits<NoDestructor>.construct(), Traits<NoDestructor>.destruct(), Traits<NoDestructor>.copy(), Traits<NoDestructor>.move(), Traits<NoDestructor>.assign())
+    print_traits(Traits<NoCopyConstructor>.construct(), Traits<NoCopyConstructor>.destruct(), Traits<NoCopyConstructor>.copy(), Traits<NoCopyConstructor>.move(), Traits<NoCopyConstructor>.assign())
+    print_traits(Traits<NoCopyAssignment>.construct(), Traits<NoCopyAssignment>.destruct(), Traits<NoCopyAssignment>.copy(), Traits<NoCopyAssignment>.move(), Traits<NoCopyAssignment>.assign())
+    print_traits(Traits<NoMoveConstructor>.construct(), Traits<NoMoveConstructor>.destruct(), Traits<NoMoveConstructor>.copy(), Traits<NoMoveConstructor>.move(), Traits<NoMoveConstructor>.assign())
+    print_traits(Traits<NoMoveAssignment>.construct(), Traits<NoMoveAssignment>.destruct(), Traits<NoMoveAssignment>.copy(), Traits<NoMoveAssignment>.move(), Traits<NoMoveAssignment>.assign())
+    print_traits(Traits<NoCopy>.construct(), Traits<NoCopy>.destruct(), Traits<NoCopy>.copy(), Traits<NoCopy>.move(), Traits<NoCopy>.assign())
+    print_traits(Traits<NoMove>.construct(), Traits<NoMove>.destruct(), Traits<NoMove>.copy(), Traits<NoMove>.move(), Traits<NoMove>.assign())
+    print_traits(Traits<WrapperCopyAssignment>.construct(), Traits<WrapperCopyAssignment>.destruct(), Traits<WrapperCopyAssignment>.copy(), Traits<WrapperCopyAssignment>.move(), Traits<WrapperCopyAssignment>.assign())
+    print_traits(Traits<ExplicitDestructor>.construct(), Traits<ExplicitDestructor>.destruct(), Traits<ExplicitDestructor>.copy(), Traits<ExplicitDestructor>.move(), Traits<ExplicitDestructor>.assign())
+    print_traits(Traits<ExplicitCopyAssignment>.construct(), Traits<ExplicitCopyAssignment>.destruct(), Traits<ExplicitCopyAssignment>.copy(), Traits<ExplicitCopyAssignment>.move(), Traits<ExplicitCopyAssignment>.assign())
+    print_traits(Traits<ExplicitMoveAssignment>.construct(), Traits<ExplicitMoveAssignment>.destruct(), Traits<ExplicitMoveAssignment>.copy(), Traits<ExplicitMoveAssignment>.move(), Traits<ExplicitMoveAssignment>.assign())
+    output(Traits<int>.all(), " ", Traits<Plain>.all(), " ", Traits<NoCopyAssignment>.all(), " ", Traits<WrapperCopyAssignment>.all(), " ", Traits<NoMove>.all(), "\n")
+    return 0
+}

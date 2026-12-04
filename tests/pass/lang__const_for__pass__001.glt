@@ -1,0 +1,17 @@
+// lang__const_for__pass__001.glt
+// expect output
+// 1 2 3
+
+generic Series<T> {
+    const for (int i = 0; i < 3; i = i + 1) {
+        emit "int series_" + i + "() {\n"
+        emit "    return ", i + 1, "\n"
+        emit "}\n"
+    }
+}
+
+int main() {
+    Series<int>
+    output(series_0(), " ", series_1(), " ", series_2())
+    return 0
+}

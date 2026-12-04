@@ -1,0 +1,30 @@
+// lang__reflect__pass__006.glt
+// expect output
+// int
+// int
+// double
+// bool
+// string
+// struct
+// pointer
+// array
+// pointer
+// file
+
+struct Basic {
+    int value
+}
+
+int main() {
+    output(reflect<int>.typename, "\n")
+    output(reflect<int>.type_category, "\n")
+    output(reflect<double>.type_category, "\n")
+    output(reflect<bool>.type_category, "\n")
+    output(reflect<string>.type_category, "\n")
+    output(reflect<Basic>.type_category, "\n")
+    output(reflect<int*>.type_category, "\n")
+    output(reflect<int[8]>.type_category, "\n")
+    output(reflect<void(string)*>.type_category, "\n")
+    output(reflect<file>.type_category, "\n")
+    return 0
+}

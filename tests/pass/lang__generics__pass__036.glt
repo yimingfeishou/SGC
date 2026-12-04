@@ -2,7 +2,7 @@
 // expect output
 // 1
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int probe() {
         const if (N == 4) {
             return 1

@@ -2,7 +2,7 @@
 // expect output
 // false | true false | true false | 6 3 | 6 | true 10 | false | false
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int dynamic_total = 0

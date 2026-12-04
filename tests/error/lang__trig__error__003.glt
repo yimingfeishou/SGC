@@ -1,15 +1,15 @@
 // lang__trig__error__003.glt
-// expect error ER 0071
+// expect error ER 0070
 
-generics Box<T> {
+generic Box<T> {
     T value
 }
 
-generics Box<int> {
+generic Box<int> {
     int other = 1
 }
 
 int main() {
-    output(Box<int>::value)
+    output(Box<int>.value)
     return 0
 }

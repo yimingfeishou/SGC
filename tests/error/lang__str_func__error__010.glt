@@ -1,9 +1,9 @@
 // lang__str_func__error__010.glt
-// expect error ER 0144
+// expect error ER 0143
 
 string runtime_text = "abc"
 int len_of(string s) const {
-    return strlen(s)
+    return builtin::strlen(s)
 }
 const int n = len_of(runtime_text)
 int main() { return 0 }

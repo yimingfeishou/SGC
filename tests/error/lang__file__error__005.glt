@@ -3,6 +3,6 @@
 
 int main() {
     file handle
-    fileclose(handle)
+    builtin::fileclose(handle)
     return 0
 }

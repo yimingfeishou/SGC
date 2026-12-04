@@ -2,13 +2,13 @@
 // expect output
 // 4 9.0
 
-generics ArraySize<T> {
+generic ArraySize<T> {
     int bytes() {
         return T.size
     }
 }
 
-generics Pick<int N, T...> {
+generic Pick<int N, T...> {
     T[N] value(T[N] input) {
         return input
     }

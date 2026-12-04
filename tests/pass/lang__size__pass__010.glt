@@ -2,7 +2,7 @@
 // expect output
 // 4
 
-generics Inner<U> {
+generic Inner<U> {
     int probe() { return size(U) }
 }
 

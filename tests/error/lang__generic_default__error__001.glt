@@ -1,0 +1,12 @@
+// lang__generic_default__error__001.glt
+// expect error ER 0130
+
+generic Invalid<T... = int> {
+    struct Value {
+        T item
+    }
+}
+
+int main() {
+    return 0
+}

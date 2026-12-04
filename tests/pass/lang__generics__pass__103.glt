@@ -1,0 +1,22 @@
+// lang__generics__pass__103.glt
+// expect output
+// 7
+
+generic ConstValue<T> {
+    int seven() const {
+        return 7
+    }
+}
+
+generic ConstUser<T> {
+    const int value = ConstValue<T>.seven()
+
+    int read() {
+        return value
+    }
+}
+
+int main() {
+    output(ConstUser<int>.read(), "\n")
+    return 0
+}

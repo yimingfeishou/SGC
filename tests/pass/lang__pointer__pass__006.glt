@@ -9,8 +9,8 @@ struct Node {
 int main() {
     Node node = {42}
     Node* original = &node
-    void* generic = cast<void*>(original)
-    Node* restored = cast<Node*>(generic)
+    void* generic_pointer = cast<void*>(original)
+    Node* restored = cast<Node*>(generic_pointer)
     int* raw = bitcopy<int*>(original)
     Node* again = bitcopy<Node*>(raw)
     output(restored->value, " ", again->value, " ", restored == original)

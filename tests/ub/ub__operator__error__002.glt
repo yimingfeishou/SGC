@@ -1,0 +1,8 @@
+// ub__operator__error__002.glt
+// expect exit nonzero
+
+int main() {
+    int a = 1 / 0
+    output(a)
+    return 0
+}

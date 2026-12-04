@@ -1,0 +1,16 @@
+// lang__operator__error__011.glt
+// expect error ER 0144
+
+struct Counter {
+    int value
+}
+
+void operator += (Counter* counter, int amount) const {
+    counter->value += amount
+}
+
+int main() {
+    Counter counter = {0}
+    counter += 1
+    return 0
+}

@@ -1,5 +1,5 @@
 // lang__array__error__015.glt
-// expect error ER 0152
+// expect error ER 0151
 
 int bump() {
     output("bump")

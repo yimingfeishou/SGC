@@ -9,9 +9,9 @@ int main() {
     string t = "x"
     t = t + t + t
     output(" ", t)
-    output(" ", strconcat(s, s))
-    string u = strcopy(s)
-    u = strconcat(u, u)
+    output(" ", builtin::strconcat(s, s))
+    string u = builtin::strcopy(s)
+    u = builtin::strconcat(u, u)
     output(" ", u, " ", s)
     return 0
 }

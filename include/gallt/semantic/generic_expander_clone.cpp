@@ -42,17 +42,32 @@ namespace gallt {
             ? clone_initializer(member.initializer.get(), sub) : nullptr;
         StructDefinition::Member clone(member.location, std::move(substituted), member.name,
             member.array_size, std::move(func_ptr), std::move(init));
+        clone.initializer_text = member.initializer_text;
         if (member.array_size_expr) {
-            ConstantValue value;
+            bool resolved = false;
+            long long length = 0;
+            ConstexprValue constexpr_value;
 
-            if (evaluate_constant_with_members(member.array_size_expr.get(), sub, value)) {
-                long long length = value.is_float
-                    ? static_cast<long long>(value.float_value) : value.int_value;
+            if (evaluate_constexpr_with_substitution(
+                member.array_size_expr.get(), sub, constexpr_value) &&
+                constexpr_value.type.is_integer()) {
+                length = constexpr_value.as_integer();
+                resolved = true;
+            } else {
+                ConstantValue value;
 
-                if (length > 0) {
-                    clone.array_size = static_cast<std::size_t>(length);
-                    clone.type.array_size = static_cast<std::size_t>(length);
+                if (evaluate_constant_with_members(
+                    member.array_size_expr.get(), sub, value)) {
+                    length = value.is_float
+                        ? static_cast<long long>(value.float_value)
+                        : value.int_value;
+                    resolved = true;
                 }
+            }
+
+            if (resolved && length > 0) {
+                clone.array_size = static_cast<std::size_t>(length);
+                clone.type.array_size = static_cast<std::size_t>(length);
             }
         }
 
@@ -153,10 +168,7 @@ namespace gallt {
             text += "\"";
             type = TokenType::StringLiteral;
         } else if (value.is_float) {
-            std::ostringstream format;
-            format << std::setprecision(std::numeric_limits<double>::max_digits10)
-                << value.float_value;
-            text = format.str();
+            text = AST::Type::format_source_double(value.float_value);
             type = TokenType::FloatLiteral;
         } else {
             text = std::to_string(value.int_value);
@@ -166,9 +178,133 @@ namespace gallt {
         return std::make_unique<PrimaryExpression>(loc, literal);
     }
 
+    std::unique_ptr<Initializer> GenericExpander::make_constant_initializer(
+        SourceLocation loc, const ConstantValue& value, const AST::Type& type) {
+        if (type.kind == TypeKind::Array || type.kind == TypeKind::Struct) {
+            std::vector<std::unique_ptr<Initializer>> elements;
+            elements.reserve(value.elements.size());
+
+            for (const ConstantValue& element : value.elements) {
+                const AST::Type element_type = type.kind == TypeKind::Array
+                    ? (type.element_type ? *type.element_type : element.type)
+                    : element.type;
+                elements.push_back(make_constant_initializer(
+                    loc, element, element_type));
+            }
+
+            auto init = std::make_unique<ArrayInitializer>(
+                loc, std::move(elements));
+            return init;
+        }
+
+        auto expression = make_constant_expression(loc, value);
+        if (expression == nullptr) {
+            return nullptr;
+        }
+
+        return std::make_unique<ExpressionInitializer>(
+            loc, std::move(expression));
+    }
+
+    std::unique_ptr<Expression> GenericExpander::make_constant_expression(
+        SourceLocation loc, const ConstantValue& value) {
+        if (value.is_null) {
+            return PrimaryExpression::make_null(loc);
+        }
+
+        if (value.is_symbol) {
+            std::unique_ptr<Expression> target;
+            const std::size_t separator = value.symbol.find("::");
+            if (separator == std::string::npos) {
+                target = std::make_unique<PrimaryExpression>(
+                    loc, value.symbol);
+            } else {
+                std::vector<std::string> path;
+                std::string current;
+                for (std::size_t i = 0; i < value.symbol.size(); ++i) {
+                    if (i + 1 < value.symbol.size() &&
+                        value.symbol[i] == ':' &&
+                        value.symbol[i + 1] == ':') {
+                        path.push_back(current);
+                        current.clear();
+                        ++i;
+                    } else {
+                        current.push_back(value.symbol[i]);
+                    }
+                }
+                path.push_back(current);
+                target = std::make_unique<PrimaryExpression>(
+                    loc, std::move(path));
+            }
+            if (value.symbol_is_element) {
+                target = std::make_unique<PostfixExpression>(
+                    loc, std::move(target),
+                    PostfixExpression::Operator::Subscript,
+                    std::make_unique<PrimaryExpression>(
+                        loc, Token(TokenType::IntegerLiteral, loc, "0")));
+            }
+            return std::make_unique<UnaryExpression>(
+                loc, UnaryExpression::Operator::AddressOf,
+                std::move(target));
+        }
+
+        if (value.is_aggregate()) {
+            return std::make_unique<PrimaryExpression>(
+                loc, materialize_constant(loc, value));
+        }
+
+        return make_typed_constant_literal(loc, value,
+            value.type.kind == TypeKind::Void ? AST::Type::make_int()
+                                             : value.type);
+    }
+
+    std::string GenericExpander::materialize_constant(SourceLocation loc,
+        const ConstantValue& value) {
+        const std::string key = value.canonical();
+        auto existing = materialized_constants_.find(key);
+        if (existing != materialized_constants_.end()) {
+            return existing->second;
+        }
+
+        const std::string name =
+            "__sgc_nttp_" + std::to_string(materialized_constant_counter_++);
+        AST::Type type = value.type;
+        type.is_const = true;
+        auto initializer = make_constant_initializer(loc, value, type);
+        auto variable = std::make_unique<VariableDeclaration>(
+            loc, type, name, std::nullopt, std::nullopt,
+            std::move(initializer));
+        variable_defs_[name] = variable.get();
+        materialized_constants_[key] = name;
+        add_top_level(std::move(variable));
+        return name;
+    }
+
     std::unique_ptr<Expression> GenericExpander::clone_expression(
         const Expression* expr, const Substitution& sub) {
         if (expr == nullptr) { return nullptr; }
+        std::function<bool(const Expression*)> constant_parameter_root =
+            [&](const Expression* candidate) -> bool {
+            if (candidate == nullptr) {
+                return false;
+            }
+            if (auto* primary = dynamic_cast<const PrimaryExpression*>(
+                candidate)) {
+                if (primary->kind == PrimaryExpression::Kind::Identifier) {
+                    return sub.constants.count(primary->identifier) != 0;
+                }
+                return primary->kind == PrimaryExpression::Kind::Parens &&
+                    constant_parameter_root(primary->paren_expr.get());
+            }
+            if (auto* postfix = dynamic_cast<const PostfixExpression*>(
+                candidate)) {
+                return constant_parameter_root(postfix->base.get());
+            }
+            if (auto* unary = dynamic_cast<const UnaryExpression*>(candidate)) {
+                return constant_parameter_root(unary->operand.get());
+            }
+            return false;
+        };
         if (auto* e = dynamic_cast<const PostfixExpression*>(expr)) {
             if (auto rewritten = rewrite_pack_expression(e, sub)) {
                 return rewritten;
@@ -181,22 +317,77 @@ namespace gallt {
             std::vector<const Expression*> args;
             for (const auto& arg : e->arguments) { args.push_back(arg.get()); }
             bool value = false;
+            const std::size_t errors_before = diag_.error_count();
             if (eval_bool_property(e->receiver.get(), e->property, args, sub, value)) {
-                return make_constant_literal(e->location,
-                    ConstantValue{ value ? 1LL : 0LL, 0.0, false, false, std::string() });
+                return make_bool_literal(e->location, value);
             }
             auto* receiver = dynamic_cast<const PrimaryExpression*>(e->receiver.get());
-            report(e->location, ErrorCode::CompileTimePropertyNotApplicable, std::vector<std::string>{ e->property, receiver != nullptr ? receiver->identifier
-                                                   : std::string("<expr>") });
-            return make_constant_literal(e->location,
-                ConstantValue{ 0LL, 0.0, false, false, std::string() });
+            if (diag_.error_count() == errors_before &&
+                !is_bool_property_name(e->property)) {
+                report(e->location, ErrorCode::UnknownCompileTimeProperty,
+                    std::vector<std::string>{ e->property });
+            } else if (diag_.error_count() == errors_before) {
+                report(e->location,
+                    ErrorCode::CompileTimePropertyNotApplicable,
+                    std::vector<std::string>{ e->property,
+                        receiver != nullptr
+                            ? receiver->identifier
+                            : std::string("<expr>") });
+            }
+            return make_bool_literal(e->location, false);
+        }
+        if (auto* e = dynamic_cast<const ReflectExpression*>(expr)) {
+            const ReflectTargetKind target_kind =
+                reflect_target_kind(*e, sub);
+            Type type_target = Type::make_void();
+            if (e->has_type_target &&
+                !substitute_type(e->target_type, sub,
+                    type_target)) {
+                return nullptr;
+            }
+            if (target_kind == ReflectTargetKind::Type) {
+                if (!e->has_type_target) {
+                    return nullptr;
+                }
+                resolve_type(type_target, e->location);
+                return std::make_unique<ReflectExpression>(
+                    e->location, std::move(type_target));
+            }
+
+            std::unique_ptr<Expression> expression_target;
+            if (e->target_expression != nullptr) {
+                expression_target =
+                    clone_expression(e->target_expression.get(), sub);
+                if (expression_target == nullptr) {
+                    return nullptr;
+                }
+            }
+
+            if (target_kind == ReflectTargetKind::Expression) {
+                if (expression_target == nullptr) {
+                    return nullptr;
+                }
+                return std::make_unique<ReflectExpression>(
+                    e->location, std::move(expression_target));
+            }
+
+            if (!e->has_type_target ||
+                expression_target == nullptr) {
+                return nullptr;
+            }
+            return std::make_unique<ReflectExpression>(
+                e->location, std::move(type_target),
+                std::move(expression_target));
         }
         if (auto* e = dynamic_cast<const AssignmentExpression*>(expr)) {
-            if (auto* target = dynamic_cast<const PrimaryExpression*>(e->left.get())) {
-                if (target->kind == PrimaryExpression::Kind::Identifier &&
-                    sub.constants.count(target->identifier) != 0) {
-                    report(target->location, ErrorCode::GenericConstantParameterRuntimeUse, std::vector<std::string>{ target->identifier });
-                }
+            if (constant_parameter_root(e->left.get())) {
+                auto* target =
+                    dynamic_cast<const PrimaryExpression*>(e->left.get());
+                const std::string name = target != nullptr
+                    ? target->identifier : AST::expression_text(e->left.get());
+                report(e->left->location,
+                    ErrorCode::GenericConstantParameterRuntimeUse,
+                    std::vector<std::string>{ name });
             }
             std::unique_ptr<Expression> left =
                 clone_expression(e->left.get(), sub);
@@ -284,12 +475,15 @@ namespace gallt {
             if (e->op == UnaryExpression::Operator::AddressOf ||
                 e->op == UnaryExpression::Operator::Increment ||
                 e->op == UnaryExpression::Operator::Decrement) {
-                if (auto* operand = dynamic_cast<const PrimaryExpression*>(e->operand.get())) {
-                    if (operand->kind == PrimaryExpression::Kind::Identifier &&
-                        sub.constants.count(operand->identifier) != 0) {
-                        report(operand->location,
-                            ErrorCode::GenericConstantParameterRuntimeUse, std::vector<std::string>{ operand->identifier });
-                    }
+                if (constant_parameter_root(e->operand.get())) {
+                    auto* operand = dynamic_cast<const PrimaryExpression*>(
+                        e->operand.get());
+                    const std::string name = operand != nullptr
+                        ? operand->identifier
+                        : AST::expression_text(e->operand.get());
+                    report(e->operand->location,
+                        ErrorCode::GenericConstantParameterRuntimeUse,
+                        std::vector<std::string>{ name });
                 }
             }
             return std::make_unique<UnaryExpression>(e->location, e->op,
@@ -312,9 +506,47 @@ namespace gallt {
                     }
                 }
             }
+            std::unique_ptr<Expression> callee;
+            std::unique_ptr<Expression> member_receiver;
+            if (e->op ==
+                PostfixExpression::Operator::FunctionCall) {
+                auto* member = dynamic_cast<const PostfixExpression*>(
+                    e->base.get());
+                if (member != nullptr &&
+                    member->op == PostfixExpression::Operator::Dot &&
+                    dynamic_cast<const ReflectExpression*>(
+                        member->base.get()) != nullptr) {
+                    std::string member_target =
+                        member->member_name;
+                    auto bound = sub.members.find(
+                        member->member_name);
+                    if (bound != sub.members.end()) {
+                        member_target = bound->second;
+                    }
+                    if (!sub.instance.generic_name.empty() &&
+                        !member->member_name.empty()) {
+                        GenericRef dependency = sub.instance;
+                        dependency.member = member->member_name;
+                        dependency.location = member->location;
+                        if (!defer_instantiation_dependency(
+                            dependency)) {
+                            ensure_instantiation(dependency, false);
+                        }
+                    }
+                    member_receiver = clone_expression(
+                        member->base.get(), sub);
+                    callee = std::make_unique<PrimaryExpression>(
+                        member->location, member_target);
+                }
+            }
+            if (callee == nullptr) {
+                callee = clone_expression(e->base.get(), sub);
+            }
             auto clone = std::make_unique<PostfixExpression>(e->location,
-                clone_expression(e->base.get(), sub), e->op);
+                std::move(callee), e->op);
             clone->is_bitcopy = e->is_bitcopy;
+            clone->is_constructor_initializer_call =
+                e->is_constructor_initializer_call;
             clone->subscript_expr = clone_expression(e->subscript_expr.get(), sub);
             for (const auto& arg : e->arguments) {
                 if (e->op == PostfixExpression::Operator::FunctionCall) {
@@ -351,6 +583,10 @@ namespace gallt {
                 }
                 clone->arguments.push_back(clone_expression(arg.get(), sub));
             }
+            if (member_receiver != nullptr) {
+                clone->arguments.insert(clone->arguments.begin(),
+                    std::move(member_receiver));
+            }
             Type cast = Type::make_void();
             substitute_type(e->cast_type, sub, cast);
             clone->cast_type = std::move(cast);
@@ -358,6 +594,16 @@ namespace gallt {
             return clone;
         }
         if (auto* e = dynamic_cast<const PrimaryExpression*>(expr)) {
+            if (e->is_layout_type) {
+                Type layout_type = Type::make_void();
+                if (!substitute_type(e->layout_type, sub, layout_type)) {
+                    return nullptr;
+                }
+                resolve_type(layout_type, e->location);
+                return PrimaryExpression::make_layout_type(e->location,
+                    std::move(layout_type));
+            }
+
             switch (e->kind) {
             case PrimaryExpression::Kind::Literal:
                 return std::make_unique<PrimaryExpression>(e->location, e->literal_token);
@@ -397,20 +643,20 @@ namespace gallt {
                     }
                     return std::make_unique<PrimaryExpression>(e->location, member->second);
                 }
-                for (auto it = short_scopes_.rbegin(); it != short_scopes_.rend(); ++it) {
-                    auto binding = it->find(e->identifier);
-                    if (binding != it->end()) {
-                        if (binding->second.ambiguous) {
-                            report(e->location, ErrorCode::GenericShortNameAmbiguous,
-                                std::vector<std::string>{ e->identifier });
-                        }
-                        return std::make_unique<PrimaryExpression>(e->location,
-                            binding->second.target);
+                if (const ShortBinding* binding =
+                        lookup_short_binding(e->identifier)) {
+                    if (binding->ambiguous) {
+                        report(e->location, ErrorCode::GenericShortNameAmbiguous,
+                            std::vector<std::string>{ e->identifier });
                     }
+                    return std::make_unique<PrimaryExpression>(
+                        e->location, binding->target);
                 }
                 {
-                    return std::make_unique<PrimaryExpression>(e->location,
-                        e->identifier);
+                    auto clone = std::make_unique<PrimaryExpression>(
+                        e->location, e->identifier);
+                    clone->source_identifier = e->source_identifier;
+                    return clone;
                 }
             }
             case PrimaryExpression::Kind::Parens:
@@ -427,10 +673,9 @@ namespace gallt {
 
             case PrimaryExpression::Kind::QualifiedName: {
                 GenericRef ref = *e->generic_ref;
-                for (GenericArgument& arg : ref.arguments) {
-                    substitute_generic_argument(arg, sub);
+                if (!prepare_generic_reference(ref, sub, e->location)) {
+                    return nullptr;
                 }
-                expand_pack_arguments(ref.arguments, sub, e->location);
                 if (defer_instantiation_dependency(ref)) {
                     return std::make_unique<PrimaryExpression>(e->location,
                         ref.mangle());
@@ -514,6 +759,440 @@ namespace gallt {
         return clone_statement_impl(stmt, sub);
     }
 
+    bool GenericExpander::record_compile_time_local_constant(
+        const VariableDeclaration* declaration, Substitution& sub) {
+        if (declaration == nullptr || !declaration->type.is_const) {
+            return true;
+        }
+
+        Type type = Type::make_void();
+        if (!substitute_type(declaration->type, sub, type)) {
+            return false;
+        }
+
+        ConstantValue value = zero_constant(type);
+
+        if (declaration->initializer != nullptr) {
+            auto* expression = dynamic_cast<const ExpressionInitializer*>(
+                declaration->initializer.get());
+
+            if (expression == nullptr ||
+                !evaluate_constant_with_members(
+                    expression->expr.get(), sub, value)) {
+                return true;
+            }
+
+            if (!convert_constant(value, type)) {
+                return true;
+            }
+        }
+
+        sub.constant_types[declaration->name] = type;
+        sub.constants[declaration->name] = std::move(value);
+        sub.locals.erase(declaration->name);
+        return true;
+    }
+
+    bool GenericExpander::initialize_compile_time_loop(
+        const Statement* init, Substitution& sub) {
+        if (init == nullptr) {
+            return true;
+        }
+
+        if (auto* declaration = dynamic_cast<const VariableDeclaration*>(init)) {
+            Type type = Type::make_void();
+            if (!substitute_type(declaration->type, sub, type)) {
+                return false;
+            }
+
+            ConstantValue value = zero_constant(type);
+
+            if (declaration->initializer != nullptr) {
+                auto* expression = dynamic_cast<const ExpressionInitializer*>(
+                    declaration->initializer.get());
+
+                if (expression == nullptr ||
+                    !evaluate_constant_with_members(
+                        expression->expr.get(), sub, value) ||
+                    !convert_constant(value, type)) {
+                    return false;
+                }
+            }
+
+            sub.constant_types[declaration->name] = type;
+            sub.constants[declaration->name] = std::move(value);
+            sub.locals.erase(declaration->name);
+            return true;
+        }
+
+        if (auto* expression = dynamic_cast<const ExpressionStatement*>(init)) {
+            return apply_compile_time_loop_step(expression->expr.get(), sub);
+        }
+
+        return false;
+    }
+
+    bool GenericExpander::apply_compile_time_loop_step(
+        const Expression* step, Substitution& sub) {
+        if (step == nullptr) {
+            return true;
+        }
+
+        auto identifier_name = [](const Expression* expression) {
+            while (auto* parens =
+                dynamic_cast<const PrimaryExpression*>(expression)) {
+                if (parens->kind != PrimaryExpression::Kind::Parens ||
+                    parens->paren_expr == nullptr) {
+                    break;
+                }
+
+                expression = parens->paren_expr.get();
+            }
+
+            auto* primary = dynamic_cast<const PrimaryExpression*>(expression);
+            if (primary == nullptr ||
+                primary->kind != PrimaryExpression::Kind::Identifier) {
+                return std::string();
+            }
+
+            return primary->identifier;
+        };
+
+        auto adjust = [&](const std::string& name, long long amount) {
+            auto current = sub.constants.find(name);
+            auto declared = sub.constant_types.find(name);
+
+            if (current == sub.constants.end() ||
+                declared == sub.constant_types.end()) {
+                return false;
+            }
+
+            ConstantValue value = current->second;
+
+            if (value.is_float) {
+                value.float_value += static_cast<double>(amount);
+                value.int_value = static_cast<long long>(value.float_value);
+            } else {
+                value.int_value += amount;
+                value.float_value = static_cast<double>(value.int_value);
+            }
+
+            if (!convert_constant(value, declared->second)) {
+                return false;
+            }
+
+            current->second = std::move(value);
+            return true;
+        };
+
+        if (auto* unary = dynamic_cast<const UnaryExpression*>(step)) {
+            if (unary->op == UnaryExpression::Operator::Increment ||
+                unary->op == UnaryExpression::Operator::Decrement) {
+                const std::string name =
+                    identifier_name(unary->operand.get());
+                const long long amount =
+                    unary->op == UnaryExpression::Operator::Increment ? 1 : -1;
+                return !name.empty() && adjust(name, amount);
+            }
+        }
+
+        if (auto* postfix = dynamic_cast<const PostfixExpression*>(step)) {
+            if (postfix->op == PostfixExpression::Operator::Increment ||
+                postfix->op == PostfixExpression::Operator::Decrement) {
+                const std::string name =
+                    identifier_name(postfix->base.get());
+                const long long amount =
+                    postfix->op == PostfixExpression::Operator::Increment ? 1 : -1;
+                return !name.empty() && adjust(name, amount);
+            }
+        }
+
+        auto* assignment = dynamic_cast<const AssignmentExpression*>(step);
+        if (assignment == nullptr) {
+            return false;
+        }
+
+        const std::string name = identifier_name(assignment->left.get());
+        auto current = sub.constants.find(name);
+        auto declared = sub.constant_types.find(name);
+
+        if (name.empty() ||
+            current == sub.constants.end() ||
+            declared == sub.constant_types.end()) {
+            return false;
+        }
+
+        ConstantValue right;
+        if (!evaluate_constant_with_members(
+            assignment->right.get(), sub, right)) {
+            return false;
+        }
+
+        ConstantValue result = current->second;
+        const bool floating =
+            result.is_float || right.is_float;
+        const double left_number =
+            result.is_float ? result.float_value
+                            : static_cast<double>(result.int_value);
+        const double right_number =
+            right.is_float ? right.float_value
+                           : static_cast<double>(right.int_value);
+        const long long left_integer = result.int_value;
+        const long long right_integer = right.int_value;
+
+        switch (assignment->op) {
+        case AssignmentExpression::Operator::Assign:
+            result = std::move(right);
+            break;
+        case AssignmentExpression::Operator::PlusAssign:
+            result.is_float = floating;
+            result.float_value = left_number + right_number;
+            result.int_value = floating
+                ? static_cast<long long>(result.float_value)
+                : left_integer + right_integer;
+            break;
+        case AssignmentExpression::Operator::MinusAssign:
+            result.is_float = floating;
+            result.float_value = left_number - right_number;
+            result.int_value = floating
+                ? static_cast<long long>(result.float_value)
+                : left_integer - right_integer;
+            break;
+        case AssignmentExpression::Operator::StarAssign:
+            result.is_float = floating;
+            result.float_value = left_number * right_number;
+            result.int_value = floating
+                ? static_cast<long long>(result.float_value)
+                : left_integer * right_integer;
+            break;
+        case AssignmentExpression::Operator::SlashAssign:
+            if (right_number == 0.0) {
+                return false;
+            }
+            result.is_float = floating;
+            result.float_value = left_number / right_number;
+            result.int_value = floating
+                ? static_cast<long long>(result.float_value)
+                : left_integer / right_integer;
+            break;
+        case AssignmentExpression::Operator::PercentAssign:
+            if (right_integer == 0) {
+                return false;
+            }
+            result.is_float = false;
+            result.int_value = left_integer % right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        case AssignmentExpression::Operator::AndAssign:
+            result.is_float = false;
+            result.int_value = left_integer & right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        case AssignmentExpression::Operator::OrAssign:
+            result.is_float = false;
+            result.int_value = left_integer | right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        case AssignmentExpression::Operator::XorAssign:
+            result.is_float = false;
+            result.int_value = left_integer ^ right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        case AssignmentExpression::Operator::ShiftLeftAssign:
+            if (right_integer < 0 || right_integer >= 64) {
+                return false;
+            }
+            result.is_float = false;
+            result.int_value = left_integer << right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        case AssignmentExpression::Operator::ShiftRightAssign:
+            if (right_integer < 0 || right_integer >= 64) {
+                return false;
+            }
+            result.is_float = false;
+            result.int_value = left_integer >> right_integer;
+            result.float_value = static_cast<double>(result.int_value);
+            break;
+        }
+
+        if (!convert_constant(result, declared->second)) {
+            return false;
+        }
+
+        current->second = std::move(result);
+        return true;
+    }
+
+    std::unique_ptr<Statement> GenericExpander::clone_compile_time_for(
+        const ForStatement* statement, const Substitution& sub) {
+        Substitution loop_sub = sub;
+        std::vector<std::unique_ptr<Statement>> statements;
+
+        if (!initialize_compile_time_loop(statement->init.get(), loop_sub)) {
+            report(statement->location,
+                ErrorCode::CompileTimeConditionNotBoolean,
+                std::vector<std::string>{ std::string() });
+            return std::make_unique<Block>(
+                statement->location, std::move(statements));
+        }
+
+        std::function<CompileTimeFlow(
+            const Statement*, Substitution&,
+            std::vector<std::unique_ptr<Statement>>&)> clone_body_item;
+
+        clone_body_item = [&](const Statement* item, Substitution& body_sub,
+            std::vector<std::unique_ptr<Statement>>& output) {
+            if (item == nullptr) {
+                return CompileTimeFlow::Normal;
+            }
+
+            if (auto* break_statement =
+                dynamic_cast<const BreakStatement*>(item)) {
+                if (!break_statement->is_compile_time) {
+                    report(item->location,
+                        ErrorCode::GenericStatementNotAllowed,
+                        std::vector<std::string>());
+                    return CompileTimeFlow::Error;
+                }
+
+                return CompileTimeFlow::Break;
+            }
+
+            if (auto* continue_statement =
+                dynamic_cast<const ContinueStatement*>(item)) {
+                if (!continue_statement->is_compile_time) {
+                    report(item->location,
+                        ErrorCode::GenericStatementNotAllowed,
+                        std::vector<std::string>());
+                    return CompileTimeFlow::Error;
+                }
+
+                return CompileTimeFlow::Continue;
+            }
+
+            if (auto* block = dynamic_cast<const Block*>(item)) {
+                Substitution block_sub = body_sub;
+                std::vector<std::unique_ptr<Statement>> block_output;
+
+                for (const auto& child : block->statements) {
+                    CompileTimeFlow flow =
+                        clone_body_item(
+                            child.get(), block_sub, block_output);
+
+                    if (flow != CompileTimeFlow::Normal) {
+                        return flow;
+                    }
+                }
+
+                output.push_back(std::make_unique<Block>(
+                    block->location, std::move(block_output)));
+                return CompileTimeFlow::Normal;
+            }
+
+            if (auto* compile_if = dynamic_cast<const IfStatement*>(item)) {
+                if (compile_if->is_compile_time) {
+                    bool condition = false;
+
+                    if (!eval_compile_time_condition(
+                        compile_if->condition.get(), body_sub, condition)) {
+                        report(compile_if->location,
+                            ErrorCode::CompileTimeConditionNotBoolean,
+                            std::vector<std::string>{
+                                AST::expression_text(
+                                    compile_if->condition.get()) });
+                        return CompileTimeFlow::Error;
+                    }
+
+                    const Statement* branch = condition
+                        ? compile_if->then_block.get()
+                        : compile_if->else_block.get();
+
+                    if (branch == nullptr) {
+                        return CompileTimeFlow::Normal;
+                    }
+
+                    return clone_body_item(branch, body_sub, output);
+                }
+            }
+
+            if (auto* declaration =
+                dynamic_cast<const VariableDeclaration*>(item)) {
+                if (declaration->type.is_const &&
+                    !record_compile_time_local_constant(
+                        declaration, body_sub)) {
+                    report(declaration->location,
+                        ErrorCode::CompileTimeConditionNotBoolean,
+                        std::vector<std::string>{ declaration->name });
+                    return CompileTimeFlow::Error;
+                }
+            }
+
+            std::unique_ptr<Statement> clone =
+                clone_substatement(item, body_sub);
+
+            if (clone == nullptr) {
+                return CompileTimeFlow::Error;
+            }
+
+            output.push_back(std::move(clone));
+            return CompileTimeFlow::Normal;
+        };
+
+        for (;;) {
+            bool condition = true;
+
+            if (statement->condition != nullptr &&
+                !eval_compile_time_condition(
+                    statement->condition.get(), loop_sub, condition)) {
+                report(statement->location,
+                    ErrorCode::CompileTimeConditionNotBoolean,
+                    std::vector<std::string>{
+                        AST::expression_text(statement->condition.get()) });
+                return std::make_unique<Block>(
+                    statement->location, std::move(statements));
+            }
+
+            if (!condition) {
+                break;
+            }
+
+            std::vector<std::unique_ptr<Statement>> iteration_statements;
+            CompileTimeFlow flow = clone_body_item(
+                statement->body.get(), loop_sub, iteration_statements);
+
+            if (flow == CompileTimeFlow::Error) {
+                return std::make_unique<Block>(
+                    statement->location, std::move(statements));
+            }
+
+            for (auto& iteration_statement : iteration_statements) {
+                statements.push_back(std::move(iteration_statement));
+            }
+
+            if (flow == CompileTimeFlow::Break) {
+                break;
+            }
+
+            if (!apply_compile_time_loop_step(
+                statement->step.get(), loop_sub)) {
+                report(statement->location,
+                    ErrorCode::CompileTimeConditionNotBoolean,
+                    std::vector<std::string>{
+                        AST::expression_text(statement->step.get()) });
+                return std::make_unique<Block>(
+                    statement->location, std::move(statements));
+            }
+
+            if (flow == CompileTimeFlow::Continue) {
+                continue;
+            }
+        }
+
+        return std::make_unique<Block>(
+            statement->location, std::move(statements));
+    }
+
     std::unique_ptr<Statement> GenericExpander::clone_statement_impl(
         const Statement* stmt, const Substitution& sub) {
         if (stmt == nullptr) { return nullptr; }
@@ -549,7 +1228,8 @@ namespace gallt {
                 }
 
                 if (!emits.empty()) {
-                    if (!expand_statement_emit_run(emits, sub, statements)) {
+                    if (!expand_statement_emit_run(
+                        emits, block_sub, statements)) {
                         return std::make_unique<Block>(s->location,
                             std::vector<std::unique_ptr<Statement>>{});
                     }
@@ -561,9 +1241,9 @@ namespace gallt {
                         s->statements[index].get())) {
                     GenericRef reference = instantiation->reference;
                     for (GenericArgument& argument : reference.arguments) {
-                        substitute_generic_argument(argument, sub);
+                        substitute_generic_argument(argument, block_sub);
                     }
-                    expand_pack_arguments(reference.arguments, sub,
+                    expand_pack_arguments(reference.arguments, block_sub,
                         instantiation->location);
                     ensure_instantiation(reference,
                         reference.member.empty());
@@ -574,7 +1254,17 @@ namespace gallt {
                 if (auto* declaration =
                     dynamic_cast<const VariableDeclaration*>(
                         s->statements[index].get())) {
-                    block_sub.locals.insert(declaration->name);
+                    if (declaration->type.is_const) {
+                        if (!record_compile_time_local_constant(
+                            declaration, block_sub)) {
+                            report(declaration->location,
+                                ErrorCode::CompileTimeConditionNotBoolean,
+                                std::vector<std::string>{
+                                    declaration->name });
+                        }
+                    } else {
+                        block_sub.locals.insert(declaration->name);
+                    }
                 } else if (auto* definition =
                     dynamic_cast<const StructDefinition*>(
                         s->statements[index].get())) {
@@ -602,16 +1292,30 @@ namespace gallt {
             }
 
             if (s->array_size_expr) {
-                ConstantValue value;
+                bool resolved = false;
+                long long length = 0;
+                ConstexprValue constexpr_value;
 
-                if (evaluate_constant_with_members(s->array_size_expr.get(), sub, value)) {
-                    long long length = value.is_float
-                        ? static_cast<long long>(value.float_value) : value.int_value;
+                if (evaluate_constexpr_with_substitution(
+                    s->array_size_expr.get(), sub, constexpr_value) &&
+                    constexpr_value.type.is_integer()) {
+                    length = constexpr_value.as_integer();
+                    resolved = true;
+                } else {
+                    ConstantValue value;
 
-                    if (length > 0) {
-                        clone->array_size = static_cast<std::size_t>(length);
-                        clone->type.array_size = static_cast<std::size_t>(length);
+                    if (evaluate_constant_with_members(
+                        s->array_size_expr.get(), sub, value)) {
+                        length = value.is_float
+                            ? static_cast<long long>(value.float_value)
+                            : value.int_value;
+                        resolved = true;
                     }
+                }
+
+                if (resolved && length > 0) {
+                    clone->array_size = static_cast<std::size_t>(length);
+                    clone->type.array_size = static_cast<std::size_t>(length);
                 }
             }
 
@@ -626,7 +1330,7 @@ namespace gallt {
                 if (!eval_compile_time_condition(s->condition.get(), sub, taken)) {
                     if (diag_.error_count() == condition_errors_before) {
                         report(s->location, ErrorCode::CompileTimeConditionNotBoolean,
-                            std::vector<std::string>{ expression_text(s->condition.get()) });
+                            std::vector<std::string>{ AST::expression_text(s->condition.get()) });
                     }
                     return std::make_unique<Block>(s->location,
                         std::vector<std::unique_ptr<Statement>>{});
@@ -659,6 +1363,10 @@ namespace gallt {
         }
 
         if (auto* s = dynamic_cast<const ForStatement*>(stmt)) {
+            if (s->is_compile_time) {
+                return clone_compile_time_for(s, sub);
+            }
+
             Substitution loop_sub = sub;
             if (auto* declaration =
                 dynamic_cast<const VariableDeclaration*>(s->init.get())) {
@@ -717,11 +1425,13 @@ namespace gallt {
         }
 
         if (auto* s = dynamic_cast<const BreakStatement*>(stmt)) {
-            return std::make_unique<BreakStatement>(s->location);
+            return std::make_unique<BreakStatement>(
+                s->location, s->is_compile_time);
         }
 
         if (auto* s = dynamic_cast<const ContinueStatement*>(stmt)) {
-            return std::make_unique<ContinueStatement>(s->location);
+            return std::make_unique<ContinueStatement>(
+                s->location, s->is_compile_time);
         }
 
         if (auto* s = dynamic_cast<const FallthroughStatement*>(stmt)) {
@@ -852,6 +1562,27 @@ namespace gallt {
         clone->is_conversion_operator = func->is_conversion_operator;
         clone->is_constexpr_function = func->is_constexpr_function;
         clone->is_export = func->is_export;
+        clone->reflection_parameter_declarations.push_back(param_names);
+
+        auto generic = generic_definitions_.find(
+            sub.instance.generic_name);
+        if (generic != generic_definitions_.end() &&
+            generic->second.primary != nullptr) {
+            for (const std::unique_ptr<TopLevel>& member :
+                generic->second.primary->members) {
+                const auto* primary_function =
+                    dynamic_cast<const FunctionDefinition*>(member.get());
+                if (primary_function == nullptr ||
+                    primary_function->name != func->name ||
+                    primary_function->parameters.size() !=
+                        func->parameters.size()) {
+                    continue;
+                }
+                clone->reflection_parameter_declarations.push_back(
+                    primary_function->param_names);
+                break;
+            }
+        }
 
         if (func->is_conversion_operator) {
             Type target = Type::make_void();
@@ -929,6 +1660,7 @@ namespace gallt {
         clone->no_copy_assign = def->no_copy_assign;
         clone->no_move_ctor = def->no_move_ctor;
         clone->no_move_assign = def->no_move_assign;
+        clone->annotations = def->annotations;
 
         for (const auto& m : def->members) {
             clone->members.push_back(clone_member(m, sub));
@@ -949,7 +1681,8 @@ namespace gallt {
             if (sub.types.find(def->name) == sub.types.end() &&
                 !sub.instance.generic_name.empty()) {
                 sub.types[def->name] = Type::make_struct(
-                    sub.instance.mangle() + "$" + def->name);
+                    instance_identity(sub.instance,
+                        sub.instantiated_definition) + "$" + def->name);
             }
             return;
         }
@@ -1008,7 +1741,7 @@ namespace gallt {
             const std::string body_text = splice_line_continuations(text, splices);
             text.clear();
 
-            if (text_contains_compile_time_condition(body_text)) {
+            if (text_contains_compile_time_statement(body_text)) {
                 report(text_loc, ErrorCode::CompileTimeConditionOutsideGenericBlock,
                     std::vector<std::string>());
                 return false;
@@ -1097,7 +1830,7 @@ namespace gallt {
 
                 if (!eval_emit_piece(piece.get(), sub, piece_text)) {
                     report(piece->location, ErrorCode::EmitStringNotConstant,
-                        std::vector<std::string>{ expression_text(piece.get()) });
+                        std::vector<std::string>{ AST::expression_text(piece.get()) });
                     return false;
                 }
 

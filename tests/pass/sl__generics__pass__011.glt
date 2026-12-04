@@ -2,7 +2,7 @@
 // expect output
 // true false true false 7 7 none true | false true false true 0 parse true | false -1 true | true true true
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

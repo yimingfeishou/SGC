@@ -1,7 +1,7 @@
 // integ__guide__error__001.glt
-// expect error ER 0101
+// expect error ER 0100
 
-generics Bad<T> {
+generic Bad<T> {
     emit {
         guide "missing.glt"
     }

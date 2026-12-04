@@ -3,7 +3,7 @@
 // 7 0
 // -1 100 2
 
-generics First<int... Ns> {
+generic First<int... Ns> {
     int first() {
         const if (Ns.empty) {
             return 0
@@ -12,7 +12,7 @@ generics First<int... Ns> {
     }
 }
 
-generics Size<T...> {
+generic Size<T...> {
     int count() {
         const if (T.empty) {
             return -1

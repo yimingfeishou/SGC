@@ -9,7 +9,7 @@ namespace mathx {
 }
 
 addition namespace mathx {
-    generics Holder<T> {
+    generic Holder<T> {
         struct Item {
             T value
         }
@@ -19,7 +19,7 @@ addition namespace mathx {
         }
     }
 
-    generics Holder<string> {
+    generic Holder<string> {
         struct Item {
             string value
             int length
@@ -34,7 +34,7 @@ addition namespace mathx {
         }
     }
 
-    generics Holder<int> {
+    generic Holder<int> {
         struct Item {
             int value
         }
@@ -50,7 +50,7 @@ addition namespace mathx {
 }
 
 namespace plainx {
-    generics Wrap<T> {
+    generic Wrap<T> {
         struct Item {
             T value
         }
@@ -60,7 +60,7 @@ namespace plainx {
         }
     }
 
-    generics Wrap<string> {
+    generic Wrap<string> {
         struct Item {
             string value
         }

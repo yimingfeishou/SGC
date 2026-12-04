@@ -1,0 +1,34 @@
+// lang__generics__pass__089.glt
+// expect output
+// true A 1.5 4294967295 9000000000
+
+generic ScalarText<bool B, char C, float F, uint U, lint L> {
+    emit "bool bool_value() {\n"
+    emit "    return ", B, "\n"
+    emit "}\n"
+
+    emit "char char_value() {\n"
+    emit "    return ", C, "\n"
+    emit "}\n"
+
+    emit "float float_value() {\n"
+    emit "    return ", F, "\n"
+    emit "}\n"
+
+    emit "uint uint_value() {\n"
+    emit "    return ", U, "\n"
+    emit "}\n"
+
+    emit "lint lint_value() {\n"
+    emit "    return ", L, "\n"
+    emit "}\n"
+}
+
+int main() {
+    output(ScalarText<true, 'A', 1.5f, 4294967295u, 9000000000l>.bool_value(), " ")
+    output(ScalarText<true, 'A', 1.5f, 4294967295u, 9000000000l>.char_value(), " ")
+    output(ScalarText<true, 'A', 1.5f, 4294967295u, 9000000000l>.float_value(), " ")
+    output(ScalarText<true, 'A', 1.5f, 4294967295u, 9000000000l>.uint_value(), " ")
+    output(ScalarText<true, 'A', 1.5f, 4294967295u, 9000000000l>.lint_value())
+    return 0
+}

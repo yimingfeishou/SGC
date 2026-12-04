@@ -18,7 +18,7 @@ struct Row {
     int cells[width_of(2)]
 }
 
-generics Slot<T: int, T N> {
+generic Slot<T: int, T N> {
     int value() {
         return N
     }

@@ -3,7 +3,7 @@
 // 7 7
 
 int take(string text, int... counts) {
-    return strlen(text) + counts.length
+    return builtin::strlen(text) + counts.length
 }
 
 int main() {

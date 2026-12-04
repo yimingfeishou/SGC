@@ -1,0 +1,9 @@
+// lang__static_assert__error__004.glt
+// expect error ER 0143
+
+string runtime_message = "runtime"
+
+int main() {
+    static_assert(false, runtime_message)
+    return 0
+}

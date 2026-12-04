@@ -1,0 +1,12 @@
+// lang__reflect__error__004.glt
+// expect error ER 0164
+
+struct Pair {
+    int left
+    int right
+}
+
+int main() {
+    output(reflect<Pair>.field_name[9])
+    return 0
+}

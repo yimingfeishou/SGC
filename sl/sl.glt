@@ -1,7 +1,14 @@
 // sl.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the sl namespace
+// All standard library statements are stored in the `sl` namespace
 // Copyright (c) Yimingfeishou
+// This module establishes the root `sl` namespace and provides the shared
+// include guard used by the other standard library modules.
+
+@if (!is_defined("__SL_GLT"))
+@cond __SL_GLT
 
 namespace sl {}
+
+@endif

@@ -6,20 +6,20 @@
 
 int main() {
     string path = "tests/work/str_io_probe.txt"
-    file* handle = fileopen(path, "w")
+    file* handle = builtin::fileopen(path, "w")
     if (handle == null) {
         output("open failed\n")
         return 1
     }
-    int written = strwritefile(handle, "line one\n")
-    fileclose(handle)
+    int written = builtin::strwritefile(handle, "line one\n")
+    builtin::fileclose(handle)
     output(written, "\n")
-    file* reader = fileopen(path, "r")
-    string line = filereadline(reader)
+    file* reader = builtin::fileopen(path, "r")
+    string line = builtin::filereadline(reader)
     output("[", line, "]\n")
-    fileclose(reader)
+    builtin::fileclose(reader)
     output("type something: ")
-    string typed = strread()
-    output("read=[", typed, "] len=", strlen(typed), "\n")
+    string typed = builtin::strread()
+    output("read=[", typed, "] len=", builtin::strlen(typed), "\n")
     return 0
 }

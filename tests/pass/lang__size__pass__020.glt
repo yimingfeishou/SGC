@@ -1,0 +1,14 @@
+// lang__size__pass__020.glt
+// expect output
+// 4 4
+
+namespace box {
+    struct data {
+        int value
+    }
+}
+
+int main() {
+    output(size(box::data), " ", align(box::data), "\n")
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // 10.0 3 5 7 42 4 2
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int length() {
         return cast<int>(N)
     }
@@ -12,7 +12,7 @@ generics Sized<T, int N> {
     }
 }
 
-generics Box<T> {
+generic Box<T> {
     struct Inner {
         T k
     }

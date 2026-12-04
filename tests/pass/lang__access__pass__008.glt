@@ -1,0 +1,20 @@
+// lang__access__pass__008.glt
+// expect output
+// 7 2
+
+namespace overloads {
+    int choose(double value) {
+        return 2
+    }
+}
+
+int choose(int value) {
+    return value
+}
+
+access namespace overloads
+
+int main() {
+    output(choose(7), " ", choose(2.0))
+    return 0
+}

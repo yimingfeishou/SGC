@@ -2,7 +2,7 @@
 // expect output
 // 1.5
 
-generics Box<in> {
+generic Box<in> {
     struct Example {
         in value
     }

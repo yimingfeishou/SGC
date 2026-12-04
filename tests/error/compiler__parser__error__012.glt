@@ -1,0 +1,16 @@
+// compiler__parser__error__012.glt
+// expect error ER 0019
+
+int first() {
+    int left = 
+    return left
+}
+
+int second() {
+    int right = )
+    return right
+}
+
+int main() {
+    return 0
+}

@@ -1,7 +1,7 @@
 // lang__cast__error__009.glt
 // expect error ER 0019
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int tag() {
         return N
     }

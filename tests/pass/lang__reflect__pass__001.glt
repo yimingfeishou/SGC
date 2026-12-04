@@ -1,0 +1,15 @@
+// lang__reflect__pass__001.glt
+// expect output
+
+struct Record {
+    int value
+}
+
+const reflect type_target = reflect<Record>
+const reflect expression_target = reflect<1 + 2>
+const reflect comparison_target = reflect<1 > 0>
+const reflect pointer_target = reflect<int*>
+
+int main() {
+    return 0
+}

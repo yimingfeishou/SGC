@@ -1,5 +1,5 @@
 // lang__member__error__006.glt
-// expect error ER 0091
+// expect error ER 0090
 
 void destructor() {
     return

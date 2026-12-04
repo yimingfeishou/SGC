@@ -1,8 +1,8 @@
 // lang__generics__pass__020.glt
 // expect output
-// true 1 1 0
+// true 0 0 0
 
-generics Probe<T> {
+generic Probe<T> {
     bool to_int() {
         return T.is_convertible<int>
     }

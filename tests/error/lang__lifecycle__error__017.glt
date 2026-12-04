@@ -1,5 +1,5 @@
 // lang__lifecycle__error__017.glt
-// expect error ER 0011
+// expect error ER 0152
 
 [noctor] struct Empty {
     int value

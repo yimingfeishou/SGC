@@ -1,5 +1,5 @@
 // compiler__diagnostics__error__016.glt
-// expect error ER 0093
+// expect error ER 0092
 
 int function_a() {
     int first = undefined_alpha

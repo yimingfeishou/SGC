@@ -1,0 +1,18 @@
+// lang__reflect_pack__pass__005.glt
+// expect output
+// 1
+// 2
+
+generic Values<int... Ns> {
+    struct Value {
+        int marker
+    }
+}
+
+Values<1, 2>.Value value = {0}
+
+int main() {
+    output(reflect<Values<1, 2>.Value>.structure.argument[0].value, "\n")
+    output(reflect<Values<1, 2>.Value>.structure.argument[1].value, "\n")
+    return 0
+}

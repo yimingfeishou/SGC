@@ -1,0 +1,22 @@
+// lang__access__error__006.glt
+// expect error ER 0105
+
+namespace overloads {
+    generic Comparable<T> {
+        struct Box {
+            T value
+        }
+    }
+}
+
+generic Comparable<T> {
+    struct Box {
+        T value
+    }
+}
+
+access namespace overloads
+
+int main() {
+    return 0
+}

@@ -1,0 +1,17 @@
+// lang__emit_generic__pass__004.glt
+// expect exit 0
+
+generic Source<T> {
+    T value
+}
+
+generic Bad<T> {
+    emit {
+        Source<int>
+    }
+}
+
+int main() {
+    Bad<int>
+    return 0
+}

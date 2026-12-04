@@ -9,11 +9,11 @@ int mark(int value) {
     return value
 }
 
-generics Leaf<int N> {
+generic Leaf<int N> {
     int value = mark(N)
 }
 
-generics Root<T> {
+generic Root<T> {
     int use() {
         return Leaf<1>.value + Leaf<2>.value + Leaf<3>.value
     }

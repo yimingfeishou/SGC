@@ -1,14 +1,14 @@
 // lang__generics__error__017.glt
-// expect error ER 0068
+// expect error ER 0067
 
-generics Pair<T, U> {
+generic Pair<T, U> {
     struct Pair {
         T first
         U second
     }
 }
 
-generics Pair<T*, T[]> {
+generic Pair<T*, T[]> {
     struct Pair {
         int marker
     }

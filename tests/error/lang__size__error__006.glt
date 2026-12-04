@@ -1,7 +1,7 @@
 // lang__size__error__006.glt
 // expect error ER 0032
 
-generics Probe<T> {
+generic Probe<T> {
     int probe() {
         return size(T)
     }

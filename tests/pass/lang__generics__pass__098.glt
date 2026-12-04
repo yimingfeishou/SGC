@@ -1,0 +1,24 @@
+// lang__generics__pass__098.glt
+// expect output
+// 7
+
+generic ConstValue<T> {
+    bool is_ready() const {
+        return true
+    }
+
+    const if (is_ready()) {
+        int value() {
+            return 7
+        }
+    } const else {
+        int value() {
+            return 0
+        }
+    }
+}
+
+int main() {
+    output(ConstValue<int>.value(), "\n")
+    return 0
+}

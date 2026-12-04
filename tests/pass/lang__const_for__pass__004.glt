@@ -1,0 +1,19 @@
+// lang__const_for__pass__004.glt
+// expect output
+// 0 20
+
+generic TopFlow<T> {
+    const for (int i = 0; i < 5; i++) {
+        const if (i == 1) const continue
+        const if (i == 3) const break
+        emit "int top_" + i + "() {\n"
+        emit "    return ", i * 10, "\n"
+        emit "}\n"
+    }
+}
+
+int main() {
+    TopFlow<int>
+    output(top_0(), " ", top_2())
+    return 0
+}

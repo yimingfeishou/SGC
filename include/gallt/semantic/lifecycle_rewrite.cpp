@@ -29,7 +29,7 @@ namespace {
                 members_.count(prim->identifier) != 0 &&
                 shadowed_.count(prim->identifier) == 0) {
                 auto base = std::make_unique<PrimaryExpression>(prim->location,
-                    "__this");
+                    "this");
                 auto arrow = std::make_unique<PostfixExpression>(prim->location,
                     std::move(base), PostfixExpression::Operator::Arrow);
                 arrow->member_name = prim->identifier;
@@ -200,13 +200,13 @@ namespace {
         }
 
         if (!member->parameter_name.empty()) { locals.insert(member->parameter_name); }
-        locals.insert("__this");
+        locals.insert("this");
         rewrite_member_references(member->body.get(), members, locals);
 
         std::vector<Type> params;
         std::vector<std::string> param_names;
         params.push_back(Type::make_pointer(std::make_shared<Type>(Type::make_struct(def->name))));
-        param_names.push_back("__this");
+        param_names.push_back("this");
 
         if (member->kind == SpecialMemberFunction::Kind::Constructor) {
             for (std::size_t i = 0; i < member->parameters.size(); ++i) {
@@ -454,18 +454,14 @@ namespace {
         };
         std::vector<Candidate> viable;
 
-        for (AST::SpecialMemberFunction* ctor : info.constructors) {
-            std::size_t required = ctor->parameters.size();
-
-            for (std::size_t i = ctor->parameter_defaults.size(); i > 0; --i) {
-                if (ctor->parameter_defaults[i - 1] != nullptr) {
-                    required = i - 1;
-                } else {
-                    break;
-                }
+        for (std::size_t ctor_index = 0;
+            ctor_index < info.constructors.size(); ++ctor_index) {
+            AST::SpecialMemberFunction* ctor = info.constructors[ctor_index];
+            if (!constructor_accepts_argument_count(info, ctor_index,
+                args.size())) {
+                continue;
             }
 
-            if (args.size() > ctor->parameters.size() || args.size() < required) { continue; }
             Candidate candidate;
             candidate.ctor = ctor;
             bool ok = true;
@@ -533,19 +529,8 @@ namespace {
         std::size_t argument_count, SourceLocation loc) {
         bool arity_matches = false;
 
-        for (const AST::SpecialMemberFunction* ctor : info.constructors) {
-            std::size_t required = ctor->parameters.size();
-
-            for (std::size_t i = ctor->parameter_defaults.size(); i > 0; --i) {
-                if (ctor->parameter_defaults[i - 1] != nullptr) {
-                    required = i - 1;
-                } else {
-                    break;
-                }
-            }
-
-            if (argument_count >= required &&
-                argument_count <= ctor->parameters.size()) {
+        for (std::size_t i = 0; i < info.constructors.size(); ++i) {
+            if (constructor_accepts_argument_count(info, i, argument_count)) {
                 arity_matches = true;
                 break;
             }
@@ -596,11 +581,16 @@ namespace {
             auto call = std::make_unique<PostfixExpression>(loc,
                 std::make_unique<PrimaryExpression>(loc, func_name),
                 PostfixExpression::Operator::FunctionCall);
+            call->is_constructor_initializer_call = true;
             call->arguments.push_back(make_self_address());
 
-            if (extra != nullptr) { call->arguments.push_back(std::move(extra)); }
+            if (extra != nullptr) {
+                decl->lowered_initializer_arguments.push_back(extra.get());
+                call->arguments.push_back(std::move(extra));
+            }
             decl->initializer.reset();
             decl->constructed_by_lowering = true;
+            decl->lowered_initializer_function = func_name;
             insert_after.push_back(std::make_unique<ExpressionStatement>(loc,
                 std::move(call)));
         };
@@ -648,16 +638,21 @@ namespace {
                                 std::make_unique<PrimaryExpression>(decl->location,
                                     info.ctor_names[index]),
                                 PostfixExpression::Operator::FunctionCall);
+                            call->is_constructor_initializer_call = true;
                             call->arguments.push_back(make_self_address());
 
                             for (auto& element : brace->elements) {
                                 auto* expression =
                                     static_cast<ExpressionInitializer*>(element.get());
+                                decl->lowered_initializer_arguments.push_back(
+                                    expression->expr.get());
                                 call->arguments.push_back(std::move(expression->expr));
                             }
 
                             decl->initializer.reset();
                             decl->constructed_by_lowering = true;
+                            decl->lowered_initializer_function =
+                                info.ctor_names[index];
                             insert_after.push_back(std::make_unique<ExpressionStatement>(
                                 decl->location, std::move(call)));
                             return;
@@ -681,28 +676,31 @@ namespace {
             }
 
             if (!info.constructors.empty()) {
-                for (std::size_t i = 0; i < info.constructors.size(); ++i) {
-                    std::size_t required = info.constructors[i]->parameters.size();
+                bool ambiguous = false;
+                const std::vector<AST::Expression*> no_args;
+                SpecialMemberFunction* ctor =
+                    select_constructor(info, no_args, &ambiguous);
+                if (ambiguous) {
+                    report_template(decl->location,
+                        ErrorCode::SpecialMemberAmbiguous, { struct_name });
+                    return;
+                }
 
-                    for (std::size_t k = info.constructors[i]->parameter_defaults.size(); k > 0; --k) {
-                        if (info.constructors[i]->parameter_defaults[k - 1] != nullptr) {
-                            required = k - 1;
-                        } else {
-                            break;
-                        }
-                    }
-
-                    if (required == 0) {
-                        emit_self_call(info.ctor_names[i], nullptr, decl->location);
-                        return;
-                    }
+                if (ctor != nullptr) {
+                    std::size_t index = static_cast<std::size_t>(
+                        std::find(info.constructors.begin(),
+                            info.constructors.end(), ctor)
+                        - info.constructors.begin());
+                    emit_self_call(info.ctor_names[index], nullptr,
+                        decl->location);
+                    return;
                 }
 
                 report(decl->location, ErrorCode::FunctionArgCountMismatch,
                     "type '" + struct_name + "' has no default constructor");
             } else if (info.def->no_ctor) {
-                report(decl->location, ErrorCode::FunctionArgCountMismatch,
-                    "type '" + struct_name + "' has no default constructor");
+                report_template(decl->location,
+                    ErrorCode::NoConstructorViolation, { struct_name });
             } else {
                 std::unordered_set<std::string> visiting;
                 std::function<bool(const AST::Type&)> default_constructible =
@@ -716,20 +714,7 @@ namespace {
                     if (member_info == nullptr) { return true; }
                     if (member_info->def->no_ctor) { return false; }
                     if (!member_info->constructors.empty()) {
-                        for (const AST::SpecialMemberFunction* ctor :
-                            member_info->constructors) {
-                            std::size_t required = ctor->parameters.size();
-                            for (std::size_t i =
-                                ctor->parameter_defaults.size(); i > 0; --i) {
-                                if (ctor->parameter_defaults[i - 1] != nullptr) {
-                                    required = i - 1;
-                                } else {
-                                    break;
-                                }
-                            }
-                            if (required == 0) { return true; }
-                        }
-                        return false;
+                        return default_constructor_index(*member_info) >= 0;
                     }
                     if (!visiting.insert(type.struct_name).second) {
                         return true;
@@ -784,6 +769,13 @@ namespace {
 
             if (ctor == nullptr) {
                 if (info.constructors.empty()) {
+                    if (info.def->no_ctor) {
+                        report_template(call->location,
+                            ErrorCode::NoConstructorViolation, { struct_name });
+                        decl->initializer.reset();
+                        return;
+                    }
+
                     std::vector<std::unique_ptr<Initializer>> elements;
 
                     for (auto& a : call->arguments) {
@@ -809,13 +801,18 @@ namespace {
             auto call_stmt = std::make_unique<PostfixExpression>(call->location,
                 std::make_unique<PrimaryExpression>(call->location, info.ctor_names[index]),
                 PostfixExpression::Operator::FunctionCall);
+            call_stmt->is_constructor_initializer_call = true;
             call_stmt->arguments.push_back(make_self_address());
 
-            for (auto& a : call->arguments) { call_stmt->arguments.push_back(std::move(a)); }
+            for (auto& a : call->arguments) {
+                decl->lowered_initializer_arguments.push_back(a.get());
+                call_stmt->arguments.push_back(std::move(a));
+            }
 
             const SourceLocation call_location = call->location;
             decl->initializer.reset();
             decl->constructed_by_lowering = true;
+            decl->lowered_initializer_function = info.ctor_names[index];
             insert_after.push_back(std::make_unique<ExpressionStatement>(call_location,
                 std::move(call_stmt)));
             return;
@@ -882,6 +879,9 @@ namespace {
                     std::find(info.constructors.begin(), info.constructors.end(),
                         ctor) - info.constructors.begin());
                 node->lowered_ctor = info.ctor_names[index];
+            } else if (info.def->no_ctor) {
+                owner_.report_template(node->location,
+                    ErrorCode::NoConstructorViolation, { struct_name });
             } else if (info.constructors.empty() &&
                 !node->construct_args.empty()) {
                 owner_.report_template(node->location,

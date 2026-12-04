@@ -1,5 +1,5 @@
 // lang__varargs__error__007.glt
-// expect error ER 0141
+// expect error ER 0140
 
 int sum_all(int... rest) {
     return rest.length

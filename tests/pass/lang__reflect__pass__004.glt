@@ -1,0 +1,17 @@
+// lang__reflect__pass__004.glt
+// expect output
+// Number Binary
+
+typealias int = Number
+typealias int(int, int)* = Binary
+
+generic TypeName<T> {
+    string value() {
+        return T.typename
+    }
+}
+
+int main() {
+    output(TypeName<Number>.value(), " ", TypeName<Binary>.value())
+    return 0
+}

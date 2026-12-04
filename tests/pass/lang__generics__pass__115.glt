@@ -1,0 +1,20 @@
+// lang__generics__pass__115.glt
+// expect output
+// imported::SharedName
+
+guide "../support/leaf_collision_imported_type.glt"
+
+const int SharedName = 3
+
+generic Box<T> {
+    struct Storage {
+        T value
+    }
+}
+
+Box<imported::SharedName>.Storage box = {{1}}
+
+int main() {
+    output(reflect<Box<imported::SharedName>.Storage>.argument_type[0], "\n")
+    return 0
+}

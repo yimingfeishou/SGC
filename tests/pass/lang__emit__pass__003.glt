@@ -2,7 +2,7 @@
 // expect output
 // 456
 
-generics Emiter1<T: string, T N> {
+generic Emiter1<T: string, T N> {
     emit {
         T printer() {
             return N

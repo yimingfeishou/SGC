@@ -1,0 +1,59 @@
+// lang__annotation__pass__001.glt
+// expect output
+// 1 2 4 8 16 32 64 128 0
+
+[noctor] struct NoConstructor {
+    int value
+}
+
+[nodtor] struct NoDestructor {
+    int value
+}
+
+[nocopy] struct NoCopy {
+    int value
+}
+
+[nocopyctor] struct NoCopyConstructor {
+    int value
+}
+
+[nocopyassign] struct NoCopyAssignment {
+    int value
+}
+
+[nomove] struct NoMove {
+    int value
+}
+
+[nomovector] struct NoMoveConstructor {
+    int value
+}
+
+[nomoveassign] struct NoMoveAssignment {
+    int value
+}
+
+struct Plain {
+    int value
+}
+
+generic AnnotationMask<T> {
+    int value() {
+        int result = 0
+        if (T.has_noctor) result += 1
+        if (T.has_nodtor) result += 2
+        if (T.has_nocopy) result += 4
+        if (T.has_nocopyctor) result += 8
+        if (T.has_nocopyassign) result += 16
+        if (T.has_nomove) result += 32
+        if (T.has_nomovector) result += 64
+        if (T.has_nomoveassign) result += 128
+        return result
+    }
+}
+
+int main() {
+    output(AnnotationMask<NoConstructor>.value(), " ", AnnotationMask<NoDestructor>.value(), " ", AnnotationMask<NoCopy>.value(), " ", AnnotationMask<NoCopyConstructor>.value(), " ", AnnotationMask<NoCopyAssignment>.value(), " ", AnnotationMask<NoMove>.value(), " ", AnnotationMask<NoMoveConstructor>.value(), " ", AnnotationMask<NoMoveAssignment>.value(), " ", AnnotationMask<Plain>.value())
+    return 0
+}

@@ -1,0 +1,15 @@
+// lang__generics__pass__120.glt
+// expect output
+// struct
+
+generic Box<T> {
+    struct Item {
+        T value
+    }
+}
+
+int main() {
+    Box<int>
+    output(reflect<Item>.type_category, "\n")
+    return 0
+}

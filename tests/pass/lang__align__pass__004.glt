@@ -1,0 +1,9 @@
+// lang__align__pass__004.glt
+// expect output
+// 8 8
+
+int main() {
+    void* pointer = null
+    output(align(void*), " ", align(pointer))
+    return 0
+}

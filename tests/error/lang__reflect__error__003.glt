@@ -1,0 +1,13 @@
+// lang__reflect__error__003.glt
+// expect error ER 0163
+
+struct Pair {
+    int left
+    int right
+}
+
+int main() {
+    int index = 0
+    output(reflect<Pair>.field_name[index])
+    return 0
+}

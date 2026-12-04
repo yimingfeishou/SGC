@@ -2,6 +2,7 @@
 #define GALLT_PARSER_PARSER_DETAIL_HPP
 
 #include "../parser/parser.hpp"
+#include "ast_text.hpp"
 #include "../semantic/constant_folding.hpp"
 #include <cctype>
 #include <charconv>
@@ -31,6 +32,7 @@ namespace gallt {
             case TokenType::Keyword_Bool:
             case TokenType::Keyword_String:
             case TokenType::Keyword_File:
+            case TokenType::Keyword_Reflect:
                 return true;
             default:
                 return false;
@@ -58,120 +60,25 @@ namespace gallt {
             return std::string(lexeme);
         }
 
-        inline std::string compile_time_expr_text(const gallt::AST::Expression* expr) {
+        inline std::string compile_time_initializer_text(
+            const gallt::AST::Initializer* init) {
             using namespace gallt::AST;
-            if (expr == nullptr) { return "<empty>"; }
-
-            if (auto* prim = dynamic_cast<const PrimaryExpression*>(expr)) {
-                switch (prim->kind) {
-                case PrimaryExpression::Kind::Literal:
-                    return std::string(prim->literal_token.lexeme);
-                case PrimaryExpression::Kind::Identifier:
-                    return prim->identifier;
-                case PrimaryExpression::Kind::Parens:
-                    return "(" + compile_time_expr_text(prim->paren_expr.get()) + ")";
-                default:
-                    return "<expression>";
+            if (init == nullptr) { return std::string(); }
+            if (auto* expression =
+                dynamic_cast<const ExpressionInitializer*>(init)) {
+                return AST::expression_text(expression->expr.get());
+            }
+            if (auto* array = dynamic_cast<const ArrayInitializer*>(init)) {
+                std::string text = "{";
+                for (std::size_t i = 0; i < array->elements.size(); ++i) {
+                    if (i != 0) { text += ", "; }
+                    text += compile_time_initializer_text(
+                        array->elements[i].get());
                 }
+                text += "}";
+                return text;
             }
-
-            if (auto* un = dynamic_cast<const UnaryExpression*>(expr)) {
-                const char* op = "?";
-
-                switch (un->op) {
-                case UnaryExpression::Operator::UnaryMinus: op = "-"; break;
-                case UnaryExpression::Operator::UnaryPlus: op = "+"; break;
-                case UnaryExpression::Operator::LogicalNot: op = "!"; break;
-                case UnaryExpression::Operator::BitwiseNot: op = "~"; break;
-                case UnaryExpression::Operator::AddressOf: op = "&"; break;
-                case UnaryExpression::Operator::Dereference: op = "*"; break;
-                default: break;
-                }
-
-                return std::string(op) + compile_time_expr_text(un->operand.get());
-            }
-
-            if (auto* bin = dynamic_cast<const AdditiveExpression*>(expr)) {
-                const char* op = bin->op == AdditiveExpression::Operator::Plus ? "+" : "-";
-                return compile_time_expr_text(bin->left.get()) + " " + op + " " +
-                    compile_time_expr_text(bin->right.get());
-            }
-
-            if (auto* bin = dynamic_cast<const MultiplicativeExpression*>(expr)) {
-                const char* op = "/";
-
-                switch (bin->op) {
-                case MultiplicativeExpression::Operator::Multiply: op = "*"; break;
-                case MultiplicativeExpression::Operator::Divide: op = "/"; break;
-                case MultiplicativeExpression::Operator::Remainder: op = "%"; break;
-                }
-
-                return compile_time_expr_text(bin->left.get()) + " " + op + " " +
-                    compile_time_expr_text(bin->right.get());
-            }
-
-            if (auto* bin = dynamic_cast<const ShiftExpression*>(expr)) {
-                const char* op = bin->op == ShiftExpression::Operator::Left ? "<<" : ">>";
-                return compile_time_expr_text(bin->left.get()) + " " + op + " " +
-                    compile_time_expr_text(bin->right.get());
-            }
-
-            if (auto* bin = dynamic_cast<const BitwiseExpression*>(expr)) {
-                const char* op = "&";
-
-                switch (bin->op) {
-                case BitwiseExpression::Operator::And: op = "&"; break;
-                case BitwiseExpression::Operator::Xor: op = "^"; break;
-                case BitwiseExpression::Operator::Or: op = "|"; break;
-                }
-
-                return compile_time_expr_text(bin->left.get()) + " " + op + " " +
-                    compile_time_expr_text(bin->right.get());
-            }
-
-            if (auto* cmp = dynamic_cast<const ComparisonExpression*>(expr)) {
-                const char* op = "==";
-
-                switch (cmp->op) {
-                case ComparisonExpression::Operator::Greater: op = ">"; break;
-                case ComparisonExpression::Operator::Less: op = "<"; break;
-                case ComparisonExpression::Operator::Equal: op = "=="; break;
-                case ComparisonExpression::Operator::NotEqual: op = "!="; break;
-                case ComparisonExpression::Operator::GreaterEqual: op = ">="; break;
-                case ComparisonExpression::Operator::LessEqual: op = "<="; break;
-                }
-
-                return compile_time_expr_text(cmp->left.get()) + " " + op + " " +
-                    compile_time_expr_text(cmp->right.get());
-            }
-
-            if (auto* cond = dynamic_cast<const ConditionalExpression*>(expr)) {
-                return compile_time_expr_text(cond->condition.get()) + " ? " +
-                    compile_time_expr_text(cond->then_expr.get()) + " : " +
-                    compile_time_expr_text(cond->else_expr.get());
-            }
-
-            if (auto* call = dynamic_cast<const PostfixExpression*>(expr)) {
-                if (call->op == PostfixExpression::Operator::FunctionCall) {
-                    std::string text = compile_time_expr_text(call->base.get()) + "(";
-
-                    for (std::size_t i = 0; i < call->arguments.size(); ++i) {
-                        if (i != 0) { text += ", "; }
-                        text += compile_time_expr_text(call->arguments[i].get());
-                    }
-
-                    text += ")";
-                    return text;
-                }
-
-                if (call->op == PostfixExpression::Operator::Cast) {
-                    return (call->is_bitcopy ? "bitcopy<" : "cast<") +
-                        call->cast_type.to_string() + ">(" +
-                        compile_time_expr_text(call->base.get()) + ")";
-                }
-            }
-
-            return "<expression>";
+            return "<initializer>";
         }
 
         inline bool fold_constant_expression(const gallt::AST::Expression* expr,
@@ -205,6 +112,7 @@ namespace gallt {
             case 't': out = '\t'; return true;
             case 'r': out = '\r'; return true;
             case 'b': out = '\b'; return true;
+            case 'a': out = '\a'; return true;
             case 'f': out = '\f'; return true;
             case 'v': out = '\v'; return true;
             case '0': out = '\0'; return true;

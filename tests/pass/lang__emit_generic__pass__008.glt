@@ -1,0 +1,23 @@
+// lang__emit_generic__pass__008.glt
+// expect output
+// 7 9
+
+struct Item {
+    int value
+}
+
+generic EmitGenericField<T: struct, string member> {
+    emit "int get_", reflect<T>.structure.field[member].name, "() { return 7 }\n"
+}
+
+generic EmitLiteralField<T: struct> {
+    emit "int literal_", reflect<T>.structure.field["value"].name, "() { return 9 }\n"
+}
+
+EmitGenericField<Item, "value">
+EmitLiteralField<Item>
+
+int main() {
+    output(get_value(), " ", literal_value(), "\n")
+    return 0
+}

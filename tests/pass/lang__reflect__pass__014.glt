@@ -1,0 +1,11 @@
+// lang__reflect__pass__014.glt
+// expect output
+// int
+// int
+
+int main() {
+    int value = 1
+    output(reflect<value>.typename, "\n")
+    output(reflect<1 + 2>.type_category, "\n")
+    return 0
+}

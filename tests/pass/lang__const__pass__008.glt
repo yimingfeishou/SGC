@@ -8,7 +8,7 @@ int add_runtime(int value) {
     return value + runtime_value
 }
 
-generics BlockRuntime<T: int> {
+generic BlockRuntime<T: int> {
     emit {
         T block_dynamic = add_runtime(3)
 
@@ -28,7 +28,7 @@ generics BlockRuntime<T: int> {
     }
 }
 
-generics StringRuntime<T: int> {
+generic StringRuntime<T: int> {
     emit "T string_dynamic = add_runtime(4)\n"
     emit "T string_compute(T value) {\n"
     emit "    return value * 2 + string_dynamic + runtime_value\n"

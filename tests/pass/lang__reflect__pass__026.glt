@@ -1,0 +1,22 @@
+// lang__reflect__pass__026.glt
+// expect output
+// [true] [message]
+// [false] []
+// [false] []
+
+void log(string message) {
+    output(message)
+}
+
+void silent(string) {
+}
+
+int main() {
+    output("[", reflect<&log>.structure.pointee.structure.parameter[0].has_stable_name, "] [")
+    output(reflect<&log>.structure.pointee.structure.parameter[0].name, "]\n")
+    output("[", reflect<&silent>.structure.pointee.structure.parameter[0].has_stable_name, "] [")
+    output(reflect<&silent>.structure.pointee.structure.parameter[0].name, "]\n")
+    output("[", reflect<void(string text)*>.structure.pointee.structure.parameter[0].has_stable_name, "] [")
+    output(reflect<void(string)*>.structure.pointee.structure.parameter[0].name, "]\n")
+    return 0
+}

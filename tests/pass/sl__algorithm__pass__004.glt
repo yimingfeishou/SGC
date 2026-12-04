@@ -7,7 +7,7 @@
 // 2 2 3 5
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int double_value(int value) {

@@ -1,0 +1,8 @@
+// lang__operator__error__010.glt
+// expect error ER 0004
+
+int main() {
+    float value = 5.5f
+    value %= 2.0f
+    return 0
+}

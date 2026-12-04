@@ -2,7 +2,7 @@
 // expect output
 // 10
 
-generics Choice<T: int | string> {
+generic Choice<T: int | string> {
     const if (T.is_integer == true) {
         const if (T.is_pointer == false) {
             emit {

@@ -49,8 +49,8 @@ int main() {
             string pr = sl::string_pad_right("x", 100, '0')
             string tl = sl::string_trim_left("   hello")
             string tr = sl::string_trim_right("hello   ")
-            sum = sum + strlen(r) + strlen(rev) + strlen(pl)
-            sum = sum + strlen(pr) + strlen(tl) + strlen(tr)
+            sum = sum + builtin::strlen(r) + builtin::strlen(rev) + builtin::strlen(pl)
+            sum = sum + builtin::strlen(pr) + builtin::strlen(tl) + builtin::strlen(tr)
             i++
         }
         printf("T17 repeat/pad/trim    : %llu ms\n", GetTickCount64() - t0)
@@ -69,7 +69,7 @@ int main() {
             string p5 = sl::string_split(s, ",", 5)
             string p9 = sl::string_split(s, ",", 9)
             string j = sl::string_join(p0, p5, "-")
-            sum = sum + count + strlen(p0) + strlen(p5) + strlen(p9) + strlen(j)
+            sum = sum + count + builtin::strlen(p0) + builtin::strlen(p5) + builtin::strlen(p9) + builtin::strlen(j)
             i++
         }
         printf("T18 split/join         : %llu ms\n", GetTickCount64() - t0)
@@ -85,7 +85,7 @@ int main() {
             string a = "hello"
             string b = " world"
             string c = a + b
-            sum = sum + strlen(c)
+            sum = sum + builtin::strlen(c)
             i++
         }
         printf("T19 string +           : %llu ms\n", GetTickCount64() - t0)
@@ -100,19 +100,19 @@ int main() {
         while (i < 200000) {
             string a = "Hello World"
             string b = "hello world"
-            int cmp = strcompare(a, b)
-            int idx = strfind(a, "World")
-            bool has = strcontains(a, "lo")
-            string sub = strsubstr(a, 0, 5)
-            string up = strupper(a)
-            string lo = strlower(a)
-            string tr = strtrim("  x  ")
-            char at = strcharat(a, 0)
-            int cnt = strsplitcount("a;b;c", ";")
-            string sp = strsplitget("a;b;c", ";", 1)
+            int cmp = builtin::strcompare(a, b)
+            int idx = builtin::strfind(a, "World")
+            bool has = builtin::strcontains(a, "lo")
+            string sub = builtin::strsubstr(a, 0, 5)
+            string up = builtin::strupper(a)
+            string lo = builtin::strlower(a)
+            string tr = builtin::strtrim("  x  ")
+            char at = builtin::strcharat(a, 0)
+            int cnt = builtin::strsplitcount("a;b;c", ";")
+            string sp = builtin::strsplitget("a;b;c", ";", 1)
             int has_i = has ? 1 : 0
-            sum = sum + cmp + idx + has_i + strlen(sub) + strlen(up)
-            sum = sum + strlen(lo) + strlen(tr) + cast<int>(at) + cnt + strlen(sp)
+            sum = sum + cmp + idx + has_i + builtin::strlen(sub) + builtin::strlen(up)
+            sum = sum + builtin::strlen(lo) + builtin::strlen(tr) + cast<int>(at) + cnt + builtin::strlen(sp)
             i++
         }
         printf("T20 runtime string API : %llu ms\n", GetTickCount64() - t0)

@@ -1,7 +1,7 @@
 // lang__generics__error__060.glt
-// expect error ER 0019
+// expect error ER 0074
 
-generics Default<T, expr Make() -> T> {
+generic Default<T, expr Make() -> T> {
     T create() {
         return Make()
     }

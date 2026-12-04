@@ -1,0 +1,7 @@
+// lang__reflect__error__002.glt
+// expect error ER 0159
+
+int main() {
+    output(reflect<int>.element_type)
+    return 0
+}

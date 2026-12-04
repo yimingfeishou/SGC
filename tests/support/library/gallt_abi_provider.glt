@@ -22,7 +22,7 @@ export int pair_sum(Pair pair) {
 }
 
 export int text_len(string text) {
-    return strlen(text)
+    return builtin::strlen(text)
 }
 
 export void shout(string text) {

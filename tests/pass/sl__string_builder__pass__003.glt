@@ -1,0 +1,19 @@
+// sl__string_builder__pass__003.glt
+// expect output
+// true 10001 10001 false
+// a 20000 true
+
+guide "string_builder.glt"
+access namespace sl
+
+int main() {
+    string_builder builder
+    bool appended = builder_append_repeat(&builder, 'a', 10000)
+    builder_append_char(&builder, 'b')
+    builder_reserve(&builder, 20000)
+    string text
+    bool converted = builder_to_string(&builder, &text)
+    output(appended, " ", builder_length(&builder), " ", builtin::strlen(text), " ", builder_failed(&builder), "\n")
+    output(builtin::strcharat(text, 9999), " ", builder_capacity(&builder), " ", converted)
+    return 0
+}

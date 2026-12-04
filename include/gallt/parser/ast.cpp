@@ -66,6 +66,103 @@ namespace gallt {
             return make_double();
         }
 
+        std::string Type::format_source_double(double value) {
+            std::ostringstream format;
+            format << std::setprecision(
+                std::numeric_limits<double>::max_digits10) << value;
+            return format.str();
+        }
+
+        std::optional<Type> Type::from_builtin_name(
+            std::string_view name) {
+            if (name == "int") { return make_int(); }
+            if (name == "lint") { return make_lint(); }
+            if (name == "sint") { return make_sint(); }
+            if (name == "uint") { return make_uint(); }
+            if (name == "luint") { return make_luint(); }
+            if (name == "suint") { return make_suint(); }
+            if (name == "float") { return make_float(); }
+            if (name == "double") { return make_double(); }
+            if (name == "char") { return make_char(); }
+            if (name == "uchar") { return make_uchar(); }
+            if (name == "bool") { return make_bool(); }
+            if (name == "string") { return make_string(); }
+            if (name == "file") { return make_file(); }
+            if (name == "void") { return make_void(); }
+            return std::nullopt;
+        }
+
+        bool Type::is_builtin_name(std::string_view name) {
+            return from_builtin_name(name).has_value();
+        }
+
+        bool Type::contains(TypeKind target) const {
+            if (kind == target) {
+                return true;
+            }
+            if (element_type != nullptr && element_type->contains(target)) {
+                return true;
+            }
+            if (pointee_type != nullptr && pointee_type->contains(target)) {
+                return true;
+            }
+            if (return_type != nullptr && return_type->contains(target)) {
+                return true;
+            }
+            for (const Type& parameter : parameter_types) {
+                if (parameter.contains(target)) {
+                    return true;
+                }
+            }
+            return variadic_element_type != nullptr &&
+                variadic_element_type->contains(target);
+        }
+
+        bool Type::primitive_layout(std::size_t& size,
+            std::size_t& align) const {
+            switch (kind) {
+            case TypeKind::Int:
+            case TypeKind::Uint:
+            case TypeKind::Float:
+                size = 4;
+                align = 4;
+                return true;
+            case TypeKind::Sint:
+            case TypeKind::Suint:
+                size = 2;
+                align = 2;
+                return true;
+            case TypeKind::Lint:
+            case TypeKind::Luint:
+            case TypeKind::Double:
+                size = 8;
+                align = 8;
+                return true;
+            case TypeKind::Char:
+            case TypeKind::Uchar:
+            case TypeKind::Bool:
+                size = 1;
+                align = 1;
+                return true;
+            case TypeKind::String:
+                size = 32;
+                align = 8;
+                return true;
+            case TypeKind::File:
+            case TypeKind::Pointer:
+            case TypeKind::Function:
+                size = 8;
+                align = 8;
+                return true;
+            case TypeKind::Void:
+                size = 0;
+                align = 1;
+                return true;
+            default:
+                return false;
+            }
+        }
+
         bool Type::operator==(const Type& other) const {
             if (kind != other.kind) {
                 return false;
@@ -90,6 +187,7 @@ namespace gallt {
             case TypeKind::String:
             case TypeKind::File:
             case TypeKind::Void:
+            case TypeKind::Reflect:
             case TypeKind::Error:
                 return true;
             case TypeKind::Array:
@@ -119,6 +217,10 @@ namespace gallt {
             case TypeKind::Struct:
                 return struct_name == other.struct_name;
             case TypeKind::Function:
+                if (function_pointer != other.function_pointer) {
+                    return false;
+                }
+
                 if (is_variadic != other.is_variadic) {
                     return false;
                 }
@@ -155,99 +257,181 @@ namespace gallt {
 
         namespace {
             void append_type_text(const Type& type, bool source_form,
-                std::ostringstream& out) {
-                if (type.is_const) {
-                    out << "const ";
+                std::ostringstream& out, bool reflection_form);
+
+            void append_function_parameters(const Type& type,
+                bool source_form, std::ostringstream& out,
+                bool reflection_form) {
+                out << '(';
+                for (size_t i = 0; i < type.parameter_types.size(); ++i) {
+                    if (i != 0) {
+                        out << ", ";
+                    }
+
+                    append_type_text(type.parameter_types[i], source_form, out,
+                        reflection_form);
+                }
+
+                if (type.is_variadic) {
+                    if (!type.parameter_types.empty()) {
+                        out << ", ";
+                    }
+
+                    if (type.variadic_element_type) {
+                        append_type_text(*type.variadic_element_type,
+                            source_form, out, reflection_form);
+                    }
+
+                    out << "...";
+                }
+                out << ')';
+            }
+
+            void append_type_text(const Type& type, bool source_form,
+                std::ostringstream& out, bool reflection_form = false) {
+                if (!type.alias_name.empty()) {
+                    out << type.alias_name;
+                    return;
                 }
 
                 switch (type.kind) {
-                case TypeKind::Int:    out << "int"; break;
-                case TypeKind::Lint:   out << "lint"; break;
-                case TypeKind::Sint:   out << "sint"; break;
-                case TypeKind::Uint:   out << "uint"; break;
-                case TypeKind::Luint:  out << "luint"; break;
-                case TypeKind::Suint:  out << "suint"; break;
-                case TypeKind::Float:  out << "float"; break;
-                case TypeKind::Double: out << "double"; break;
-                case TypeKind::Char:   out << "char"; break;
-                case TypeKind::Uchar:  out << "uchar"; break;
-                case TypeKind::Bool:   out << "bool"; break;
-                case TypeKind::String: out << "string"; break;
-                case TypeKind::File:   out << "file"; break;
-                case TypeKind::Void:   out << "void"; break;
-                case TypeKind::Error:  out << "error"; break;
-                case TypeKind::Array:
-                    if (type.element_type) {
-                        append_type_text(*type.element_type, source_form, out);
-                    } else {
-                        out << "?";
+                case TypeKind::Int:
+                case TypeKind::Lint:
+                case TypeKind::Sint:
+                case TypeKind::Uint:
+                case TypeKind::Luint:
+                case TypeKind::Suint:
+                case TypeKind::Float:
+                case TypeKind::Double:
+                case TypeKind::Char:
+                case TypeKind::Uchar:
+                case TypeKind::Bool:
+                case TypeKind::String:
+                case TypeKind::File:
+                case TypeKind::Void:
+                case TypeKind::Reflect:
+                case TypeKind::Error:
+                    if (type.is_const) {
+                        out << "const ";
                     }
 
-                    if (type.pack_projection == PackProjectionKind::First) {
-                        out << ".first";
-                    } else if (type.pack_projection == PackProjectionKind::Last) {
-                        out << ".last";
-                    } else {
-                        out << '[';
-
-                        if (!type.pack_projection_index_text.empty()) {
-                            out << type.pack_projection_index_text;
-                        } else if (type.array_size.has_value()) {
-                            out << *type.array_size;
+                    switch (type.kind) {
+                    case TypeKind::Int:    out << "int"; break;
+                    case TypeKind::Lint:   out << "lint"; break;
+                    case TypeKind::Sint:   out << "sint"; break;
+                    case TypeKind::Uint:   out << "uint"; break;
+                    case TypeKind::Luint:  out << "luint"; break;
+                    case TypeKind::Suint:  out << "suint"; break;
+                    case TypeKind::Float:  out << "float"; break;
+                    case TypeKind::Double: out << "double"; break;
+                    case TypeKind::Char:   out << "char"; break;
+                    case TypeKind::Uchar:  out << "uchar"; break;
+                    case TypeKind::Bool:   out << "bool"; break;
+                    case TypeKind::String: out << "string"; break;
+                    case TypeKind::File:   out << "file"; break;
+                    case TypeKind::Void:   out << "void"; break;
+                    case TypeKind::Reflect: out << "reflect"; break;
+                    case TypeKind::Error:  out << "error"; break;
+                    default: break;
+                    }
+                    break;
+                case TypeKind::Array:
+                    {
+                        std::vector<const Type*> arrays;
+                        const Type* element = &type;
+                        while (element->kind == TypeKind::Array &&
+                            element->element_type != nullptr) {
+                            arrays.push_back(element);
+                            element = element->element_type.get();
                         }
-
-                        out << ']';
+                        append_type_text(*element, source_form, out,
+                            reflection_form);
+                        for (const Type* array : arrays) {
+                            if (array->pack_projection ==
+                                PackProjectionKind::First) {
+                                out << ".first";
+                            } else if (array->pack_projection ==
+                                PackProjectionKind::Last) {
+                                out << ".last";
+                            } else {
+                                out << '[';
+                                if (!array->pack_projection_index_text.empty()) {
+                                    out << array->pack_projection_index_text;
+                                } else if (array->array_size.has_value()) {
+                                    out << *array->array_size;
+                                }
+                                out << ']';
+                            }
+                        }
+                    }
+                    if (type.is_const) {
+                        out << " const";
                     }
                     break;
                 case TypeKind::Pointer:
-                    if (type.pointee_type) {
-                        append_type_text(*type.pointee_type, source_form, out);
-                    } else {
-                        out << "void";
-                    }
+                    {
+                        std::vector<const Type*> pointers;
+                        const Type* current = &type;
+                        while (current->kind == TypeKind::Pointer &&
+                            current->pointee_type != nullptr) {
+                            pointers.push_back(current);
+                            current = current->pointee_type.get();
+                        }
 
-                    out << '*';
+                        if (current->kind == TypeKind::Pointer) {
+                            out << "void";
+                        } else {
+                            append_type_text(*current, source_form, out,
+                                reflection_form);
+                        }
+
+                        const bool function_pointer_chain =
+                            current->kind == TypeKind::Function &&
+                            current->function_pointer;
+                        for (auto pointer = pointers.rbegin();
+                            pointer != pointers.rend(); ++pointer) {
+                            if (function_pointer_chain) {
+                                out << ' ';
+                            }
+                            out << '*';
+                            if ((*pointer)->is_const) {
+                                out << " const";
+                            }
+                        }
+                    }
                     break;
                 case TypeKind::Struct:
+                    if (type.is_const) {
+                        out << "const ";
+                    }
+
                     if (type.generic_ref) {
-                        out << type.generic_ref->to_string();
+                        out << (source_form
+                            ? type.generic_ref->to_string()
+                            : type.generic_ref->internal_string());
                     } else if (source_form) {
-                        out << type.struct_name;
+                        out << (type.source_name.empty()
+                            ? type.struct_name : type.source_name);
                     } else {
                         out << "struct " << type.struct_name;
                     }
                     break;
                 case TypeKind::Function:
                     if (type.return_type) {
-                        append_type_text(*type.return_type, source_form, out);
+                        append_type_text(*type.return_type, source_form, out,
+                            reflection_form);
                     } else {
                         out << "void";
                     }
 
-                    out << '(';
-
-                    for (size_t i = 0; i < type.parameter_types.size(); ++i) {
-                        if (i != 0) {
-                            out << ", ";
-                        }
-
-                        append_type_text(type.parameter_types[i], source_form, out);
+                    append_function_parameters(type, source_form, out,
+                        reflection_form);
+                    if (!reflection_form || type.function_pointer) {
+                        out << '*';
                     }
-
-                    if (type.is_variadic) {
-                        if (!type.parameter_types.empty()) {
-                            out << ", ";
-                        }
-
-                        if (type.variadic_element_type) {
-                            append_type_text(*type.variadic_element_type,
-                                source_form, out);
-                        }
-
-                        out << "...";
+                    if (type.is_const) {
+                        out << " const";
                     }
-
-                    out << ")*";
                     break;
                 }
             }
@@ -255,6 +439,33 @@ namespace gallt {
             std::string type_text(const Type& type, bool source_form) {
                 std::ostringstream out;
                 append_type_text(type, source_form, out);
+                return out.str();
+            }
+
+            std::string reflection_type_text(const Type& type) {
+                std::ostringstream out;
+                append_type_text(type, true, out, true);
+                return out.str();
+            }
+
+            std::string function_declaration_text(const Type& type,
+                std::string_view name) {
+                std::ostringstream out;
+                if (type.return_type) {
+                    append_type_text(*type.return_type, true, out, true);
+                } else {
+                    out << "void";
+                }
+
+                out << ' ' << name;
+                append_function_parameters(type, true, out, true);
+                if (type.function_pointer) {
+                    out << '*';
+                }
+
+                if (type.is_const) {
+                    out << " const";
+                }
                 return out.str();
             }
         }
@@ -265,6 +476,43 @@ namespace gallt {
 
         std::string Type::to_source_string() const {
             return type_text(*this, true);
+        }
+
+        std::string Type::to_reflection_string() const {
+            return reflection_type_text(*this);
+        }
+
+        std::string Type::to_declaration_string(std::string_view name) const {
+            if (name.empty()) {
+                return to_reflection_string();
+            }
+            if (!alias_name.empty()) {
+                return to_reflection_string() + " " + std::string(name);
+            }
+
+            const Type* base = this;
+            std::string dimensions;
+            while (base->kind == TypeKind::Array) {
+                if (base->pack_projection != PackProjectionKind::None ||
+                    base->element_type == nullptr) {
+                    return to_reflection_string() + " " + std::string(name);
+                }
+                dimensions += '[';
+                if (base->array_size.has_value()) {
+                    dimensions += std::to_string(*base->array_size);
+                }
+                dimensions += ']';
+                base = base->element_type.get();
+            }
+
+            if (!dimensions.empty()) {
+                return base->to_reflection_string() + " " +
+                    std::string(name) + dimensions;
+            }
+            if (kind == TypeKind::Function) {
+                return function_declaration_text(*this, name);
+            }
+            return to_reflection_string() + " " + std::string(name);
         }
 
     }

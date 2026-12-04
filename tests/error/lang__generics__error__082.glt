@@ -1,0 +1,21 @@
+// lang__generics__error__082.glt
+// expect error ER 0103
+
+struct Box {
+    int value
+}
+
+generic Bad<T> {
+    int value() {
+        const if (T.has_member<"missing", 5>) {
+            return 1
+        } const else {
+            return 0
+        }
+    }
+}
+
+int main() {
+    Bad<Box>
+    return value()
+}

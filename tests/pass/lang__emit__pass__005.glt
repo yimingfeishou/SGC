@@ -6,7 +6,7 @@ struct example {
     int v
 }
 
-generics Wrapper<T> {
+generic Wrapper<T> {
     emit T.typename + " make_" + T.typename + "(" + T.typename + " value) {\n"
     emit "    return value\n"
     emit "}\n"

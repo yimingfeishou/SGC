@@ -1,0 +1,498 @@
+// string_builder.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the `sl` namespace
+// Copyright (c) Yimingfeishou
+// This module provides a growable byte buffer with explicit `capacity`
+// management. It maintains a terminating `null` byte, records recoverable
+// failures, and appends strings, views, characters, and other builders.
+
+@if (!is_defined("__STRING_BUILDER_GLT"))
+@cond __STRING_BUILDER_GLT
+
+guide "sl.glt"
+guide "common.glt"
+
+addition namespace sl {
+
+    // Maximum text `capacity` accepted by growth and reservation operations.
+    const int __string_builder_max_capacity = 1073741823
+
+    // Returns a `capacity` that can hold `required_capacity`. Growth starts at
+    // 64 bytes and then adds at least half of the current `capacity`. The
+    // function returns -1 when the configured maximum is insufficient.
+    int __string_builder_next_capacity(int current_capacity, int required_capacity) {
+        if (required_capacity <= current_capacity) {
+            return current_capacity
+        }
+        int grown = current_capacity
+        if (grown < 64) {
+            grown = 64
+        }
+        while (grown < required_capacity) {
+            int increment = grown / 2
+            if (increment < 32) {
+                increment = 32
+            }
+            if (grown > __string_builder_max_capacity - increment) {
+                grown = __string_builder_max_capacity
+                break
+            }
+            grown = grown + increment
+        }
+        if (grown < required_capacity) {
+            return -1
+        }
+        return grown
+    }
+
+    // Owns a heap-allocated, null-terminated text buffer. `length` excludes
+    // the
+    // terminator, `capacity` counts writable text bytes, and `failed` records
+    // the
+    // most recent recoverable allocation or validation failure.
+    [nocopy] struct string_builder {
+        char* data
+        int length
+        int capacity
+        bool failed
+
+        // Creates an empty builder without allocating storage. Storage is
+        // allocated only after a reservation or an append requires it.
+        constructor () {
+            data = null
+            length = 0
+            capacity = 0
+            failed = false
+        }
+
+        // Creates an empty builder and attempts to reserve the requested
+        // `capacity`. Failure leaves an empty builder in the `failed` state.
+        constructor (int initial_capacity) {
+            data = null
+            length = 0
+            capacity = 0
+            failed = false
+            if (initial_capacity > 0) {
+                if (initial_capacity > __string_builder_max_capacity) {
+                    failed = true
+                    return
+                }
+                data = heap(char, initial_capacity + 1)
+                if (data == null) {
+                    failed = true
+                    return
+                }
+                capacity = initial_capacity
+                data[0] = '\0'
+            }
+        }
+
+        // Transfers buffer ownership from `other` into a new builder. A
+        // non-null
+        // source is reset to an empty, successful state after the transfer.
+        move_constructor (string_builder* other) {
+            data = null
+            length = 0
+            capacity = 0
+            failed = false
+            if (other == null) {
+                return
+            }
+            data = other->data
+            length = other->length
+            capacity = other->capacity
+            failed = other->failed
+            other->data = null
+            other->length = 0
+            other->capacity = 0
+            other->failed = false
+        }
+
+        // Replaces this builder's storage with `other`'s storage. Existing
+        // storage is released first, and the non-null source is then reset.
+        move_assignment (string_builder* other) {
+            if (other == null) {
+                return
+            }
+            if (other->data == data && other->length == length && other->capacity == capacity) {
+                return
+            }
+            if (data != null) {
+                free(data)
+            }
+            data = other->data
+            length = other->length
+            capacity = other->capacity
+            failed = other->failed
+            other->data = null
+            other->length = 0
+            other->capacity = 0
+            other->failed = false
+        }
+
+        // Releases owned heap storage and clears all scalar state so a
+        // partially initialized builder remains safe to destroy.
+        destructor () {
+            if (data != null) {
+                free(data)
+                data = null
+            }
+            length = 0
+            capacity = 0
+            failed = false
+        }
+    }
+
+    // Allocates `new_capacity` text bytes plus a terminator, copies the
+    // active
+    // text, and commits the replacement only after allocation succeeds. The
+    // previous buffer is released after the contents have been preserved.
+    bool __string_builder_reallocate(string_builder* builder, int new_capacity) {
+        if (builder == null || new_capacity < builder->length) {
+            return false
+        }
+        if (new_capacity > __string_builder_max_capacity) {
+            return false
+        }
+        char* replacement = heap(char, new_capacity + 1)
+        if (replacement == null) {
+            return false
+        }
+        if (builder->data != null && builder->length > 0) {
+            mem_copy(replacement, builder->data, builder->length)
+        }
+        if (builder->data != null) {
+            free(builder->data)
+        }
+        builder->data = replacement
+        builder->capacity = new_capacity
+        builder->data[builder->length] = '\0'
+        return true
+    }
+
+    // Reduces excess `capacity` when usage falls below one quarter of
+    // `capacity`.
+    // Shrinking is best effort, so a `failed` reallocation does not alter
+    // text.
+    void __string_builder_maybe_shrink(string_builder* builder) {
+        if (builder == null || builder->data == null || builder->capacity <= 16) {
+            return
+        }
+        if (builder->length > builder->capacity / 4) {
+            return
+        }
+        int target = builder->length * 2
+        if (target < 16) {
+            target = 16
+        }
+        if (target >= builder->capacity) {
+            return
+        }
+        __string_builder_reallocate(builder, target)
+    }
+
+    // Returns the active text `length`, excluding the terminating `null`
+    // byte.
+    // A `null` `builder` has `length` zero.
+    int builder_length(string_builder* builder) {
+        if (builder == null) {
+            return 0
+        }
+        return builder->length
+    }
+
+    // Returns the number of writable text bytes currently reserved.
+    // A `null` `builder` has `capacity` zero.
+    int builder_capacity(string_builder* builder) {
+        if (builder == null) {
+            return 0
+        }
+        return builder->capacity
+    }
+
+    // Reports whether the `builder` has no active text. Null builders are
+    // treated as empty.
+    bool builder_empty(string_builder* builder) {
+        if (builder == null) {
+            return true
+        }
+        return builder->length == 0
+    }
+
+    // Reports the recoverable failure state recorded by the latest operation.
+    // Null builders and builders with an active failure return true.
+    bool builder_failed(string_builder* builder) {
+        if (builder == null) {
+            return true
+        }
+        return builder->failed
+    }
+
+    // Returns a read-only pointer to the internal null-terminated text. The
+    // pointer remains valid only until an operation may replace the buffer.
+    const char* builder_c_str(string_builder* builder) {
+        if (builder == null || builder->data == null) {
+            return null
+        }
+        return builder->data
+    }
+
+    // Ensures room for `requested_capacity` text bytes. Reallocation
+    // preserves
+    // existing content, and already sufficient `capacity` is accepted without
+    // copying. Invalid or oversized requests are recorded as failures.
+    bool builder_reserve(string_builder* builder, int requested_capacity) {
+        if (builder == null || requested_capacity < 0) {
+            if (builder != null) {
+                builder->failed = true
+            }
+            return false
+        }
+        if (requested_capacity <= builder->capacity) {
+            builder->failed = false
+            return true
+        }
+        if (requested_capacity > __string_builder_max_capacity) {
+            builder->failed = true
+            return false
+        }
+
+        if (!__string_builder_reallocate(builder, requested_capacity)) {
+            builder->failed = true
+            return false
+        }
+        builder->failed = false
+        return true
+    }
+
+    // Removes all active text while preserving a usable terminator. The
+    // implementation may release excess `capacity` and clears the failure
+    // state.
+    void builder_clear(string_builder* builder) {
+        if (builder == null) {
+            return
+        }
+        builder->length = 0
+        if (builder->data != null) {
+            builder->data[0] = '\0'
+        }
+        __string_builder_maybe_shrink(builder)
+        builder->failed = false
+    }
+
+    // Shortens the active text to `requested_length` and terminates the new
+    // end.
+    // An out-of-range request leaves the contents unchanged and marks failure.
+    bool builder_truncate(string_builder* builder, int requested_length) {
+        if (builder == null || requested_length < 0 || requested_length > builder->length) {
+            if (builder != null) {
+                builder->failed = true
+            }
+            return false
+        }
+        builder->length = requested_length
+        if (builder->data != null) {
+            builder->data[builder->length] = '\0'
+        }
+        __string_builder_maybe_shrink(builder)
+        builder->failed = false
+        return true
+    }
+
+    // Appends a non-owning view while preserving `builder` contents on failure.
+    // Views into `builder` storage are validated and copied to a temporary
+    // snapshot when reallocation would invalidate their source bytes.
+    bool builder_append_view(string_builder* builder, string_view value) {
+        if (builder == null || value.length < 0) {
+            if (builder != null) {
+                builder->failed = true
+            }
+            return false
+        }
+        if (value.length == 0) {
+            builder->failed = false
+            return true
+        }
+        if (value.data == null) {
+            builder->failed = true
+            return false
+        }
+        if (builder->length > __string_builder_max_capacity - value.length) {
+            builder->failed = true
+            return false
+        }
+
+        if (builder->data != null) {
+            luint source_address = bitcopy<luint>(value.data)
+            luint data_address = bitcopy<luint>(builder->data)
+            luint data_end = data_address + cast<luint>(builder->capacity) + 1lu
+            if (source_address >= data_address && source_address < data_end) {
+                luint offset = source_address - data_address
+                if (offset > cast<luint>(builder->length) || cast<luint>(value.length) > cast<luint>(builder->length) - offset) {
+                    builder->failed = true
+                    return false
+                }
+                char* snapshot = heap(char, value.length)
+                if (snapshot == null) {
+                    builder->failed = true
+                    return false
+                }
+                mem_copy(snapshot, bitcopy<char*>(value.data), value.length)
+                string_view snapshot_view = string_view(snapshot, value.length)
+                bool appended = builder_append_view(builder, snapshot_view)
+                free(snapshot)
+                return appended
+            }
+        }
+
+        int required = builder->length + value.length
+        if (required > builder->capacity) {
+            int grown = __string_builder_next_capacity(builder->capacity, required)
+            if (grown < 0 || !builder_reserve(builder, grown)) {
+                return false
+            }
+        }
+
+        char* source = bitcopy<char*>(value.data)
+        mem_copy(builder->data + builder->length, source, value.length)
+        builder->length = required
+        builder->data[builder->length] = '\0'
+        builder->failed = false
+        return true
+    }
+
+    // Appends a `string` `value` through a temporary view. This avoids
+    // allocating
+    // a second owned `string` solely for the append operation.
+    bool builder_append_string(string_builder* builder, string value) {
+        if (builder == null) {
+            return false
+        }
+        string_view view = string_view(&value)
+        return builder_append_view(builder, view)
+    }
+
+    // Appends one character and grows the buffer when it is full. Successful
+    // appends move the terminator to the new end.
+    bool builder_append_char(string_builder* builder, char value) {
+        if (builder == null) {
+            builder->failed = true
+            return false
+        }
+        if (builder->length >= __string_builder_max_capacity) {
+            builder->failed = true
+            return false
+        }
+        if (builder->length == builder->capacity) {
+            int required = builder->length + 1
+            int grown = __string_builder_next_capacity(builder->capacity, required)
+            if (grown < 0 || !builder_reserve(builder, grown)) {
+                return false
+            }
+        }
+        builder->data[builder->length] = value
+        builder->length = builder->length + 1
+        builder->data[builder->length] = '\0'
+        builder->failed = false
+        return true
+    }
+
+    // Appends `count` copies of `value` in one operation. Storage grows once
+    // for
+    // the complete append, and invalid counts or overflow preserve the text.
+    bool builder_append_repeat(string_builder* builder, char value, int count) {
+        if (builder == null || count < 0) {
+            if (builder != null) {
+                builder->failed = true
+            }
+            return false
+        }
+        if (count == 0) {
+            builder->failed = false
+            return true
+        }
+        if (builder->length > __string_builder_max_capacity - count) {
+            builder->failed = true
+            return false
+        }
+
+        int required = builder->length + count
+        if (required > builder->capacity) {
+            int grown = __string_builder_next_capacity(builder->capacity, required)
+            if (grown < 0 || !builder_reserve(builder, grown)) {
+                return false
+            }
+        }
+
+        mem_fill(builder->data + builder->length, cast<int>(value), count)
+        builder->length = required
+        builder->data[builder->length] = '\0'
+        builder->failed = false
+        return true
+    }
+
+    // Appends another `builder`'s active text. Self-append delegates to the
+    // view
+    // path, which protects source bytes if appending requires reallocation.
+    bool builder_append_builder(string_builder* builder, string_builder* other) {
+        if (builder == null || other == null || other->length < 0) {
+            if (builder != null) {
+                builder->failed = true
+            }
+            return false
+        }
+        if (other->length == 0) {
+            builder->failed = false
+            return true
+        }
+        string_view value = string_view(other->data, other->length)
+        return builder_append_view(builder, value)
+    }
+
+    // Copies the active text into a new `string` and replaces `out` only
+    // after the
+    // copy succeeds. The `length` check rejects embedded `null` bytes because
+    // the
+    // conversion is defined for null-terminated text.
+    bool builder_to_string(string_builder* builder, string* out) {
+        if (builder == null || out == null || builder->length < 0) {
+            return false
+        }
+        if (builder->length > 0 && builder->data == null) {
+            return false
+        }
+        string converted = char_ptr_to_string(builder->data)
+        if (builtin::strlen(converted) != builder->length) {
+            return false
+        }
+        *out = converted
+        return true
+    }
+
+    // Exchanges storage and state between two distinct builders without
+    // allocating. Null builders and identical pointers are ignored.
+    void builder_swap(string_builder* left, string_builder* right) {
+        if (left == null || right == null || left == right) {
+            return
+        }
+        char* data_value = left->data
+        int length_value = left->length
+        int capacity_value = left->capacity
+        bool failed_value = left->failed
+
+        left->data = right->data
+        left->length = right->length
+        left->capacity = right->capacity
+        left->failed = right->failed
+
+        right->data = data_value
+        right->length = length_value
+        right->capacity = capacity_value
+        right->failed = failed_value
+    }
+
+// Ends the standard library namespace additions.
+}
+
+@endif

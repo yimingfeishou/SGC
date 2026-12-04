@@ -1,0 +1,18 @@
+// lang__const_for__error__003.glt
+// expect error ER 0142
+
+generic Generated<T> {
+    emit {
+        int generated_value() {
+            const for (int i = 0; i < 1; i++) {
+                return 1
+            }
+            return 0
+        }
+    }
+}
+
+int main() {
+    Generated<int>
+    return 0
+}

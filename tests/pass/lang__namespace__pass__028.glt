@@ -2,7 +2,7 @@
 // expect output
 // 1
 
-generics EmitNamespace<T> {
+generic EmitNamespace<T> {
     emit {
         namespace GeneratedNamespace {
             int get() {

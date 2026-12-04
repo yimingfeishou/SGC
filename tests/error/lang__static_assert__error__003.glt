@@ -1,0 +1,8 @@
+// lang__static_assert__error__003.glt
+// expect error ER 0143
+
+int main() {
+    int runtime_value = 0
+    static_assert(runtime_value == 0)
+    return 0
+}

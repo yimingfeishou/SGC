@@ -1,5 +1,5 @@
 // lang__construct__error__001.glt
-// expect error ER 0019
+// expect error ER 0074
 
 namespace ns
 {
@@ -11,7 +11,7 @@ struct Point
     int x
 }
 
-generics Wrap<T>
+generic Wrap<T>
 {
     int zero()
     {

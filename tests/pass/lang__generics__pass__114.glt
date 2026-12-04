@@ -1,0 +1,26 @@
+// lang__generics__pass__114.glt
+// expect output
+// values::Token
+
+namespace types {
+    struct Token {
+        int value
+    }
+}
+
+namespace values {
+    const int Token = 2
+}
+
+generic ArrayBox<int N> {
+    struct Storage {
+        int data[N]
+    }
+}
+
+ArrayBox<values::Token>.Storage box = {{1, 2}}
+
+int main() {
+    output(reflect<ArrayBox<values::Token>.Storage>.argument_value[0], "\n")
+    return 0
+}

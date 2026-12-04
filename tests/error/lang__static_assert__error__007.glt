@@ -1,0 +1,7 @@
+// lang__static_assert__error__007.glt
+// expect error ER 0011
+
+int main() {
+    static_assert()
+    return 0
+}

@@ -1,0 +1,13 @@
+// lang__generics__error__084.glt
+// expect error ER 0001
+
+generic Bad<T, U> {
+    bool value() {
+        return T.is_same<U, MissingType>
+    }
+}
+
+int main() {
+    output(Bad<int, float>.value())
+    return 0
+}

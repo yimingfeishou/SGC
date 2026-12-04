@@ -2,7 +2,7 @@
 // expect output
 // false | 6 3 | 4 40 2 | true 100 | true false | false | false
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int hash_key_total = 0

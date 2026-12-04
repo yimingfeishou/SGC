@@ -1,0 +1,85 @@
+// lang__const__pass__050.glt
+// expect output
+// 3 3 1 5 3 7 11
+
+int data[3] = {1, 2, 3}
+
+generic ArrayValue<T, T N[3] = data> {
+    int get() {
+        return N[2]
+    }
+}
+
+struct Pair {
+    int first
+    int second
+}
+
+const Pair origin = {1, 2}
+
+const Pair other = {3, 4}
+
+struct Tagged {
+    string name
+    int value
+}
+
+const Tagged tagged = {"abc", 4}
+
+namespace constants {
+    const Pair nested = {5, 6}
+}
+
+generic PairValue<Pair P> {
+    int get() {
+        return P.first + P.second
+    }
+}
+
+generic Selection<Pair P> {
+    int get() {
+        return 0
+    }
+}
+
+generic Selection<origin> {
+    int get() {
+        return 1
+    }
+}
+
+generic PairPack<Pair... values> {
+    int get() {
+        const if (values.length == 2) {
+            return values[0].second + values[1].first
+        }
+        return 0
+    }
+}
+
+generic PairDefault<Pair value = origin> {
+    int get() {
+        return value.first + value.second
+    }
+}
+
+generic TaggedDefault<Tagged value> {
+    int get() {
+        return value.value + builtin::strlen(value.name)
+    }
+}
+
+generic NamespaceData<Pair value> {
+    int get() {
+        return value.first + value.second
+    }
+}
+
+int main() {
+    output(ArrayValue<int>.get(), " ", PairValue<origin>.get(), " ", Selection<origin>.get())
+    output(" ", PairPack<origin, other>.get())
+    output(" ", PairDefault<>.get())
+    output(" ", TaggedDefault<tagged>.get())
+    output(" ", NamespaceData<constants::nested>.get())
+    return 0
+}

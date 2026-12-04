@@ -40,6 +40,7 @@ set(SGC_SOURCES
     include/gallt/codegen/codegen_variadic.cpp
     include/gallt/common/diagnostics.cpp
     include/gallt/common/token.cpp
+    include/gallt/common/unicode_identifier.cpp
     include/gallt/driver/command_line.cpp
     include/gallt/driver/compiler.cpp
     include/gallt/lexer/lexer.cpp
@@ -55,8 +56,12 @@ set(SGC_SOURCES
     include/gallt/parser/parser_generic.cpp
     include/gallt/parser/parser_statement.cpp
     include/gallt/semantic/generic_expander.cpp
+    include/gallt/semantic/generic_expander_declaration.cpp
     include/gallt/semantic/generic_expander_pattern.cpp
     include/gallt/semantic/generic_expander_clone.cpp
+    include/gallt/semantic/generic_expander_condition.cpp
+    include/gallt/semantic/generic_expander_emit.cpp
+    include/gallt/semantic/generic_expander_expression.cpp
     include/gallt/semantic/generic_expander_property.cpp
     include/gallt/semantic/generic_expander_pack.cpp
     include/gallt/semantic/generic_expander_constexpr.cpp
@@ -66,6 +71,7 @@ set(SGC_SOURCES
     include/gallt/semantic/lifecycle.cpp
     include/gallt/semantic/lifecycle_rewrite.cpp
     include/gallt/semantic/namespace_lowering.cpp
+    include/gallt/semantic/reflection.cpp
     include/gallt/semantic/type_checker.cpp
     include/gallt/semantic/type_checker_expression.cpp
     include/gallt/semantic/type_checker_overload.cpp
@@ -73,6 +79,7 @@ set(SGC_SOURCES
     include/gallt/semantic/type_checker_control.cpp
     include/gallt/semantic/type_checker_constexpr.cpp
     include/gallt/semantic/type_checker_layout.cpp
+    include/gallt/semantic/type_checker_reflection.cpp
     include/gallt/semantic/type_checker_variadic.cpp
 )
 

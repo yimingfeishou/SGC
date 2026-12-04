@@ -2,7 +2,7 @@
 // expect output
 // 16 4 16
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     struct Buf {
         int data[size(N)]
     }

@@ -18,6 +18,7 @@
 #include <fstream>
 #include <iostream>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -57,11 +58,13 @@ namespace {
         std::shared_ptr<std::string> source;
         std::shared_ptr<std::string> name;
         std::unique_ptr<AST::Program> program;
+        Parser::DeclaredNames declarations;
         fs::path canonical_path;
     };
 
     bool load_one_file(const fs::path& path, DiagnosticEngine& diag, LoadedSource& out,
-        std::unordered_set<std::string>* generic_names) {
+        std::function<std::optional<Parser::DeclaredNames>(
+            const std::string&)> guide_lookup) {
         auto bytes = read_entire_file(path);
         if (!bytes.has_value()) {
             diag.report_error(SourceLocation{}, ErrorCode::LibraryNotFound,
@@ -83,16 +86,15 @@ namespace {
             splices.empty() ? nullptr : &splices);
         Parser parser(lexer, diag);
 
-        if (generic_names != nullptr) {
-            parser.seed_generic_names(*generic_names);
+        if (guide_lookup) {
+            parser.set_guide_declaration_lookup(std::move(guide_lookup));
         }
         out.source = spliced;
         out.name = name;
         out.program = parser.parse();
 
-        if (generic_names != nullptr && out.program != nullptr) {
-            const std::unordered_set<std::string>& names = parser.generic_names();
-            generic_names->insert(names.begin(), names.end());
+        if (out.program != nullptr) {
+            out.declarations = parser.declarations();
         }
 
         return out.program != nullptr;
@@ -342,10 +344,10 @@ namespace {
         fs::path main_path(pal::to_wide(options.input));
         fs::path canonical_main(pal::to_wide(pal::canonical_path(options.input)));
 
-        DiagnosticEngine diag;
+        DiagnosticEngine diag(options.max_error_count);
         std::vector<LoadedSource> sources;
         std::vector<fs::path> visited;
-        std::unordered_set<std::string> merged_generic_names;
+        std::map<fs::path, Parser::DeclaredNames> declarations_by_path;
         std::vector<std::shared_ptr<std::string>> guide_name_pool;
         std::size_t main_index = 0;
         bool main_registered = false;
@@ -381,9 +383,27 @@ namespace {
             std::cout << (options.check_only ? "checking " : "compiling ")
                       << pal::to_utf8(canonical.wstring()) << "\n";
 
-            if (!load_one_file(canonical, diag, ls, &merged_generic_names)) {
+            auto guide_lookup = [&](const std::string& reference)
+                -> std::optional<Parser::DeclaredNames> {
+                std::string gpath = normalize_library_reference(reference);
+                auto resolved = resolve_guide_path(
+                    gpath, canonical.parent_path());
+                if (!resolved.has_value()) {
+                    return std::nullopt;
+                }
+                fs::path guide_path(pal::to_wide(pal::canonical_path(
+                    pal::to_utf8(resolved->wstring()))));
+                auto found = declarations_by_path.find(guide_path);
+                if (found == declarations_by_path.end()) {
+                    return std::nullopt;
+                }
+                return found->second;
+            };
+
+            if (!load_one_file(canonical, diag, ls, guide_lookup)) {
                 return false;
             }
+            declarations_by_path[canonical] = ls.declarations;
 
             sources.push_back(std::move(ls));
 
@@ -521,6 +541,18 @@ namespace {
         namespaces.retry_unresolved(&combined);
         conditions.run(&combined);
 
+        if (expander.resource_budget_exhausted()) {
+            if (diag.has_errors()) {
+                diag.report_note(SourceLocation{},
+                    "semantic expansion completed with " +
+                        std::to_string(diag.error_count()) +
+                        " error(s); downstream type checking and code "
+                        "generation were skipped");
+            }
+            diag.print_all(std::cerr);
+            return pal::exit_failure_code();
+        }
+
         if (expander.stack_probe_triggered()) {
             return pal::exit_failure_code();
         }
@@ -536,14 +568,16 @@ namespace {
 
         checker.apply_constexpr_folding(combined);
 
-        if (diag.has_errors()) {
-            diag.report_note(SourceLocation{},
-                "the semantic passes and type checking completed with " +
-                std::to_string(diag.error_count()) +
-                " error(s); all of their diagnostics were listed above and "
-                "downstream code generation was skipped because the semantic "
-                "layer could not provide a healthy AST");
-            diag.print_all(std::cerr);
+        if (diag.has_errors() || checker.has_errors()) {
+            if (diag.has_errors()) {
+                diag.report_note(SourceLocation{},
+                    "the semantic passes and type checking completed with " +
+                    std::to_string(diag.error_count()) +
+                    " error(s); all of their diagnostics were listed above and "
+                    "downstream code generation was skipped because the semantic "
+                    "layer could not provide a healthy AST");
+                diag.print_all(std::cerr);
+            }
             return pal::exit_failure_code();
         }
 
@@ -605,8 +639,8 @@ namespace {
         case 1: optimization_flag = "-O1"; break;
         case 3: optimization_flag = "-O3"; break;
         case 4: optimization_flag = "-Os"; break;
-        case 2:
-            default: optimization_flag = "-O2"; break;
+        case 2: optimization_flag = "-O2"; break;
+        default: optimization_flag = "-O0"; break;
         }
 
         std::string runtime_object;

@@ -1,0 +1,13 @@
+// lang__emit__error__006.glt
+// expect error ER 0142
+
+generic Bad<T> {
+    emit {
+        const break
+    }
+}
+
+int main() {
+    Bad<int>
+    return 0
+}

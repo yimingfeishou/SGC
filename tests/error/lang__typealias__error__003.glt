@@ -1,0 +1,8 @@
+// lang__typealias__error__003.glt
+// expect error ER 0091
+
+int typealias = 1
+
+int main() {
+    return typealias
+}

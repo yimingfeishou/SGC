@@ -1,0 +1,36 @@
+// lang__generics__pass__085.glt
+// expect output
+// 3 12 9 9 3
+
+int square(int value) const {
+    return value * value
+}
+
+generic Fixed<T, int N = 3> {
+    struct Fixed {
+        T values[N]
+    }
+
+    int length() {
+        return N
+    }
+}
+
+generic Value<int N> {
+    int get() {
+        return N
+    }
+}
+
+generic Dependent<T: int | lint | sint, T N = cast<T>(3)> {
+    int get() {
+        return cast<int>(N)
+    }
+}
+
+int main() {
+    Fixed<int>.Fixed values
+    output(Fixed<int>.length(), " ", size(values.values), " ")
+    output(Value<square(3)>.get(), " ", Value<9>.get(), " ", Dependent<int>.get())
+    return 0
+}

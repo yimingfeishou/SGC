@@ -3,7 +3,7 @@
 // 42
 // 7 seven
 
-generics Box<T> {
+generic Box<T> {
     struct Example {
         T value
     }
@@ -13,7 +13,7 @@ generics Box<T> {
     }
 }
 
-generics Pair<T, U> {
+generic Pair<T, U> {
     struct Pair {
         T first
         U second

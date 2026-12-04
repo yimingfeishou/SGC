@@ -1,0 +1,18 @@
+// lang__generics__pass__095.glt
+// expect output
+// 3
+
+int increment(int value) const {
+    return value + 1
+}
+
+generic Callable<int F(int)*> {
+    emit "int call() {\n"
+    emit "    return ", F(2), "\n"
+    emit "}\n"
+}
+
+int main() {
+    output(Callable<&increment>.call())
+    return 0
+}

@@ -1,8 +1,8 @@
 // lang__const_fn__error__002.glt
-// expect error ER 0148
+// expect error ER 0147
 
 int f(int x) const {
-    strwrite("hi")
+    builtin::strwrite("hi")
     return x
 }
 int main() { return 0 }

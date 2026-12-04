@@ -1,0 +1,12 @@
+// lang__static_assert__error__005.glt
+// expect error ER 0170
+
+int positive(int value) const {
+    static_assert(value > 0, "positive value")
+    return value
+}
+
+int main() {
+    output(positive(0))
+    return 0
+}

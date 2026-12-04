@@ -5,10 +5,10 @@
 
 int main() {
     output("prompt\n")
-    string typed = strread()
-    strwrite("read=[")
-    strwrite(typed)
-    strwrite("] len=")
-    output(strlen(typed), "\n")
+    string typed = builtin::strread()
+    builtin::strwrite("read=[")
+    builtin::strwrite(typed)
+    builtin::strwrite("] len=")
+    output(builtin::strlen(typed), "\n")
     return 0
 }

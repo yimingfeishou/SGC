@@ -1,0 +1,14 @@
+// lang__type__pass__011.glt
+// expect output
+// false true true true true
+
+generic Convertible<T, U> {
+    bool value() {
+        return T.is_convertible<U>
+    }
+}
+
+int main() {
+    output(Convertible<const int*, void*>.value(), " ", Convertible<const int*, const void*>.value(), " ", Convertible<void*, int*>.value(), " ", Convertible<int*, const void*>.value(), " ", Convertible<int[], void*>.value())
+    return 0
+}

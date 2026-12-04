@@ -7,7 +7,7 @@
 // 4 1 2 1 2 3 4
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

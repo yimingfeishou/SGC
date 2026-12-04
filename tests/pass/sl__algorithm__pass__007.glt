@@ -4,11 +4,11 @@
 // true apple true zebra xpearapple
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int compare_string(string left, string right) {
-    return strcompare(left, right)
+    return builtin::strcompare(left, right)
 }
 
 string join_string(string left, string right) {

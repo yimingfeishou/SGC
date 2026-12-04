@@ -1,0 +1,23 @@
+// lang__reflect__pass__028.glt
+// expect output
+// true label
+
+void target(string label) {
+    output(label)
+}
+
+string parameter_name(reflect value) const {
+    return value.structure.pointee.structure.parameter[0].name
+}
+
+bool parameter_stable(reflect value) const {
+    return value.structure.pointee.structure.parameter[0].has_stable_name
+}
+
+const string reflected_name = parameter_name(reflect<&target>)
+const bool reflected_stable = parameter_stable(reflect<&target>)
+
+int main() {
+    output(reflected_stable, " ", reflected_name, "\n")
+    return 0
+}

@@ -8,13 +8,13 @@ int prev(int value) const {
     return value - 1
 }
 
-generics Inner<int N> {
+generic Inner<int N> {
     int value() {
         return N
     }
 }
 
-generics G<int N> {
+generic G<int N> {
     int dependent() {
         return Inner<N + 1>.value()
     }

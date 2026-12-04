@@ -2,7 +2,7 @@
 // expect output
 // 10
 
-generics TypeName<T> {
+generic TypeName<T> {
     const if (T.typename == "int") {
         emit {
             int name_code() {

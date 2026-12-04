@@ -1,0 +1,12 @@
+// ub__construct__error__002.glt
+// expect exit nonzero
+
+struct Big {
+    double first
+    double second
+}
+int main() {
+    char small = 'a'
+    Big* p = construct Big() at &small
+    return 0
+}

@@ -2,11 +2,11 @@
 // expect output
 // 34 34
 
-generics Inner<U, int N> {
+generic Inner<U, int N> {
     int value() { return N * 10 + size(U) }
 }
 
-generics Outer<T, int count> {
+generic Outer<T, int count> {
     int go() {
         return Inner<T, count>.value()
     }

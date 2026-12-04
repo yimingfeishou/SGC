@@ -2,7 +2,7 @@
 // expect output
 // 11 22 0 B ownedfirst
 
-generics Pick<T> {
+generic Pick<T> {
     T choose(T value) {
         switch (value) {
             case (1) {
@@ -17,11 +17,11 @@ generics Pick<T> {
 }
 
 int main() {
-    output(Pick<int>::choose(1))
+    output(Pick<int>.choose(1))
     output(" ")
-    output(Pick<int>::choose(2))
+    output(Pick<int>.choose(2))
     output(" ")
-    output(Pick<int>::choose(5))
+    output(Pick<int>.choose(5))
     output(" ")
     char c = 'b'
     switch (c) {

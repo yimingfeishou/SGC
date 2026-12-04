@@ -1,0 +1,8 @@
+// lang__reflect__error__023.glt
+// expect error ER 0166
+
+extern int inspect from reflect_library (reflect target)
+
+int main() {
+    return 0
+}

@@ -5,7 +5,7 @@
 string tag_of(string prefix, string suffix) const {
     return prefix + "_" + suffix
 }
-generics Named<T: string, T N> {
+generic Named<T: string, T N> {
     string name() {
         return N
     }

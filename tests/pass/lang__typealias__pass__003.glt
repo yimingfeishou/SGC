@@ -1,0 +1,19 @@
+// lang__typealias__pass__003.glt
+// expect output
+// 4 7 11
+
+namespace values {
+    typealias int = nint
+    nint base = 4
+}
+
+typealias int = topint
+
+access namespace values
+
+int main() {
+    topint local = 7
+    nint imported = 11
+    output(values::base, " ", local, " ", imported)
+    return 0
+}

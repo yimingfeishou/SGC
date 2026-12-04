@@ -2,7 +2,7 @@
 // expect error ER 0003
 
 int f(int x) const {
-    file h = fileopen("a.txt", "r")
+    file h = builtin::fileopen("a.txt", "r")
     return x
 }
 int main() { return 0 }

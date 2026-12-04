@@ -1,7 +1,7 @@
 // lang__generics__error__021.glt
-// expect error ER 0103
+// expect error ER 0102
 
-generics Bad<T> {
+generic Bad<T> {
     const if (T.is_same == true) {
         emit {
             int value() {

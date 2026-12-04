@@ -1,0 +1,36 @@
+// lang__emit__pass__007.glt
+// expect output
+// 5 5
+
+generic BlockFlow<T> {
+    emit {
+        int block_flow_sum() {
+            int total = 0
+            for (int i = 0; i < 5; i++) {
+                if (i == 1) continue
+                if (i == 4) break
+                total = total + i
+            }
+            return total
+        }
+    }
+}
+
+generic StringFlow<T> {
+    emit "int string_flow_sum() {\n"
+    emit "    int total = 0\n"
+    emit "    for (int i = 0; i < 5; i++) {\n"
+    emit "        if (i == 1) continue\n"
+    emit "        if (i == 4) break\n"
+    emit "        total = total + i\n"
+    emit "    }\n"
+    emit "    return total\n"
+    emit "}\n"
+}
+
+int main() {
+    BlockFlow<int>
+    StringFlow<int>
+    output(block_flow_sum(), " ", string_flow_sum())
+    return 0
+}

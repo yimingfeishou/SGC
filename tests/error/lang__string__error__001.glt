@@ -1,7 +1,7 @@
 // lang__string__error__001.glt
-// expect error ER 0104
+// expect error ER 0103
 
-generics Bad<T> {
+generic Bad<T> {
     const if (T.has_member<5> == true) {
         emit {
             int value() {

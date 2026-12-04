@@ -1,0 +1,16 @@
+// lang__reflect__pass__022.glt
+// expect output
+// int value = (1 + 2) * 3
+// int* pointer = null
+// 2
+
+struct ComplexDefault {
+    int value = (1 + 2) * 3
+    int* pointer = null
+}
+
+int main() {
+    output(reflect<ComplexDefault>.fields, "\n")
+    output(reflect<ComplexDefault>.field_count, "\n")
+    return 0
+}

@@ -19,6 +19,29 @@ using namespace gallt::AST;
 namespace gallt {
     using namespace generic_expander_detail;
 
+    namespace {
+
+        bool definition_is_after_use(const SourceLocation& definition,
+            const SourceLocation& use) {
+            if (!definition.is_valid() || !use.is_valid()) {
+                return false;
+            }
+
+            if (definition.filename != use.filename) {
+                return false;
+            }
+
+            return definition.line > use.line ||
+                (definition.line == use.line && definition.column > use.column);
+        }
+
+        std::string instantiation_request_key(const GenericRef& ref) {
+            return ref.mangle() + (ref.member_scope_access
+                ? "$access" : "$qualified");
+        }
+
+    }
+
     class EmitGeneratedValidator : public AST::AstVisitor {
     public:
         void set_root(const Node* node) { root_ = node; }
@@ -31,10 +54,6 @@ namespace gallt {
         }
 
         bool EnterClibStatement(const ClibStatement* node) override {
-            return reject(node, ErrorCode::EmitBlockNotExpandable);
-        }
-
-        bool EnterGenericDefinition(const GenericDefinition* node) override {
             return reject(node, ErrorCode::EmitBlockNotExpandable);
         }
 
@@ -55,6 +74,30 @@ namespace gallt {
         }
 
         bool EnterIfStatement(const IfStatement* node) override {
+            if (node->is_compile_time) {
+                return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
+            }
+
+            return true;
+        }
+
+        bool EnterForStatement(const ForStatement* node) override {
+            if (node->is_compile_time) {
+                return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
+            }
+
+            return true;
+        }
+
+        bool EnterBreakStatement(const BreakStatement* node) override {
+            if (node->is_compile_time) {
+                return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
+            }
+
+            return true;
+        }
+
+        bool EnterContinueStatement(const ContinueStatement* node) override {
             if (node->is_compile_time) {
                 return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
             }
@@ -145,7 +188,7 @@ namespace gallt {
         if (!pal::stack_headroom_available(instantiation_stack_reserve())) {
             stack_probe_triggered_ = true;
             std::cerr
-                << "sgc: generics instantiation depth is too deep, total recursion depth '"
+                << "sgc: generic instantiation depth is too deep, total recursion depth '"
                 << instantiation_depth_ << "'\n";
             return false;
         }
@@ -183,21 +226,21 @@ namespace gallt {
     void GenericExpander::report(SourceLocation loc, ErrorCode code,
         const std::vector<std::string>& values) {
         if (!diagnosed_registry::reported_by_earlier_stage(diag_, loc,
-            SemanticStage::Generics)) {
+            SemanticStage::GenericExpansion)) {
             diag_.report_error_template(loc, code, values);
         }
 
-        diagnosed_registry::record(diag_, loc, SemanticStage::Generics);
+        diagnosed_registry::record(diag_, loc, SemanticStage::GenericExpansion);
         had_error_ = true;
     }
 
     void GenericExpander::report(SourceLocation loc, ErrorCode code, const std::string& message) {
         if (!diagnosed_registry::reported_by_earlier_stage(diag_, loc,
-            SemanticStage::Generics)) {
+            SemanticStage::GenericExpansion)) {
             diag_.report_error(loc, code, message);
         }
 
-        diagnosed_registry::record(diag_, loc, SemanticStage::Generics);
+        diagnosed_registry::record(diag_, loc, SemanticStage::GenericExpansion);
         had_error_ = true;
     }
 
@@ -224,8 +267,64 @@ namespace gallt {
         return declared_scopes_.back().count(name) != 0;
     }
 
+    const GenericExpander::ShortBinding*
+        GenericExpander::lookup_short_binding(const std::string& name) const {
+        const std::size_t depth_count =
+            std::min(short_scopes_.size(), declared_scopes_.size());
+
+        for (std::size_t depth = depth_count; depth > 0; --depth) {
+            const auto& shorts = short_scopes_[depth - 1];
+            auto found = shorts.find(name);
+
+            if (found != shorts.end()) {
+                return &found->second;
+            }
+
+            if (declared_scopes_[depth - 1].count(name) != 0) {
+                break;
+            }
+        }
+
+        return nullptr;
+    }
+
+    bool GenericExpander::resolve_short_constant_argument(
+        AST::GenericArgument& arg, SourceLocation loc) {
+        if (!arg.is_ambiguous_name) { return false; }
+
+        const std::string name = arg.type.kind == TypeKind::Struct
+            ? arg.type.struct_name : arg.text;
+        const ShortBinding* binding = lookup_short_binding(name);
+
+        if (binding == nullptr || binding->is_type) { return false; }
+
+        if (binding->ambiguous) {
+            report(loc,
+                ErrorCode::GenericShortNameAmbiguous,
+                std::vector<std::string>{ name });
+        }
+
+        auto found = constant_member_values_.find(binding->target);
+        if (found == constant_member_values_.end()) { return false; }
+
+        ConstantValue value = constant_from_constexpr(found->second);
+        arg.is_type = false;
+        arg.is_ambiguous_name = false;
+        arg.expression.reset();
+        arg.expression_constant = false;
+        arg.constant_actual_type = value.type;
+        arg.normalized_constant = value.canonical();
+        arg.is_string_constant = value.is_string;
+        arg.string_constant = value.string_value;
+        arg.float_constant = value.is_float;
+        arg.float_value = value.float_value;
+        arg.int_value = value.int_value;
+        arg.text = arg.normalize();
+        return true;
+    }
+
     void GenericExpander::register_short_name(const std::string& name,
-        const ShortBinding& binding, const std::string& owning_generic, SourceLocation loc) {
+        const ShortBinding& binding, SourceLocation loc) {
         if (short_scopes_.empty()) { return; }
         auto& shorts = short_scopes_.back();
         auto it = shorts.find(name);
@@ -239,11 +338,6 @@ namespace gallt {
                 it->second.is_type != binding.is_type) {
                 it->second.ambiguous = true;
             }
-            return;
-        }
-
-        if (name == owning_generic && name_declared_in_current_scope(name)) {
-            report(loc, ErrorCode::GenericShortNameConflict, std::vector<std::string>{ name });
             return;
         }
 
@@ -263,352 +357,65 @@ namespace gallt {
         }
     }
 
-    void GenericExpander::collect_generics() {
-        std::map<std::string, std::vector<GenericDefinition*>> by_name;
-        std::set<std::string> non_generic_names;
+    std::string GenericExpander::instance_identity(const GenericRef& ref,
+        const GenericDefinition* definition) const {
+        GenericRef key_ref = ref;
+        key_ref.member.clear();
+        std::string out = key_ref.mangle();
+        auto entry = generic_definitions_.find(key_ref.generic_name);
+        const GenericDefinition* primary = entry == generic_definitions_.end()
+            ? nullptr : entry->second.primary;
+        if (definition == nullptr || definition == primary) {
+            return out;
+        }
+        out += "_S";
 
-        for (auto& top : program_->top_levels) {
-            if (auto* g = dynamic_cast<GenericDefinition*>(top.get())) {
-                by_name[g->name].push_back(g);
-            } else if (auto* sd = dynamic_cast<StructDefinition*>(top.get())) {
-                non_generic_names.insert(sd->name);
-            } else if (auto* fd = dynamic_cast<FunctionDefinition*>(top.get())) {
-                non_generic_names.insert(fd->name);
-            } else if (auto* ed = dynamic_cast<ExternDeclaration*>(top.get())) {
-                non_generic_names.insert(ed->name);
-            } else if (auto* vd = dynamic_cast<VariableDeclaration*>(top.get())) {
-                non_generic_names.insert(vd->name);
-            }
+        auto known_type = [&](std::string_view candidate) {
+            const std::string name(candidate);
+            const ShortBinding* binding = lookup_short_binding(name);
+            return struct_defs_.find(name) != struct_defs_.end() ||
+                (binding != nullptr && binding->is_type);
+        };
+
+        std::vector<GenericPatternArg> patterns = definition->patterns;
+        if (patterns.empty()) {
+            patterns = generic_pattern::parameters_as_free_patterns(
+                *definition);
         }
 
-        for (auto& pair : by_name) {
-            const std::string& name = pair.first;
-            std::vector<GenericDefinition*>& defs = pair.second;
-            if (non_generic_names.count(name) != 0) {
-                report(defs.front()->location, ErrorCode::RedefinedIdentifier,
-                    std::vector<std::string>{ name });
-            }
-            GenericEntry entry;
-            std::vector<GenericDefinition*> before_primary;
-            bool has_primary_shaped = false;
-
-            for (GenericDefinition* def : defs) {
-                if (def->primary_shaped) { has_primary_shaped = true; }
-            }
-
-            for (GenericDefinition* def : defs) {
-                std::set<std::string> seen_params;
-
-                for (const GenericParameter& p : def->parameters) {
-                    if (!seen_params.insert(p.name).second) {
-                        report(def->location, ErrorCode::GenericParameterRedefined, std::vector<std::string>{ p.name });
-                    }
-                }
-
-                for (const GenericParameter& p : def->parameters) {
-                    if (p.is_type && p.constraint.kind == GenericConstraint::Kind::Types) {
-
-                        for (const Type& t : p.constraint.types) {
-                            if (t.kind != TypeKind::Struct) { continue; }
-                            if (t.generic_ref) { continue; }
-                            if (!is_builtin_type_name(t.struct_name) &&
-                                struct_defs_.find(t.struct_name) == struct_defs_.end()) {
-                                report(def->location, ErrorCode::GenericConstraintInvalid, std::vector<std::string>{ p.constraint.to_string() });
-                            }
-                        }
-                    }
-                }
-
-                if (!def->primary_shaped) {
-                    std::map<std::string, std::string> structure;
-                    std::function<std::string(const Type&)> structure_of =
-                        [&](const Type& t) -> std::string {
-                        switch (t.kind) {
-                        case TypeKind::Struct:
-                            if (!is_builtin_type_name(t.struct_name) &&
-                                struct_defs_.find(t.struct_name) == struct_defs_.end()) {
-                                return "T";
-                            }
-                            return "S:" + t.struct_name;
-                        case TypeKind::Pointer:
-                            return "P(" + (t.pointee_type ? structure_of(*t.pointee_type)
-                                                          : std::string("?")) + ")";
-                        case TypeKind::Array:
-                            return "A(" + (t.element_type ? structure_of(*t.element_type)
-                                                          : std::string("?")) + ")";
-                        default:
-                            return t.to_string();
-                        }
-                    };
-                    std::function<void(const Type&)> scan = [&](const Type& t) {
-                        switch (t.kind) {
-                        case TypeKind::Struct:
-                            if (!is_builtin_type_name(t.struct_name) &&
-                                struct_defs_.find(t.struct_name) == struct_defs_.end()) {
-                                auto found = structure.find(t.struct_name);
-                                if (found == structure.end()) {
-                                    structure[t.struct_name] = "T";
-                                }
-                            }
-                            return;
-                        case TypeKind::Pointer:
-                            if (t.pointee_type) { scan(*t.pointee_type); }
-                            return;
-                        case TypeKind::Array:
-                            if (t.element_type) { scan(*t.element_type); }
-                            return;
-                        default:
-                            return;
-                        }
-                    };
-
-                    for (const GenericPatternArg& pattern : def->patterns) {
-                        if (!pattern.is_constant) { scan(pattern.type); }
-                    }
-                    std::map<std::string, std::string> full_structure;
-                    std::function<void(const Type&)> verify = [&](const Type& t) {
-                        if (t.kind == TypeKind::Struct &&
-                            !is_builtin_type_name(t.struct_name) &&
-                            struct_defs_.find(t.struct_name) == struct_defs_.end()) {
-                            std::string shape = structure_of(t);
-                            auto found = full_structure.find(t.struct_name);
-                            if (found == full_structure.end()) {
-                                full_structure[t.struct_name] = shape;
-                            } else if (found->second != shape) {
-                                report(def->location,
-                                    ErrorCode::GenericFreeIdentifierConflict, std::vector<std::string>{ t.struct_name });
-                            }
-                            return;
-                        }
-                        if (t.kind == TypeKind::Pointer && t.pointee_type) {
-                            if (t.pointee_type->kind == TypeKind::Struct &&
-                                !is_builtin_type_name(t.pointee_type->struct_name) &&
-                                struct_defs_.find(t.pointee_type->struct_name) == struct_defs_.end()) {
-                                const std::string& n = t.pointee_type->struct_name;
-                                auto found = full_structure.find(n);
-                                if (found == full_structure.end()) {
-                                    full_structure[n] = "P(T)";
-                                } else if (found->second != "P(T)") {
-                                    report(def->location,
-                                        ErrorCode::GenericFreeIdentifierConflict, std::vector<std::string>{ n });
-                                }
-                                return;
-                            }
-                            verify(*t.pointee_type);
-                            return;
-                        }
-                        if (t.kind == TypeKind::Array && t.element_type) {
-                            if (t.element_type->kind == TypeKind::Struct &&
-                                !is_builtin_type_name(t.element_type->struct_name) &&
-                                struct_defs_.find(t.element_type->struct_name) == struct_defs_.end()) {
-                                const std::string& n = t.element_type->struct_name;
-                                auto found = full_structure.find(n);
-                                if (found == full_structure.end()) {
-                                    full_structure[n] = "A(T)";
-                                } else if (found->second != "A(T)") {
-                                    report(def->location,
-                                        ErrorCode::GenericFreeIdentifierConflict, std::vector<std::string>{ n });
-                                }
-                                return;
-                            }
-                            verify(*t.element_type);
-                            return;
-                        }
-                    };
-
-                    for (const GenericPatternArg& pattern : def->patterns) {
-                        if (!pattern.is_constant) { verify(pattern.type); }
-                    }
-                }
-
-                std::set<std::string> struct_member_names;
-                std::set<std::string> function_member_names;
-                std::set<std::string> value_member_names;
-                std::set<std::string> function_signatures;
-
-                for (auto& member : def->members) {
-                    std::string member_name;
-
-                    if (auto* sd = dynamic_cast<StructDefinition*>(member.get())) {
-                        member_name = sd->name;
-                        if (!struct_member_names.insert(member_name).second ||
-                            function_member_names.count(member_name) != 0) {
-                            report(def->location, ErrorCode::RedefinedFunction,
-                                std::vector<std::string>{ member_name });
-                        } else if (value_member_names.count(member_name) != 0) {
-                            report(def->location, ErrorCode::RedefinedIdentifier,
-                                std::vector<std::string>{ member_name });
-                        }
-                    } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member.get())) {
-                        member_name = fd->name;
-                        std::string signature = member_name + "(";
-                        for (const Type& p : fd->parameters) {
-                            signature += p.to_string();
-                            signature += ",";
-                        }
-                        signature += ")";
-                        function_member_names.insert(member_name);
-                        if (struct_member_names.count(member_name) != 0 ||
-                            !function_signatures.insert(signature).second) {
-                            report(def->location, ErrorCode::RedefinedFunction,
-                                std::vector<std::string>{ member_name });
-                        } else if (value_member_names.count(member_name) != 0) {
-                            report(def->location, ErrorCode::RedefinedIdentifier,
-                                std::vector<std::string>{ member_name });
-                        }
-                    } else if (auto* vd = dynamic_cast<VariableDeclaration*>(member.get())) {
-                        member_name = vd->name;
-                        if (struct_member_names.count(member_name) != 0 ||
-                            function_member_names.count(member_name) != 0 ||
-                            !value_member_names.insert(member_name).second) {
-                            report(def->location, ErrorCode::RedefinedIdentifier,
-                                std::vector<std::string>{ member_name });
-                        }
-                    }
-
-                    if (member_name.empty()) { continue; }
-
-                    for (const GenericParameter& p : def->parameters) {
-                        if (p.name == member_name) {
-                            report(def->location, ErrorCode::GenericMemberNameConflictsParameter, std::vector<std::string>{ member_name, p.name });
-                        }
-                    }
-                }
-
-                if (def->primary_shaped && entry.primary == nullptr) {
-                    entry.primary = def;
-                } else if (def->primary_shaped) {
-                    bool same_shape = false;
-                    if (entry.primary != nullptr) {
-                        std::vector<GenericPatternArg> primary_patterns =
-                            entry.primary->patterns.empty()
-                            ? parameters_as_free_patterns(entry.primary)
-                            : entry.primary->patterns;
-                        std::vector<GenericPatternArg> def_patterns = def->patterns;
-                        if (def_patterns.empty() && !def->parameters.empty()) {
-                            def_patterns = parameters_as_free_patterns(def);
-                        }
-                        if (!primary_patterns.empty() &&
-                            primary_patterns.size() == def_patterns.size()) {
-                            std::function<std::string(const GenericPatternArg&)>
-                                raw_signature = [&](const GenericPatternArg& pattern) -> std::string {
-                                const Type& t = pattern.type;
-                                if (pattern.is_constant) {
-                                    return "C=" + pattern.text;
-                                }
-                                if (t.kind == TypeKind::Struct) {
-                                    return t.struct_name;
-                                }
-                                if (t.kind == TypeKind::Pointer) {
-                                    return (t.pointee_type ? raw_signature(GenericPatternArg{ false, false, *t.pointee_type })
-                                                           : std::string("?")) + "*";
-                                }
-                                if (t.kind == TypeKind::Array) {
-                                    return (t.element_type ? raw_signature(GenericPatternArg{ false, false, *t.element_type })
-                                                           : std::string("?")) + "[]";
-                                }
-                                return t.to_string();
-                            };
-                            same_shape = true;
-                            for (std::size_t i = 0; i < def_patterns.size(); ++i) {
-                                if (raw_signature(primary_patterns[i]) !=
-                                    raw_signature(def_patterns[i])) {
-                                    same_shape = false;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    if (same_shape) {
-                        report(def->location, ErrorCode::GenericPrimaryRedefined,
-                            std::vector<std::string>{ name });
-                        continue;
-                    }
-                    def->is_specialization = true;
-                    if (def->patterns.empty()) {
-                        def->patterns = parameters_as_free_patterns(def);
-                    }
-                    if (duplicate_pattern_signature(entry, def)) {
-                        report(def->location, ErrorCode::GenericPrimaryRedefined, std::vector<std::string>{ name });
-                    } else {
-                        entry.specializations.push_back(def);
-                    }
-                } else if (entry.primary == nullptr) {
-                    before_primary.push_back(def);
+        for (const GenericPatternArg& pattern : patterns) {
+            const std::string signature =
+                generic_pattern::pattern_signature(pattern, known_type);
+            out += "$";
+            for (unsigned char c : signature) {
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9')) {
+                    out += static_cast<char>(c);
                 } else {
-                    if (duplicate_pattern_signature(entry, def)) {
-                        report(def->location, ErrorCode::GenericPrimaryRedefined, std::vector<std::string>{ name });
-                    } else {
-                        entry.specializations.push_back(def);
-                    }
+                    char buffer[8];
+                    std::snprintf(buffer, sizeof(buffer), "_%02X",
+                        static_cast<unsigned>(c));
+                    out += buffer;
                 }
             }
-            if (entry.primary == nullptr) {
-                if (!before_primary.empty()) {
-                    if (has_primary_shaped) {
-                        for (GenericDefinition* def : before_primary) {
-                            report(def->location, ErrorCode::GenericSpecializationBeforePrimary, std::vector<std::string>{ def->name, name });
-                        }
-                    } else {
-                        report(before_primary.front()->location,
-                            ErrorCode::GenericSpecializationWithoutPrimary, std::vector<std::string>{ name });
-                    }
-                }
-            } else {
-                for (GenericDefinition* def : before_primary) {
-                    report(def->location, ErrorCode::GenericSpecializationBeforePrimary, std::vector<std::string>{ def->name, name });
-                }
-            }
-            generics_[name] = std::move(entry);
         }
+        return out;
     }
 
-    void GenericExpander::collect_declarations() {
-        std::function<void(const std::vector<std::unique_ptr<TopLevel>>&)> scan_top;
-        for (auto& top : program_->top_levels) {
-            if (auto* sd = dynamic_cast<StructDefinition*>(top.get())) {
-                struct_defs_[sd->name] = sd;
-                declare_name(sd->name);
-            } else if (auto* fd = dynamic_cast<FunctionDefinition*>(top.get())) {
-                register_function_definition(fd);
-                declare_name(fd->name);
-            } else if (auto* ed = dynamic_cast<ExternDeclaration*>(top.get())) {
-                extern_defs_[ed->name] = ed;
-                declare_name(ed->name);
-            } else if (auto* vd = dynamic_cast<VariableDeclaration*>(top.get())) {
-                declare_name(vd->name);
-            } else if (auto* g = dynamic_cast<GenericDefinition*>(top.get())) {
-                declare_name(g->name);
-            }
-        }
-        (void)scan_top;
-    }
-
-    void GenericExpander::register_function_definition(
-        FunctionDefinition* function) {
-        if (function == nullptr) { return; }
-
-        std::vector<FunctionDefinition*>& candidates =
-            func_defs_[function->name];
-        if (std::find(candidates.begin(), candidates.end(), function) ==
-            candidates.end()) {
-            candidates.push_back(function);
-        }
-    }
-
-    std::optional<std::string> GenericExpander::ensure_instantiation(const GenericRef& ref,
-        bool whole_block) {
-        InstantiationDepthGuard depth_guard(*this, ref.location);
+    std::optional<std::string> GenericExpander::ensure_instantiation(const GenericRef& source_ref,
+        bool whole_block, GenericRef* resolved_ref) {
+        InstantiationDepthGuard depth_guard(*this, source_ref.location);
 
         if (!depth_guard.ok()) { return std::nullopt; }
 
-        auto entry_it = generics_.find(ref.generic_name);
-        if (entry_it == generics_.end()) {
+        GenericRef ref = source_ref;
+        auto entry_it = generic_definitions_.find(ref.generic_name);
+        if (entry_it == generic_definitions_.end()) {
             report(ref.location, ErrorCode::GenericUndefined, std::vector<std::string>{ ref.generic_name });
             return std::nullopt;
         }
 
-        GenericEntry& entry = entry_it->second;
+        GenericEntry entry = entry_it->second;
         if (entry.primary == nullptr) {
             report(ref.location, ErrorCode::GenericNoMatch, std::vector<std::string>{ ref.generic_name, arguments_text(ref) });
             return std::nullopt;
@@ -617,8 +424,54 @@ namespace gallt {
         const std::size_t parameter_count = entry.primary->parameters.size();
         const bool trailer_is_pack = parameter_count > 0 &&
             entry.primary->parameters.back().is_pack;
-        std::size_t expected = trailer_is_pack ? parameter_count - 1
-                                               : parameter_count;
+        const std::size_t fixed_parameter_count = trailer_is_pack
+            ? parameter_count - 1 : parameter_count;
+        if (!trailer_is_pack &&
+            ref.arguments.size() > parameter_count) {
+            report(ref.location, ErrorCode::GenericArgCountMismatch,
+                std::vector<std::string>{ ref.generic_name,
+                    arguments_text(ref), std::to_string(parameter_count),
+                    std::to_string(ref.arguments.size()) });
+            return std::nullopt;
+        }
+
+        for (std::size_t i = ref.arguments.size();
+            i < fixed_parameter_count; ++i) {
+            const GenericParameter& parameter = entry.primary->parameters[i];
+
+            if (parameter.is_type && !parameter.has_default_type) {
+                report(ref.location, ErrorCode::GenericArgCountMismatch,
+                    std::vector<std::string>{ ref.generic_name,
+                        arguments_text(ref), std::to_string(fixed_parameter_count),
+                        std::to_string(ref.arguments.size()) });
+                return std::nullopt;
+            }
+
+            if (!parameter.is_type && !parameter.default_value) {
+                report(ref.location, ErrorCode::GenericArgCountMismatch,
+                    std::vector<std::string>{ ref.generic_name,
+                        arguments_text(ref), std::to_string(fixed_parameter_count),
+                        std::to_string(ref.arguments.size()) });
+                return std::nullopt;
+            }
+
+            GenericArgument argument;
+            argument.is_defaulted = true;
+            if (parameter.is_type) {
+                argument.is_type = true;
+                argument.type = parameter.default_type;
+                argument.text = argument.type.to_string();
+                argument.source_text = argument.type.to_source_string();
+            } else {
+                argument.is_type = false;
+                argument.expression = parameter.default_value;
+                argument.text = AST::expression_text(parameter.default_value.get());
+                argument.source_text = argument.text;
+            }
+            ref.arguments.push_back(std::move(argument));
+        }
+
+        std::size_t expected = fixed_parameter_count;
         if ((!trailer_is_pack && ref.arguments.size() != expected) ||
             (trailer_is_pack && ref.arguments.size() < expected)) {
             report(ref.location, ErrorCode::GenericArgCountMismatch, std::vector<std::string>{ ref.generic_name, arguments_text(ref),
@@ -627,76 +480,132 @@ namespace gallt {
         }
 
         Substitution primary_sub;
+        auto parameter_value_type = [&](const GenericParameter& parameter,
+            Type& declared, Type& value_type) -> bool {
+            if (parameter.array_size_expr) {
+                ConstantValue length;
+                if (!evaluate_constant_with_members(
+                    parameter.array_size_expr.get(), primary_sub, length) ||
+                    length.is_float || length.is_string ||
+                    length.int_value < 0) {
+                    report(ref.location,
+                        ErrorCode::GenericNonTypeArgTypeMismatch,
+                        std::vector<std::string>{ declared.to_string(),
+                            std::string("<non-constant array size>") });
+                    return false;
+                }
+                declared.array_size =
+                    static_cast<std::size_t>(length.int_value);
+            }
+
+            if (declared.kind == TypeKind::Array) {
+                if (!declared.element_type ||
+                    !declared.array_size.has_value()) {
+                    report(ref.location,
+                        ErrorCode::GenericNonTypeArgTypeMismatch,
+                        std::vector<std::string>{ declared.to_string(),
+                            std::string("<incomplete array>") });
+                    return false;
+                }
+                value_type = Type::make_pointer(
+                    std::make_shared<Type>(*declared.element_type));
+            } else {
+                value_type = declared;
+            }
+
+            if (!non_type_parameter_type_allowed(value_type)) {
+                report(ref.location, ErrorCode::GenericConstraintInvalid,
+                    std::vector<std::string>{ value_type.to_string() });
+                return false;
+            }
+            return true;
+        };
+        auto resolve_parameter_type = [&](const GenericParameter& parameter,
+            Type& target) -> bool {
+            target = parameter.constant_type;
+            if (!parameter.constant_type_is_parameter) {
+                return true;
+            }
+
+            Type substituted = Type::make_void();
+            if (!substitute_type(parameter.constant_type, primary_sub,
+                substituted)) {
+                report(ref.location,
+                    ErrorCode::GenericNonTypeArgTypeMismatch,
+                    std::vector<std::string>{
+                        parameter.constant_type_parameter,
+                        parameter.constant_type.to_string() });
+                return false;
+            }
+            target = std::move(substituted);
+            return true;
+        };
 
         for (std::size_t i = 0; i < expected; ++i) {
             const GenericParameter& param = entry.primary->parameters[i];
-            const GenericArgument& arg = ref.arguments[i];
+            GenericArgument& arg = ref.arguments[i];
+
+            resolve_short_constant_argument(arg, ref.location);
 
             if (param.is_type) {
                 if (!arg.is_type) {
                     report(ref.location, ErrorCode::GenericNonTypeArgTypeMismatch, std::vector<std::string>{ param.name, arg.normalize() });
                     return std::nullopt;
                 }
-                if (!constraint_satisfied(param.constraint, arg.type)) {
-                    Type resolved_arg = arg.type;
-                    if (resolved_arg.generic_ref) {
-                        resolve_type(resolved_arg, ref.location);
+
+                Type resolved_arg = arg.type;
+                if (arg.is_defaulted) {
+                    Type substituted = Type::make_void();
+                    if (!substitute_type(arg.type, primary_sub, substituted)) {
+                        return std::nullopt;
                     }
-                    if (constraint_satisfied(param.constraint, resolved_arg)) {
-                        primary_sub.types[param.name] = resolved_arg;
-                        continue;
-                    }
+                    resolved_arg = std::move(substituted);
+                }
+                resolve_type(resolved_arg, ref.location);
+
+                if (!constraint_satisfied(param.constraint, resolved_arg)) {
                     report(ref.location, ErrorCode::GenericConstraintViolated, std::vector<std::string>{ ref.generic_name, arguments_text(ref),
                           std::to_string(i + 1), param.constraint.to_string(),
-                          arg.type.to_string() });
+                          resolved_arg.to_string() });
                     return std::nullopt;
                 }
-                primary_sub.types[param.name] = arg.type;
+
+                arg.type = resolved_arg;
+                arg.text = arg.type.to_string();
+                primary_sub.types[param.name] = std::move(resolved_arg);
             } else {
                 if (arg.is_type) {
                     if (arg.expression != nullptr) {
                         ConstantValue value;
-                        if (resolve_constant_argument(arg, nullptr, value)) {
-                            Type target = param.constant_type;
-                            if (param.constant_type_is_parameter) {
-                                auto found = primary_sub.types.find(
-                                    param.constant_type_parameter);
-                                if (found != primary_sub.types.end()) {
-                                    target = found->second;
-                                }
+                        Type target;
+                        if (!resolve_parameter_type(param, target)) {
+                            return std::nullopt;
+                        }
+                        Type value_type;
+                        if (!parameter_value_type(param, target,
+                            value_type)) {
+                            return std::nullopt;
+                        }
+                        if (resolve_constant_argument(arg, &primary_sub,
+                            &target, value)) {
+                            const AST::Type actual_type = value.type;
+                            const std::string normalized =
+                                value.canonical();
+                            if (!convert_constant(value, value_type)) {
+                                report(ref.location,
+                                    ErrorCode::GenericNonTypeArgTypeMismatch,
+                                    std::vector<std::string>{
+                                        value_type.to_string(),
+                                        value.type.to_string() });
+                                return std::nullopt;
                             }
-                            if (target.kind != TypeKind::Void) {
-                                const bool integral =
-                                    target.kind == TypeKind::Int ||
-                                    target.kind == TypeKind::Sint ||
-                                    target.kind == TypeKind::Suint ||
-                                    target.kind == TypeKind::Char ||
-                                    target.kind == TypeKind::Bool;
-                                if (integral && value.is_float) {
-                                    value.is_float = false;
-                                    value.int_value =
-                                        static_cast<long long>(
-                                            value.float_value);
-                                } else if (target.kind == TypeKind::Float ||
-                                    target.kind == TypeKind::Double) {
-                                    if (!value.is_float) {
-                                        value.float_value =
-                                            static_cast<double>(
-                                                value.int_value);
-                                        value.is_float = true;
-                                    }
-                                }
-                            }
+                            ref.arguments[i].constant_actual_type =
+                                actual_type;
+                            ref.arguments[i].normalized_constant =
+                                normalized;
                             primary_sub.constants[param.name] = value;
-                            AST::Type declared = param.constant_type;
-                            if (param.constant_type_is_parameter) {
-                                auto found = primary_sub.types.find(
-                                    param.constant_type_parameter);
-                                if (found != primary_sub.types.end()) {
-                                    declared = found->second;
-                                }
-                            }
-                            primary_sub.constant_types[param.name] = declared;
+                            primary_sub.constant_types[param.name] =
+                                value_type;
                             continue;
                         }
                     }
@@ -711,7 +620,7 @@ namespace gallt {
                             }
                         }
                     }
-                    const bool known_type = is_builtin_type_name(type_text) ||
+                    const bool known_type = Type::is_builtin_name(type_text) ||
                         struct_defs_.find(type_text) != struct_defs_.end() ||
                         parameter_name;
                     if (!known_type) {
@@ -726,67 +635,39 @@ namespace gallt {
                     }
                     return std::nullopt;
                 }
-                if (arg.constant_actual_type.kind != TypeKind::Void) {
-                    Type target = param.constant_type;
-                    if (param.constant_type_is_parameter) {
-                        auto found = primary_sub.types.find(param.constant_type_parameter);
-                        if (found != primary_sub.types.end()) { target = found->second; }
-                    }
-                    bool string_argument =
-                        (arg.constant_actual_type.kind == TypeKind::String);
-                    if (target.kind != TypeKind::Void &&
-                        !(string_argument && target.kind == TypeKind::String)) {
-                        report(ref.location, ErrorCode::GenericNonTypeArgTypeMismatch, std::vector<std::string>{ target.to_string(), arg.constant_actual_type.to_string() });
-                        return std::nullopt;
-                    }
+
+                Type target;
+                if (!resolve_parameter_type(param, target)) {
+                    return std::nullopt;
                 }
+
                 ConstantValue value;
-                if (!resolve_constant_argument(arg, nullptr, value)) {
+                Type value_type;
+                if (!parameter_value_type(param, target, value_type)) {
+                    return std::nullopt;
+                }
+                if (!resolve_constant_argument(arg, &primary_sub, &target,
+                    value)) {
                     report(ref.location, ErrorCode::GenericNonTypeArgNotConstant,
                       std::vector<std::string>{ arg.text.empty() ? arg.normalize()
                                                                  : arg.text });
                     return std::nullopt;
                 }
-                Type target = param.constant_type;
-                if (param.constant_type_is_parameter) {
-                    auto found = primary_sub.types.find(param.constant_type_parameter);
-                    if (found != primary_sub.types.end()) { target = found->second; }
+
+                const AST::Type actual_type = value.type;
+                const std::string normalized = value.canonical();
+                if (!convert_constant(value, value_type)) {
+                    report(ref.location,
+                        ErrorCode::GenericNonTypeArgTypeMismatch,
+                        std::vector<std::string>{ target.to_string(),
+                            actual_type.to_string() });
+                    return std::nullopt;
                 }
-                if (target.kind != TypeKind::Void) {
-                    bool integral = (target.kind == TypeKind::Int ||
-                        target.kind == TypeKind::Sint ||
-                        target.kind == TypeKind::Suint ||
-                        target.kind == TypeKind::Char ||
-                        target.kind == TypeKind::Bool);
-                    if (integral && value.is_float) {
-                        value.is_float = false;
-                        value.int_value = static_cast<long long>(value.float_value);
-                    } else if (integral) {
-                        long long limit = (target.kind == TypeKind::Char) ? 127
-                            : (target.kind == TypeKind::Sint ? 32767
-                                : (target.kind == TypeKind::Suint ? 65535
-                                    : (target.kind == TypeKind::Bool ? 1
-                                        : (long long)0x7fffffffLL)));
-                        const long long minimum = (target.kind == TypeKind::Uchar ||
-                            target.kind == TypeKind::Suint) ? 0 : -limit - 1;
-                        if (value.int_value > limit || value.int_value < minimum) {
-                            report(ref.location, ErrorCode::GenericNonTypeArgOutOfRange, std::vector<std::string>{ target.to_string() });
-                            return std::nullopt;
-                        }
-                    } else if (target.kind == TypeKind::Float || target.kind == TypeKind::Double) {
-                        if (!value.is_float) {
-                            value.float_value = static_cast<double>(value.int_value);
-                            value.is_float = true;
-                        }
-                    }
-                }
+
+                ref.arguments[i].constant_actual_type = actual_type;
+                ref.arguments[i].normalized_constant = normalized;
                 primary_sub.constants[param.name] = value;
-                AST::Type declared = param.constant_type;
-                if (param.constant_type_is_parameter) {
-                    auto found = primary_sub.types.find(param.constant_type_parameter);
-                    if (found != primary_sub.types.end()) { declared = found->second; }
-                }
-                primary_sub.constant_types[param.name] = declared;
+                primary_sub.constant_types[param.name] = value_type;
             }
         }
 
@@ -818,11 +699,14 @@ namespace gallt {
                 }
                 primary_sub.type_packs[pack_param.name] = std::move(elements);
             } else {
-                AST::Type element = pack_param.constant_type;
-                if (pack_param.constant_type_is_parameter) {
-                    auto found =
-                        primary_sub.types.find(pack_param.constant_type_parameter);
-                    if (found != primary_sub.types.end()) { element = found->second; }
+                AST::Type element;
+                if (!resolve_parameter_type(pack_param, element)) {
+                    return std::nullopt;
+                }
+                Type value_element;
+                if (!parameter_value_type(pack_param, element,
+                    value_element)) {
+                    return std::nullopt;
                 }
                 std::vector<ConstantValue> values;
                 for (std::size_t i = expected; i < ref.arguments.size(); ++i) {
@@ -834,73 +718,43 @@ namespace gallt {
                         return std::nullopt;
                     }
                     ConstantValue value;
-                    if (!resolve_constant_argument(arg, nullptr, value)) {
+                    if (!resolve_constant_argument(arg, &primary_sub,
+                        &element, value)) {
                         report(ref.location, ErrorCode::GenericNonTypeArgNotConstant,
                             std::vector<std::string>{ arg.text.empty()
                                 ? arg.normalize() : arg.text });
                         return std::nullopt;
                     }
-                    if (element.kind != TypeKind::Void) {
-                        const bool integral = element.kind == TypeKind::Int ||
-                            element.kind == TypeKind::Char ||
-                            element.kind == TypeKind::Bool ||
-                            element.kind == TypeKind::Uint ||
-                            element.kind == TypeKind::Lint ||
-                            element.kind == TypeKind::Luint ||
-                            element.kind == TypeKind::Sint ||
-                            element.kind == TypeKind::Suint;
-                        if (integral && value.is_float) {
-                            value.is_float = false;
-                            value.int_value =
-                                static_cast<long long>(value.float_value);
-                        } else if (integral && element.kind == TypeKind::Char) {
-                            if (value.int_value < -128 || value.int_value > 127) {
-                                report(ref.location,
-                                    ErrorCode::GenericNonTypeArgOutOfRange,
-                                    std::vector<std::string>{ element.to_string() });
-                                return std::nullopt;
-                            }
-                        } else if (integral && element.kind == TypeKind::Sint) {
-                            if (value.int_value < -32768 || value.int_value > 32767) {
-                                report(ref.location,
-                                    ErrorCode::GenericNonTypeArgOutOfRange,
-                                    std::vector<std::string>{ element.to_string() });
-                                return std::nullopt;
-                            }
-                        } else if (integral && element.kind == TypeKind::Suint) {
-                            if (value.int_value < 0 || value.int_value > 65535) {
-                                report(ref.location,
-                                    ErrorCode::GenericNonTypeArgOutOfRange,
-                                    std::vector<std::string>{ element.to_string() });
-                                return std::nullopt;
-                            }
-                        } else if (element.kind == TypeKind::Bool) {
-                            if (value.int_value < 0 || value.int_value > 1) {
-                                report(ref.location,
-                                    ErrorCode::GenericNonTypeArgOutOfRange,
-                                    std::vector<std::string>{ element.to_string() });
-                                return std::nullopt;
-                            }
-                        } else if (element.kind == TypeKind::Float ||
-                            element.kind == TypeKind::Double) {
-                            if (!value.is_float) {
-                                value.float_value =
-                                    static_cast<double>(value.int_value);
-                                value.is_float = true;
-                            }
-                        }
+
+                    const AST::Type actual_type = value.type;
+                    const std::string normalized = value.canonical();
+                    if (!convert_constant(value, value_element)) {
+                        report(ref.location,
+                            ErrorCode::GenericNonTypeArgTypeMismatch,
+                            std::vector<std::string>{ element.to_string(),
+                                actual_type.to_string() });
+                        return std::nullopt;
                     }
+
+                    ref.arguments[i].constant_actual_type = actual_type;
+                    ref.arguments[i].normalized_constant = normalized;
                     values.push_back(std::move(value));
                 }
-                primary_sub.const_pack_element[pack_param.name] = element;
+                primary_sub.const_pack_element[pack_param.name] =
+                    value_element;
                 primary_sub.const_packs[pack_param.name] = std::move(values);
             }
+        }
+
+        if (resolved_ref != nullptr) {
+            *resolved_ref = ref;
         }
 
         std::vector<GenericDefinition*> candidates;
         std::vector<Substitution> candidate_subs;
         for (GenericDefinition* spec : entry.specializations) {
-            MatchResult mr = match_specialization(spec, ref);
+            MatchResult mr = match_specialization(
+                spec, entry.primary, ref);
             if (!mr.matched) { continue; }
             candidates.push_back(spec);
             candidate_subs.push_back(mr.substitution);
@@ -914,7 +768,22 @@ namespace gallt {
                 bool is_best = true;
                 for (std::size_t j = 0; j < candidates.size(); ++j) {
                     if (i == j) { continue; }
-                    if (!more_specialized(candidates[i], candidates[j])) {
+                    auto known_type = [&](std::string_view candidate) {
+                        const std::string name(candidate);
+                        const ShortBinding* binding =
+                            lookup_short_binding(name);
+                        return struct_defs_.find(name) !=
+                                struct_defs_.end() ||
+                            (binding != nullptr && binding->is_type);
+                    };
+                    const bool candidate_better =
+                        generic_pattern::at_least_as_specialized(
+                            candidates[i]->patterns,
+                            candidates[j]->patterns, known_type) &&
+                        !generic_pattern::at_least_as_specialized(
+                            candidates[j]->patterns,
+                            candidates[i]->patterns, known_type);
+                    if (!candidate_better) {
                         is_best = false;
                         break;
                     }
@@ -939,19 +808,10 @@ namespace gallt {
 
         GenericRef key_ref = ref;
         key_ref.member.clear();
-        std::string instance_key = key_ref.mangle();
-        auto kind_it = instantiated_kind_signatures_.find(instance_key);
-        std::string kind_signature = arguments_kind_signature(ref);
-        if (kind_it == instantiated_kind_signatures_.end()) {
-            instantiated_kind_signatures_[instance_key] = kind_signature;
-        } else if (kind_it->second != kind_signature) {
-            report(ref.location, ErrorCode::GenericNormalizationConflict,
-                std::vector<std::string>{});
-
-            return std::nullopt;
-        }
+        std::string instance_key = instance_identity(key_ref, block);
 
         sub.instance = key_ref;
+        sub.instantiated_definition = block;
         instance_substitutions_[instance_key] = sub;
         std::vector<TopLevel*> block_member_ptrs;
         std::vector<std::unique_ptr<TopLevel>>& parsed_emit_members =
@@ -970,6 +830,22 @@ namespace gallt {
 
         for (const auto& member : parsed_emit_members) {
             block_member_ptrs.push_back(member.get());
+        }
+
+        auto instantiated_name = [&](const std::string& name) {
+            if (name.find('$') != std::string::npos) { return name; }
+            return instance_key + "$" + name;
+        };
+
+        for (TopLevel* member : block_member_ptrs) {
+            if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
+                sub.members[sd->name] = instantiated_name(sd->name);
+            } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
+                sub.members[fd->name] = fd->is_export
+                    ? fd->name : instantiated_name(fd->name);
+            } else if (auto* vd = dynamic_cast<VariableDeclaration*>(member)) {
+                sub.members[vd->name] = instantiated_name(vd->name);
+            }
         }
 
         if (!block->compile_time_items.empty() &&
@@ -1063,26 +939,20 @@ namespace gallt {
             instance_member_counts_[instance_key] = block_member_ptrs.size();
         }
 
-        std::unordered_map<std::string, std::string> member_types;
-        std::unordered_map<std::string, std::string> member_functions;
-        auto instantiated_name = [&](const std::string& name) {
-            if (name.find('$') != std::string::npos) { return name; }
-            return instance_key + "$" + name;
-        };
-
         for (TopLevel* member : block_member_ptrs) {
             if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
                 std::string mangled = instantiated_name(sd->name);
-                member_types[sd->name] = mangled;
                 sub.types[sd->name] = Type::make_struct(mangled);
                 sub.members[sd->name] = mangled;
             } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
-                member_functions[fd->name] = instantiated_name(fd->name);
-                sub.members[fd->name] = instantiated_name(fd->name);
+                sub.members[fd->name] = fd->is_export
+                    ? fd->name : instantiated_name(fd->name);
             } else if (auto* vd = dynamic_cast<VariableDeclaration*>(member)) {
                 sub.members[vd->name] = instantiated_name(vd->name);
             }
         }
+
+        bool used_before_function_definition = false;
 
         auto materialize = [&](const std::string& member_name) -> std::string {
             std::string first_target;
@@ -1104,6 +974,7 @@ namespace gallt {
                         clone->no_copy_assign = sd->no_copy_assign;
                         clone->no_move_ctor = sd->no_move_ctor;
                         clone->no_move_assign = sd->no_move_assign;
+                        clone->annotations = sd->annotations;
 
                         instantiation_parent_targets_.push_back(mangled);
 
@@ -1130,7 +1001,15 @@ namespace gallt {
                     }
                 } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
                     if (!member_name.empty() && fd->name != member_name) { continue; }
-                    std::string mangled = instantiated_name(fd->name);
+
+                    if (!member_name.empty() && !whole_block &&
+                        definition_is_after_use(fd->location, ref.location)) {
+                        used_before_function_definition = true;
+                        continue;
+                    }
+
+                    std::string mangled = fd->is_export
+                        ? fd->name : instantiated_name(fd->name);
                     std::string member_key = mangled + "(";
 
                     for (const Type& p : fd->parameters) {
@@ -1186,6 +1065,9 @@ namespace gallt {
                                 cloned_variable->initializer.get(),
                                 cloned_variable->type, value)) {
                                 constant_member_values_[mangled] = std::move(value);
+                            } else if (interpreter.resource_budget_exhausted()) {
+                                constexpr_resource_budget_exhausted_ = true;
+                                had_error_ = true;
                             }
                         }
 
@@ -1206,6 +1088,7 @@ namespace gallt {
             for (TopLevel* member : block_member_ptrs) {
                 ShortBinding binding;
                 std::string name;
+                bool is_export = false;
                 SourceLocation location;
 
                 if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
@@ -1218,6 +1101,7 @@ namespace gallt {
                     if (fd->is_operator) { continue; }
                     name = fd->name;
                     binding.is_type = false;
+                    is_export = fd->is_export;
                     location = fd->location;
                 } else if (auto* vd = dynamic_cast<VariableDeclaration*>(member)) {
                     if (!member_name.empty() && vd->name != member_name) { continue; }
@@ -1228,14 +1112,14 @@ namespace gallt {
                     continue;
                 }
 
-                binding.target = instantiated_name(name);
+                binding.target = is_export
+                    ? name : instantiated_name(name);
                 binding.instance = instance_key;
-                register_short_name(name, binding, ref.generic_name, location);
+                register_short_name(name, binding, location);
             }
         };
 
         if (whole_block) {
-            instantiated_blocks_.insert(instance_key);
             materialize(std::string());
             introduce_short_names(std::string());
 
@@ -1249,6 +1133,13 @@ namespace gallt {
         std::string target = materialize(ref.member);
 
         if (target.empty()) {
+            if (used_before_function_definition) {
+                report(ref.location, ErrorCode::UndefinedFunction,
+                    "function '" + ref.member +
+                        "' is used before its definition");
+                return std::nullopt;
+            }
+
             bool in_primary = false;
 
             if (entry.primary != block) {
@@ -1303,7 +1194,7 @@ namespace gallt {
             return true;
         }
 
-        const std::string key = ref.mangle();
+        const std::string key = instantiation_request_key(ref);
 
         if (queued_deferred_instantiations_.insert(key).second) {
             deferred_instantiations_.push_back(
@@ -1346,7 +1237,7 @@ namespace gallt {
             DeferredInstantiation pending =
                 std::move(frame.tasks[frame.next++]);
             queued_deferred_instantiations_.erase(
-                pending.reference.mangle());
+                instantiation_request_key(pending.reference));
 
             const std::size_t previous_depth = instantiation_depth_;
             instantiation_depth_ = pending.depth - 1;
@@ -1406,6 +1297,41 @@ namespace gallt {
         std::vector<AST::TopLevel*>& member_ptrs,
         std::vector<std::unique_ptr<AST::TopLevel>>& owner,
         bool generated) {
+        Substitution local_sub = sub;
+        CompileTimeFlow* active_loop_flow = nullptr;
+        auto remember_member = [&](TopLevel* member) {
+            const std::string instance_key = instance_identity(
+                local_sub.instance, local_sub.instantiated_definition);
+
+            if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
+                const std::string target = instance_key + "$" + sd->name;
+                local_sub.types[sd->name] = Type::make_struct(target);
+                local_sub.members[sd->name] = target;
+            } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
+                local_sub.members[fd->name] =
+                    instance_key + "$" + fd->name;
+            } else if (auto* vd = dynamic_cast<VariableDeclaration*>(member)) {
+                local_sub.members[vd->name] =
+                    instance_key + "$" + vd->name;
+            }
+        };
+        auto remember_members = [&]() {
+            for (TopLevel* member : member_ptrs) {
+                remember_member(member);
+            }
+        };
+        auto remember_generated_member = [&](TopLevel* member) {
+            remember_member(member);
+            const std::string member_instance_key = instance_identity(
+                local_sub.instance, local_sub.instantiated_definition);
+            std::vector<TopLevel*>& members =
+                instance_emit_member_ptrs_[member_instance_key];
+
+            if (std::find(members.begin(), members.end(), member) ==
+                members.end()) {
+                members.push_back(member);
+            }
+        };
         std::function<bool(Node*, bool)> process_item;
         process_item = [&](Node* node, bool generated_item) -> bool {
             if (node == nullptr) { return true; }
@@ -1414,9 +1340,38 @@ namespace gallt {
                 return false;
             }
 
-            if (auto* emit = dynamic_cast<const EmitStatement*>(node)) {
+            if (active_loop_flow != nullptr) {
+                if (auto* break_statement =
+                    dynamic_cast<const BreakStatement*>(node)) {
+                    if (!break_statement->is_compile_time) {
+                        report(node->location,
+                            ErrorCode::GenericStatementNotAllowed,
+                            std::vector<std::string>());
+                        return false;
+                    }
+
+                    *active_loop_flow = CompileTimeFlow::Break;
+                    return true;
+                }
+
+                if (auto* continue_statement =
+                    dynamic_cast<const ContinueStatement*>(node)) {
+                    if (!continue_statement->is_compile_time) {
+                        report(node->location,
+                            ErrorCode::GenericStatementNotAllowed,
+                            std::vector<std::string>());
+                        return false;
+                    }
+
+                    *active_loop_flow = CompileTimeFlow::Continue;
+                    return true;
+                }
+            }
+
+            if (auto* emit = dynamic_cast<EmitStatement*>(node)) {
                 if (emit->is_block) {
-                    if (!flush_emit_string(text, text_loc, sub, member_ptrs, owner)) {
+                    if (!flush_emit_string(
+                        text, text_loc, local_sub, member_ptrs, owner)) {
                         return false;
                     }
                     text.clear();
@@ -1426,9 +1381,10 @@ namespace gallt {
 
                     auto flush_batch = [&]() -> bool {
                         if (!adopt_emit_top_levels(
-                                lowered, sub, member_ptrs, owner)) {
+                                lowered, local_sub, member_ptrs, owner)) {
                             return false;
                         }
+                        remember_members();
 
                         for (Node* deferred_item : deferred) {
                             if (!process_item(deferred_item, true)) {
@@ -1440,9 +1396,23 @@ namespace gallt {
                         return true;
                     };
 
-                    for (const auto& block_item : emit->block_items) {
+                    for (auto& block_item : emit->block_items) {
                         if (!validate_emit_generated_node(block_item.get())) {
                             return false;
+                        }
+
+                        if (auto* generic =
+                                dynamic_cast<GenericDefinition*>(block_item.get())) {
+                            if (!flush_batch()) {
+                                return false;
+                            }
+                            block_item.release();
+                            std::unique_ptr<GenericDefinition> owned(generic);
+                            if (!register_generated_generic_definition(
+                                std::move(owned))) {
+                                return false;
+                            }
+                            continue;
                         }
 
                         if (auto* namespace_def =
@@ -1513,15 +1483,154 @@ namespace gallt {
 
                     for (const auto& piece : emit->pieces) {
                         std::string piece_text;
+                        const std::size_t piece_errors_before =
+                            diag_.error_count();
 
-                        if (!eval_emit_piece(piece.get(), sub, piece_text)) {
-                            report(piece->location, ErrorCode::EmitStringNotConstant, std::vector<std::string>{ expression_text(piece.get()) });
+                        if (!eval_emit_piece(
+                            piece.get(), local_sub, piece_text)) {
+                            if (!constexpr_resource_budget_exhausted_ &&
+                                diag_.error_count() == piece_errors_before) {
+                                report(piece->location,
+                                    ErrorCode::EmitStringNotConstant,
+                                    std::vector<std::string>{
+                                        AST::expression_text(piece.get()) });
+                            }
                             return false;
                         }
 
                         text += piece_text;
                     }
                 }
+                return true;
+            }
+
+            if (!text.empty() &&
+                dynamic_cast<const ForStatement*>(node) == nullptr &&
+                emit_text_is_complete(text)) {
+                if (!flush_emit_string(
+                    text, text_loc, local_sub, member_ptrs, owner)) {
+                    return false;
+                }
+                text.clear();
+                remember_members();
+            }
+
+            if (auto* loop = dynamic_cast<const ForStatement*>(node)) {
+                if (!loop->is_compile_time) {
+                    report(loop->location, ErrorCode::GenericStatementNotAllowed,
+                        std::vector<std::string>());
+                    return false;
+                }
+
+                const Substitution saved_sub = local_sub;
+                CompileTimeFlow* saved_loop_flow = active_loop_flow;
+
+                if (!initialize_compile_time_loop(
+                    loop->init.get(), local_sub)) {
+                    report(loop->location,
+                        ErrorCode::CompileTimeConditionNotBoolean,
+                        std::vector<std::string>{
+                            loop->init != nullptr
+                                ? AST::expression_text(
+                                    dynamic_cast<const Expression*>(
+                                        loop->init.get()))
+                                : std::string() });
+                    return false;
+                }
+
+                for (;;) {
+                    bool condition = true;
+                    const std::size_t condition_errors_before =
+                        diag_.error_count();
+
+                    if (loop->condition != nullptr &&
+                        !eval_compile_time_condition(
+                            loop->condition.get(),
+                            local_sub, condition)) {
+                        if (!constexpr_resource_budget_exhausted_ &&
+                            diag_.error_count() ==
+                                condition_errors_before) {
+                            report(loop->location,
+                                ErrorCode::CompileTimeConditionNotBoolean,
+                                std::vector<std::string>{
+                                    AST::expression_text(
+                                        loop->condition.get()) });
+                        }
+                        return false;
+                    }
+
+                    if (!condition) {
+                        break;
+                    }
+
+                    bool stop = false;
+                    bool restart = false;
+                    CompileTimeFlow body_flow = CompileTimeFlow::Normal;
+                    active_loop_flow = &body_flow;
+                    auto* body =
+                        dynamic_cast<const Block*>(loop->body.get());
+
+                    if (body == nullptr) {
+                        active_loop_flow = saved_loop_flow;
+                        report(loop->body != nullptr
+                                ? loop->body->location
+                                : loop->location,
+                            ErrorCode::EmitBlockNotExpandable,
+                            std::vector<std::string>());
+                        return false;
+                    }
+
+                    for (const auto& child : body->statements) {
+                        if (auto* declaration =
+                            dynamic_cast<const VariableDeclaration*>(
+                                child.get())) {
+                            if (declaration->type.is_const &&
+                                !record_compile_time_local_constant(
+                                    declaration, local_sub)) {
+                                report(declaration->location,
+                                    ErrorCode::CompileTimeConditionNotBoolean,
+                                    std::vector<std::string>{
+                                        declaration->name });
+                                active_loop_flow = saved_loop_flow;
+                                return false;
+                            }
+                        }
+
+                        if (!process_item(
+                            child.get(), generated_item)) {
+                            active_loop_flow = saved_loop_flow;
+                            return false;
+                        }
+
+                        if (body_flow != CompileTimeFlow::Normal) {
+                            break;
+                        }
+                    }
+
+                    active_loop_flow = saved_loop_flow;
+                    stop = body_flow == CompileTimeFlow::Break;
+                    restart = body_flow == CompileTimeFlow::Continue;
+
+                    if (stop) {
+                        break;
+                    }
+
+                    if (!apply_compile_time_loop_step(
+                        loop->step.get(), local_sub)) {
+                        report(loop->location,
+                            ErrorCode::CompileTimeConditionNotBoolean,
+                            std::vector<std::string>{
+                                AST::expression_text(
+                                    loop->step.get()) });
+                        return false;
+                    }
+
+                    if (restart) {
+                        continue;
+                    }
+                }
+
+                local_sub = saved_sub;
                 return true;
             }
 
@@ -1536,9 +1645,11 @@ namespace gallt {
 
                 const std::size_t condition_errors_before = diag_.error_count();
 
-                if (!eval_compile_time_condition(ifs->condition.get(), sub, condition)) {
-                    if (diag_.error_count() == condition_errors_before) {
-                        report(ifs->location, ErrorCode::CompileTimeConditionNotBoolean, std::vector<std::string>{ expression_text(ifs->condition.get()) });
+                if (!eval_compile_time_condition(
+                    ifs->condition.get(), local_sub, condition)) {
+                    if (!constexpr_resource_budget_exhausted_ &&
+                        diag_.error_count() == condition_errors_before) {
+                        report(ifs->location, ErrorCode::CompileTimeConditionNotBoolean, std::vector<std::string>{ AST::expression_text(ifs->condition.get()) });
                     }
                     return false;
                 }
@@ -1559,6 +1670,16 @@ namespace gallt {
                 return true;
             }
 
+            if (auto* instantiation =
+                    dynamic_cast<InstantiationStatement*>(node)) {
+                auto instance = ensure_instantiation(
+                    instantiation->reference,
+                    instantiation->reference.member.empty());
+                if (!instance.has_value()) { return false; }
+                drain_deferred_instantiations();
+                return true;
+            }
+
             if (auto* function = dynamic_cast<const FunctionDefinition*>(node)) {
                 FunctionDefinition* generated_function =
                     const_cast<FunctionDefinition*>(function);
@@ -1567,6 +1688,9 @@ namespace gallt {
                     return false;
                 }
                 member_ptrs.push_back(generated_function);
+                if (generated_item) {
+                    remember_generated_member(generated_function);
+                }
                 return true;
             }
 
@@ -1578,10 +1702,22 @@ namespace gallt {
                     return false;
                 }
                 member_ptrs.push_back(generated_struct);
+                if (generated_item) {
+                    remember_generated_member(generated_struct);
+                }
                 return true;
             }
 
             if (auto* variable = dynamic_cast<const VariableDeclaration*>(node)) {
+                if (variable->type.is_const &&
+                    !record_compile_time_local_constant(
+                        variable, local_sub)) {
+                    report(variable->location,
+                        ErrorCode::CompileTimeConditionNotBoolean,
+                        std::vector<std::string>{ variable->name });
+                    return false;
+                }
+
                 VariableDeclaration* generated_variable =
                     const_cast<VariableDeclaration*>(variable);
                 if (generated_item &&
@@ -1589,6 +1725,9 @@ namespace gallt {
                     return false;
                 }
                 member_ptrs.push_back(generated_variable);
+                if (generated_item) {
+                    remember_generated_member(generated_variable);
+                }
                 return true;
             }
 
@@ -1612,7 +1751,8 @@ namespace gallt {
                 std::vector<std::unique_ptr<TopLevel>> lowered;
                 lowered.push_back(std::move(lowered_namespace));
 
-                return adopt_emit_top_levels(lowered, sub, member_ptrs, owner);
+                return adopt_emit_top_levels(
+                    lowered, local_sub, member_ptrs, owner);
             }
 
             if (auto* addition = dynamic_cast<AdditionNamespaceStatement*>(node)) {
@@ -1622,7 +1762,8 @@ namespace gallt {
                 std::vector<std::unique_ptr<TopLevel>> lowered;
                 lowered.push_back(std::move(lowered_addition));
 
-                return adopt_emit_top_levels(lowered, sub, member_ptrs, owner);
+                return adopt_emit_top_levels(
+                    lowered, local_sub, member_ptrs, owner);
             }
 
             if (auto* access = dynamic_cast<AccessNamespaceStatement*>(node)) {
@@ -1640,7 +1781,7 @@ namespace gallt {
                     return false;
                 }
 
-                return materialize_emit_extern(external, sub);
+                return materialize_emit_extern(external, local_sub);
             }
 
             report(node->location, ErrorCode::EmitBlockNotExpandable,
@@ -1802,6 +1943,10 @@ namespace gallt {
                                 std::move(value);
                         } else {
                             owner_.constant_member_values_.erase(target_name);
+                            if (interpreter.resource_budget_exhausted()) {
+                                owner_.constexpr_resource_budget_exhausted_ = true;
+                                owner_.had_error_ = true;
+                            }
                         }
                     }
                 };
@@ -1860,6 +2005,13 @@ namespace gallt {
                             std::vector<std::string>{ def->name });
                     }
                     owner_.declare_name(def->name);
+                } else if (auto* alias = dynamic_cast<TypeAliasDeclaration*>(child.get())) {
+                    if (owner_.short_scopes_.back().count(alias->name) != 0) {
+                        owner_.report(alias->location,
+                            ErrorCode::GenericShortNameConflict,
+                            std::vector<std::string>{ alias->name });
+                    }
+                    owner_.declare_name(alias->name);
                 }
             }
 
@@ -2018,6 +2170,8 @@ namespace gallt {
                         owner_.declare_name(sd->name);
                     } else if (auto* def = dynamic_cast<FunctionDefinition*>(child.get())) {
                         owner_.declare_name(def->name);
+                    } else if (auto* alias = dynamic_cast<TypeAliasDeclaration*>(child.get())) {
+                        owner_.declare_name(alias->name);
                     }
                 }
 
@@ -2071,6 +2225,19 @@ namespace gallt {
                 owner_.resolve_type(parameter, node->location);
             }
 
+            return false;
+        }
+
+        bool EnterAccessNamespaceStatement(AccessNamespaceStatement* node) override {
+            for (const std::string& name :
+                owner_.namespaces_.access_names(node)) {
+                if (owner_.short_scopes_.back().count(name) != 0) {
+                    owner_.report(node->location,
+                        ErrorCode::AccessNamespaceNameConflict,
+                        std::vector<std::string>{ name });
+                }
+                owner_.declare_name(name);
+            }
             return false;
         }
 
@@ -2130,40 +2297,84 @@ namespace gallt {
         holder.release();
     }
 
+    void GenericExpander::record_constant_variable(
+        VariableDeclaration* variable, const std::string& name,
+        const Substitution& sub) {
+        if (variable == nullptr || variable->initializer == nullptr) {
+            return;
+        }
+
+        const bool is_const = variable->type.is_const ||
+            (variable->type.kind == TypeKind::Array &&
+                variable->type.element_type &&
+                variable->type.element_type->is_const);
+        if (!is_const) { return; }
+
+        ConstexprInterpreter interpreter =
+            make_constexpr_interpreter(sub);
+        ConstexprValue value;
+        bool evaluated = interpreter.evaluate_initializer(
+            variable->initializer.get(), variable->type, value);
+        if (!evaluated && variable->type.kind == TypeKind::Reflect) {
+            auto* expression =
+                dynamic_cast<ExpressionInitializer*>(
+                    variable->initializer.get());
+            if (expression != nullptr) {
+                evaluated = evaluate_constexpr_with_substitution(
+                    expression->expr.get(), sub, value);
+            }
+        }
+
+        if (evaluated) {
+            constant_member_values_[name] = std::move(value);
+        } else if (interpreter.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+            had_error_ = true;
+        }
+    }
+
     bool GenericExpander::expand(AST::Program* program) {
         if (program == nullptr) { return false; }
         program_ = program;
         had_error_ = false;
+        constexpr_resource_budget_exhausted_ = false;
         poisoned_.clear();
         deferred_instantiations_.clear();
         deferred_instantiation_frames_.clear();
         queued_deferred_instantiations_.clear();
         instantiation_parent_targets_.clear();
+        deferred_constant_patterns_.clear();
         draining_deferred_instantiations_ = false;
         push_scope();
         collect_declarations();
-        collect_generics();
         Substitution empty_substitution;
-        for (const auto& top : program_->top_levels) {
-            auto* variable = dynamic_cast<VariableDeclaration*>(top.get());
-            if (variable == nullptr || variable->initializer == nullptr) {
-                continue;
+        std::function<void(
+            const std::vector<std::unique_ptr<TopLevel>>&,
+            const std::string&)> collect_constants;
+        collect_constants = [&](
+            const std::vector<std::unique_ptr<TopLevel>>& nodes,
+            const std::string& prefix) {
+            for (const auto& top : nodes) {
+                if (auto* variable =
+                    dynamic_cast<VariableDeclaration*>(top.get())) {
+                    record_constant_variable(variable,
+                        prefix + variable->name, empty_substitution);
+                } else if (auto* ns =
+                    dynamic_cast<NamespaceDefinition*>(top.get())) {
+                    collect_constants(ns->members,
+                        prefix + ns->name + "::");
+                } else if (auto* addition =
+                    dynamic_cast<AdditionNamespaceStatement*>(top.get())) {
+                    std::string path;
+                    for (const std::string& part : addition->path) {
+                        path += part + "::";
+                    }
+                    collect_constants(addition->members, prefix + path);
+                }
             }
-
-            const bool is_const = variable->type.is_const ||
-                (variable->type.kind == TypeKind::Array &&
-                    variable->type.element_type &&
-                    variable->type.element_type->is_const);
-            if (!is_const) { continue; }
-
-            ConstexprInterpreter interpreter =
-                make_constexpr_interpreter(empty_substitution);
-            ConstexprValue value;
-            if (interpreter.evaluate_initializer(variable->initializer.get(),
-                variable->type, value)) {
-                constant_member_values_[variable->name] = std::move(value);
-            }
-        }
+        };
+        collect_constants(program_->top_levels, std::string());
+        collect_generic_definitions();
         std::vector<std::unique_ptr<TopLevel>> output;
         output.reserve(program_->top_levels.size());
         output_ = &output;
@@ -2178,8 +2389,14 @@ namespace gallt {
             }
             expand_top_level(top.get());
             drain_deferred_instantiations();
+            if (auto* variable =
+                    dynamic_cast<VariableDeclaration*>(top.get())) {
+                record_constant_variable(variable,
+                    variable->name, empty_substitution);
+            }
             output.push_back(std::move(top));
         }
+        finalize_deferred_constant_patterns();
         output_ = nullptr;
         pop_scope();
         program_->top_levels = std::move(output);

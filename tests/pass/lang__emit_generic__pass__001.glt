@@ -1,0 +1,18 @@
+// lang__emit_generic__pass__001.glt
+// expect output
+// 7
+
+generic DefineString<T> {
+    emit "generic Inner<U> {\n"
+    emit "    U identity(U value) {\n"
+    emit "        return value\n"
+    emit "    }\n"
+    emit "}\n"
+}
+
+DefineString<int>
+
+int main() {
+    output(Inner<int>.identity(7), "\n")
+    return 0
+}

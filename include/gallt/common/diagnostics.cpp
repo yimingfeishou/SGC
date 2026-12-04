@@ -32,8 +32,8 @@ namespace gallt {
             { ErrorCode::IdentifierNotInScope, "identifier '[identifier]' is not in the current scope" },
             { ErrorCode::MissingBraces, "control statement requires a '{' block to introduce a scope" },
             { ErrorCode::BreakOutsideLoop, "'break' / 'continue' statements may only appear inside a loop body" },
-            { ErrorCode::ExpressionSyntaxError, "expression syntax error: unexpected token '[token]'" },
-            { ErrorCode::MainSignatureError, "invalid main signature: must be 'int main()' or 'int main(int count, char* array[])'" },
+            { ErrorCode::ExpressionSyntaxError, "unexpected token '[token]'" },
+            { ErrorCode::MainSignatureError, "invalid main signature: must be 'int main()' or 'int main(int argc, char* argv[])'" },
             { ErrorCode::MainReturnTypeError, "main must return int, but returns '[type]'" },
             { ErrorCode::InvalidCharLiteral, "invalid character constant: empty character or invalid escape sequence" },
             { ErrorCode::UnclosedStringLiteral, "invalid string constant: unterminated string literal" },
@@ -79,16 +79,15 @@ namespace gallt {
             { ErrorCode::GenericAmbiguousSpecialization, "generic instantiation '[generic]<[arguments]>' has multiple incomparable most-specialized candidates (ambiguous)" },
             { ErrorCode::GenericConstantPatternNotConstant, "generic constant pattern cannot be evaluated at compile time: '[expr]'" },
             { ErrorCode::GenericNonTypeArgNotConstant, "generic non-type argument must be a compile-time constant expression, got '[expr]'" },
-            { ErrorCode::GenericNonTypeArgTypeMismatch, "generic non-type argument type cannot be converted to constant parameter type '[type]', got '[type2]'" },
-            { ErrorCode::GenericNonTypeArgOutOfRange, "generic non-type argument value is out of range for constant parameter type '[type]'" },
+            { ErrorCode::GenericNonTypeArgTypeMismatch, "generic non-type argument type cannot be converted to non-type generic parameter type '[type]', got '[type2]'" },
             { ErrorCode::GenericFreeIdentifierConflict, "partial specialization free identifier '[identifier]' conflicts with another free identifier in the same block" },
             { ErrorCode::GenericShortNameAmbiguous, "generic member short name '[identifier]' is ambiguous; use a qualified name" },
             { ErrorCode::GenericShortNameConflict, "generic member short name '[identifier]' conflicts with an existing declaration in the current scope" },
             { ErrorCode::GenericSpecializationMissingMember, "specialization '[specialization]' is missing member '[member]' that must exist after instantiation" },
             { ErrorCode::GenericSpecializationWithoutPrimary, "specialization of generic '[generic]' has no primary generic declaration" },
             { ErrorCode::GenericConstraintInvalid, "invalid generic constraint '[constraint]'" },
-            { ErrorCode::GenericConstantParameterRuntimeUse, "generic compile-time constant parameter '[parameter]' may not be an lvalue or take part in runtime operations" },
-            { ErrorCode::GenericNormalizationConflict, "generic argument normalization conflict: the same argument list produced different normalized results" },
+            { ErrorCode::GenericConstantParameterRuntimeUse, "non-type generic parameter '[parameter]' may not be an lvalue or take part in runtime operations" },
+            { ErrorCode::ExpectedToken, "expected token '[token]'" },
             { ErrorCode::GenericMemberNotInInstantiation, "generic member '[member]' does not exist in instantiation '[instantiation]'" },
             { ErrorCode::GenericSpecializationBeforePrimary, "specialization '[specialization]' must appear after the primary generic '[generic]'" },
             { ErrorCode::GenericPatternDeductionMismatch, "partial specialization free identifier '[identifier]' appears multiple times in the pattern but deduced different types" },
@@ -139,7 +138,7 @@ namespace gallt {
             { ErrorCode::ExportNotAllowedInContext, "export is not allowed in '[context]'" },
             { ErrorCode::ExportRequiresFunctionDefinition, "export can only be applied to a function definition, but the declaration is '[kind]'" },
             { ErrorCode::ExportMainNotAllowed, "'main' cannot be declared export" },
-            { ErrorCode::ExportFunctionNameInvalid, "export function name '[name]' is not a legal identifier" },
+            { ErrorCode::ExportFunctionVariadic, "export function '[name]' may not declare a variadic parameter" },
             { ErrorCode::ExportFunctionCannotBeOverloaded, "export function '[name]' cannot be overloaded" },
             { ErrorCode::ExportFunctionDeclarationConflict, "export function '[name]' conflicts with an existing '[kind]' declaration" },
             { ErrorCode::VariadicParameterNotLast, "a variadic parameter must be the last parameter in the parameter list" },
@@ -156,7 +155,7 @@ namespace gallt {
             { ErrorCode::ParameterPackInConstantExpression, "a variadic parameter pack cannot be used in a compile-time constant expression" },
             { ErrorCode::VariadicFunctionPointerSignatureMismatch, "variadic function pointer signature mismatch: expected '[sig1]', got '[sig2]'" },
             { ErrorCode::VariadicDefaultArgumentAmbiguous, "the combination of a variadic parameter and default arguments is ambiguous" },
-            { ErrorCode::CompileTimeConditionOutsideGenericBlock, "a compile-time condition may not be used outside a generic block, nor inside the code generated by a generic body (including but not limited to emit)" },
+            { ErrorCode::CompileTimeConditionOutsideGenericBlock, "a compile-time control statement and compile-time jump statement may not be used outside a generic block, nor inside the code generated by a generic body" },
             { ErrorCode::ConstexprArgumentNotConstant, "compile-time function expression '[expr]' argument '[index]' is not a compile-time constant expression" },
             { ErrorCode::ConstexprDisallowedOperation, "compile-time function expression '[expr]' contains the disallowed operation '[op]'" },
             { ErrorCode::ConstexprNonCompilableType, "compile-time function expression contains the non-compilable type '[type]'" },
@@ -171,8 +170,21 @@ namespace gallt {
             { ErrorCode::NoCopyConstructorViolation, "type '[type]' is marked [nocopyctor]; copy construction is not allowed" },
             { ErrorCode::NoMoveConstructorViolation, "type '[type]' is marked [nomovector]; move construction is not allowed" },
             { ErrorCode::NoCopyAssignmentViolation, "type '[type]' is marked [nocopyassign]; copy assignment is not allowed" },
-            { ErrorCode::NoMoveAssignmentViolation, "type '[type]' is marked [nomoveassign]; move assignment is not allowed" },
-        };
+        { ErrorCode::NoMoveAssignmentViolation, "type '[type]' is marked [nomoveassign]; move assignment is not allowed" },
+        { ErrorCode::UnknownCompileTimeProperty, "unknown compile-time property '[property]'" },
+        { ErrorCode::ReflectionQueryNotApplicable, "reflection query '[query]' does not apply to reflected type '[type]' of category '[category]'" },
+        { ErrorCode::ReflectionOperandNotReflect, "reflection query '[query]' requires an operand of type 'reflect', got '[type]'" },
+        { ErrorCode::ReflectionStructureQueryIncomplete, "reflection structure query '[query]' is incomplete; a query item or property is required" },
+        { ErrorCode::UnknownReflectionStructureQuery, "unknown reflection structure query item '[query]'" },
+        { ErrorCode::ReflectionSubscriptNotConstant, "reflection structure subscript must be a compile-time integer or string constant, got '[expr]'" },
+        { ErrorCode::ReflectionSubscriptOutOfRange, "reflection structure index '[index]' is out of range for '[query]' with '[count]' entries" },
+        { ErrorCode::ReflectionFieldNotFound, "field '[field]' does not exist in reflected struct '[type]'" },
+        { ErrorCode::ReflectRuntimeContext, "reflect value cannot be used in a runtime context" },
+        { ErrorCode::ReflectFunctionNotCompileTime, "function '[function]' uses reflect in its signature but is not a compile-time function expression" },
+        { ErrorCode::ReflectCreationFromValue, "a reflect type cannot be created from an ordinary value through constructors, type conversions, or any other means" },
+        { ErrorCode::ReflectionParameterNameUnstable, "reflected parameter identifier of '[function]' parameter '[index]' is not stable across reachable declarations" },
+        { ErrorCode::StaticAssertionFailed, "static assertion failed, message: '[message]'" },
+    };
 
         const char* const kUnknownErrorTemplate =
             "unspecified error; this diagnostic code has no registered message";
@@ -280,6 +292,11 @@ namespace gallt {
         return std::string(user_msg);
     }
 
+    bool DiagnosticEngine::error_reporting_limited() const noexcept {
+        return max_error_count_.has_value() &&
+            static_cast<std::uint64_t>(reported_error_count_) >= *max_error_count_;
+    }
+
     std::string DiagnosticEngine::fallback_message(DiagnosticSeverity sev, ErrorCode code) {
         if (sev == DiagnosticSeverity::Note) {
             return std::string(kUnspecifiedNote);
@@ -289,6 +306,12 @@ namespace gallt {
     }
 
     void DiagnosticEngine::report(DiagnosticSeverity sev, SourceLocation loc, ErrorCode code, std::string_view msg) {
+        if (sev == DiagnosticSeverity::Error && error_reporting_limited()) {
+            ++error_count_;
+            error_limit_reached_ = true;
+            return;
+        }
+
         Diagnostic d;
         d.severity = sev;
         d.location = loc;
@@ -303,12 +326,19 @@ namespace gallt {
 
         if (sev == DiagnosticSeverity::Error) {
             ++error_count_;
+            ++reported_error_count_;
         } else if (sev == DiagnosticSeverity::Warning) {
             ++warning_count_;
         }
     }
 
     void DiagnosticEngine::report(DiagnosticSeverity sev, SourceLocation loc, std::string_view msg) {
+        if (sev == DiagnosticSeverity::Error && error_reporting_limited()) {
+            ++error_count_;
+            error_limit_reached_ = true;
+            return;
+        }
+
         Diagnostic d;
         d.severity = sev;
         d.location = loc;
@@ -323,6 +353,7 @@ namespace gallt {
 
         if (sev == DiagnosticSeverity::Error) {
             ++error_count_;
+            ++reported_error_count_;
         } else if (sev == DiagnosticSeverity::Warning) {
             ++warning_count_;
         }
@@ -350,7 +381,9 @@ namespace gallt {
     void DiagnosticEngine::clear() {
         diagnostics_.clear();
         error_count_ = 0;
+        reported_error_count_ = 0;
         warning_count_ = 0;
+        error_limit_reached_ = false;
     }
 
     void DiagnosticEngine::print_all(std::ostream& os) const {
@@ -388,6 +421,21 @@ namespace gallt {
     void DiagnosticEngine::print_all(std::ostream& os, DiagnosticSeverity min_severity,
         std::size_t error_display_limit, bool prompt_when_truncated) const {
         const int min_rank = severity_rank(min_severity);
+
+        if (max_error_count_.has_value()) {
+            for (const Diagnostic& d : diagnostics_) {
+                if (severity_rank(d.severity) >= min_rank) {
+                    print_diagnostic(os, d);
+                }
+            }
+
+            if (error_limit_reached_) {
+                os << "sgc: error count has reached the limit and reporting "
+                      "of new errors will be stopped\n";
+            }
+            return;
+        }
+
         const bool standard_input_usable = prompt_when_truncated &&
             (pal::standard_input_is_interactive() ||
                 pal::standard_input_is_readable());

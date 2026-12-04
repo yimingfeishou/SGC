@@ -1,0 +1,28 @@
+// lang__lifecycle__pass__045.glt
+// expect output 7 7 7
+
+struct Inner {
+    int value
+
+    constructor (int initial = 7) {
+        value = initial
+    }
+}
+
+struct Outer {
+    Inner inner
+}
+
+int main() {
+    Outer outer
+    Inner* direct = construct Inner()
+    Inner* placed = heap(Inner)
+    construct Inner() at placed
+
+    output(outer.inner.value, " ", direct->value, " ", placed->value)
+
+    placed->destructor()
+    free(placed)
+    destruct direct
+    return 0
+}

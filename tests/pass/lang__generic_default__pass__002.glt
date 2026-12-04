@@ -1,0 +1,19 @@
+// lang__generic_default__pass__002.glt
+// expect output
+// 4 4
+// 1 4
+
+generic DefaultPair<T = int, U = T> {
+    struct Pair {
+        T first
+        U second
+    }
+}
+
+int main() {
+    DefaultPair<>.Pair defaults = {1, 2}
+    DefaultPair<char, int>.Pair overridden = {'A', 66}
+    output(size(defaults.first), " ", size(defaults.second), "\n")
+    output(size(overridden.first), " ", size(overridden.second))
+    return 0
+}

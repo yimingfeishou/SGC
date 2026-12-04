@@ -1,5 +1,5 @@
 // lang__destruct__error__001.glt
-// expect error ER 0083
+// expect error ER 0082
 
 struct Bad {
     int value

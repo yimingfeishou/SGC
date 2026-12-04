@@ -23,7 +23,7 @@ int main() {
     output(string_view_length(short_view), " ", string_view_length(long_view), " ", string_view_empty(short_view), " ", cast<int>(string_view_at(long_view, 2)), " ", string_view_to_string(middle), "\n")
     output(string_view_starts_with(long_view, string_view(&less_text)), " ", string_view_ends_with(long_view, string_view(&ends_text)), " ", string_view_find_char(long_view, 'm'), " ")
 
-    strsetchar(&short_text, 0, 'H')
+    builtin::strsetchar(&short_text, 0, 'H')
     output(string_view_at(short_view, 0), "\n")
     output(string_view_compare(less_view, greater_view), " ", string_view_to_string(raw_view), " ", string_view_to_string(long_view))
     return 0

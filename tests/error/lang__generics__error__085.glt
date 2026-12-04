@@ -1,0 +1,21 @@
+// lang__generics__error__085.glt
+// expect error ER 0068
+
+generic First<T> {
+    T value() {
+        return 1
+    }
+}
+
+generic Second<T> {
+    T value() {
+        return 2
+    }
+}
+
+int main() {
+    access First<int>.value()
+    access Second<int>.value()
+    output(value())
+    return 0
+}

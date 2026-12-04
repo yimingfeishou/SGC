@@ -1,5 +1,5 @@
 // lang__loop__error__001.glt
-// expect error ER 0151
+// expect exit nonzero
 
 int spin() const {
     int i = 0

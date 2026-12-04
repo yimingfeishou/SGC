@@ -1,0 +1,28 @@
+// lang__generics__pass__107.glt
+// expect output
+// 0
+// 1
+// 2
+// 4
+// 5
+// 8
+
+generic Value<T: int | lint | sint | uint | luint | suint, T N> {
+    int get() const {
+        return cast<int>(N)
+    }
+}
+
+generic Batch<int... Ns> {
+    emit "void print_all() {\n"
+    const for (int i = 0; i < Ns.length; i++) {
+        emit "    output(", Value<int, Ns[i]>.get(), ", \"\\n\")\n"
+    }
+    emit "}\n"
+}
+
+int main() {
+    Batch<0, 1, 2, 4, 5, 8>
+    print_all()
+    return 0
+}

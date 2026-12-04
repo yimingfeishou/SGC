@@ -1,0 +1,12 @@
+// lang__reflect__pass__007.glt
+// expect output
+// int
+// int
+// 8
+
+int main() {
+    output(reflect<int*>.pointee_type, "\n")
+    output(reflect<int[8]>.element_type, "\n")
+    output(reflect<int[8]>.array_length, "\n")
+    return 0
+}

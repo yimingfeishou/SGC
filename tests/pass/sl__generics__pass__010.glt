@@ -2,7 +2,7 @@
 // expect output
 // true 42 42 true | false -1 true | false | true alpha alpha true | false fallback true | false
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

@@ -48,10 +48,11 @@ namespace gallt {
         ConstantEvaluationContext ctx;
         ctx.type_layout = [this](const std::string& name, std::size_t& size,
             std::size_t& align) {
-            AST::Type type;
-            if (!builtin_type_by_name(name, type)) { return false; }
-            size = type_size(type);
-            align = type_align(type);
+            const std::optional<AST::Type> type =
+                AST::Type::from_builtin_name(name);
+            if (!type.has_value()) { return false; }
+            size = type_size(*type);
+            align = type_align(*type);
             return true;
         };
         ctx.lookup_constant = [this](const std::string& name, long long& int_value,
@@ -81,10 +82,8 @@ namespace gallt {
             value.is_float = true;
             value.float_value = result;
             value.int_value = static_cast<long long>(result);
-            std::ostringstream format;
-            format.precision(17);
-            format << result;
-            info.constant_text = llvm_float_constant_text(format.str());
+            info.constant_text = llvm_float_constant_text(
+                AST::Type::format_source_double(result));
         } else {
             long long result = is_float ? static_cast<long long>(float_value) : int_value;
             switch (decl->type.kind) {
@@ -141,7 +140,9 @@ namespace gallt {
                 return false;
             }
 
-            std::string bytes = decode_escaped_bytes(prim->literal_token.lexeme, false);
+            std::string bytes;
+            literal::decode_escaped_bytes(
+                prim->literal_token.lexeme, '"', false, bytes);
             if (bytes.size() > 15) { return false; }
             std::string buffer(bytes);
             buffer.resize(16, '\0');
@@ -187,10 +188,8 @@ namespace gallt {
             if (type.kind == TypeKind::Float) {
                 result = static_cast<double>(static_cast<float>(result));
             }
-            std::ostringstream format;
-            format.precision(17);
-            format << result;
-            out = llvm_type(type) + " " + llvm_float_constant_text(format.str());
+            out = llvm_type(type) + " " + llvm_float_constant_text(
+                AST::Type::format_source_double(result));
             return true;
         }
 
@@ -401,8 +400,9 @@ namespace gallt {
                 return false;
             }
 
-            const std::string bytes =
-                decode_escaped_bytes(literal->literal_token.lexeme, false);
+            std::string bytes;
+            literal::decode_escaped_bytes(
+                literal->literal_token.lexeme, '"', false, bytes);
             std::string global;
             auto found = string_literal_ids_.find(bytes);
             if (found != string_literal_ids_.end()) {
@@ -605,6 +605,9 @@ namespace gallt {
     }
 
     void CodeGenerator::emit_variable_declaration(AST::VariableDeclaration* decl) {
+        if (decl->type.kind == TypeKind::Reflect) {
+            return;
+        }
         require_lifecycle_functions(decl->type);
 
         const bool declaration_is_const = decl->type.is_const ||
@@ -752,23 +755,13 @@ namespace gallt {
             if (a <= 1) { return v; }
             return (v + a - 1) / a * a;
         };
+        std::size_t size = 0;
+        std::size_t align = 1;
+        if (type.primitive_layout(size, align)) {
+            return size;
+        }
         switch (type.kind) {
-        case TypeKind::Int:
-        case TypeKind::Uint:
-        case TypeKind::Float: return 4;
-        case TypeKind::Sint:
-        case TypeKind::Suint: return 2;
-        case TypeKind::Lint:
-        case TypeKind::Luint:
-        case TypeKind::Double: return 8;
-        case TypeKind::Char:
-        case TypeKind::Uchar:
-        case TypeKind::Bool: return 1;
-        case TypeKind::String: return 32;
-        case TypeKind::File: return 8;
-        case TypeKind::Pointer:
-        case TypeKind::Function: return 8;
-        case TypeKind::Void: return 0;
+        case TypeKind::Reflect: return 0;
         case TypeKind::Error: return 0;
         case TypeKind::Array:
             return type.array_size.value_or(0) *
@@ -788,28 +781,19 @@ namespace gallt {
 
             return round_up(offset, align);
         }
+        default:
+            std::abort();
         }
-        return 0;
     }
 
     std::size_t CodeGenerator::type_align(const AST::Type& type) const {
+        std::size_t size = 0;
+        std::size_t align = 1;
+        if (type.primitive_layout(size, align)) {
+            return align;
+        }
         switch (type.kind) {
-        case TypeKind::Int:
-        case TypeKind::Uint:
-        case TypeKind::Float: return 4;
-        case TypeKind::Sint:
-        case TypeKind::Suint: return 2;
-        case TypeKind::Lint:
-        case TypeKind::Luint:
-        case TypeKind::Double: return 8;
-        case TypeKind::Char:
-        case TypeKind::Uchar:
-        case TypeKind::Bool: return 1;
-        case TypeKind::String: return 8;
-        case TypeKind::File: return 8;
-        case TypeKind::Pointer:
-        case TypeKind::Function: return 8;
-        case TypeKind::Void: return 1;
+        case TypeKind::Reflect: return 1;
         case TypeKind::Error: return 1;
         case TypeKind::Array:
             return type.element_type ? type_align(*type.element_type) : 1u;
@@ -824,8 +808,9 @@ namespace gallt {
 
             return align;
         }
+        default:
+            std::abort();
         }
-        return 1;
     }
 
 }

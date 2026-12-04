@@ -1,0 +1,16 @@
+// lang__generics__pass__091.glt
+// expect output
+// [] [7] [1, 2, 3]
+
+generic PackText<int... Values> {
+    emit "string pack_text() {\n"
+    emit "    return \"", Values..., "\"\n"
+    emit "}\n"
+}
+
+int main() {
+    output("[", PackText<>.pack_text(), "] ")
+    output("[", PackText<7>.pack_text(), "] ")
+    output("[", PackText<1, 2, 3>.pack_text(), "]")
+    return 0
+}

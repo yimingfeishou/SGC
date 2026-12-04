@@ -1,4 +1,5 @@
 #include "../lexer/lexer.hpp"
+#include "../common/unicode_identifier.hpp"
 #include <algorithm>
 #include <cctype>
 #include <unordered_map>
@@ -42,7 +43,7 @@ namespace gallt {
             {"from", TokenType::Keyword_From},
             {"null", TokenType::Keyword_Null},
             {"heap", TokenType::Keyword_Heap},
-            {"generics", TokenType::Keyword_Generics},
+            {"generic", TokenType::Keyword_Generic},
             {"namespace", TokenType::Keyword_Namespace},
             {"access", TokenType::Keyword_Access},
             {"addition", TokenType::Keyword_Addition},
@@ -50,16 +51,10 @@ namespace gallt {
 {"export", TokenType::Keyword_Export},
 {"const", TokenType::Keyword_Const},
 {"cast", TokenType::Keyword_Cast},
-{"bitcopy", TokenType::Keyword_Bitcopy},
+ {"bitcopy", TokenType::Keyword_Bitcopy},
+ {"typealias", TokenType::Keyword_Typealias},
+ {"reflect", TokenType::Keyword_Reflect},
 };
-
-        bool is_identifier_start(char c) noexcept {
-            return std::isalpha(static_cast<unsigned char>(c)) || c == '_';
-        }
-
-        bool is_identifier_continuation(char c) noexcept {
-            return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$';
-        }
 
         bool is_whitespace(char c) noexcept {
             return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -392,7 +387,10 @@ namespace gallt {
             return Token{ TokenType::Newline, loc, "\r\n" };
         }
 
-        if (is_identifier_start(c)) {
+        const unicode_identifier::Utf8Codepoint codepoint =
+            unicode_identifier::decode_utf8(source_, position_);
+
+        if (unicode_identifier::is_identifier_start(codepoint.value)) {
             if (at_literal_string_prefix()) {
                 return read_literal_string();
             }
@@ -426,10 +424,17 @@ namespace gallt {
         SourceLocation start_loc = current_location();
         std::size_t start_pos = position_;
 
-        char c = advance();
+        advance_codepoint();
 
-        while (!is_at_end() && is_identifier_continuation(peek())) {
-            advance();
+        while (!is_at_end()) {
+            const unicode_identifier::Utf8Codepoint next =
+                unicode_identifier::decode_utf8(source_, position_);
+
+            if (!unicode_identifier::is_identifier_continue(next.value)) {
+                break;
+            }
+
+            advance_codepoint();
         }
 
         std::string_view lexeme = source_.substr(start_pos, position_ - start_pos);
@@ -704,6 +709,23 @@ namespace gallt {
 
     Token Lexer::read_operator_or_delimiter() {
         SourceLocation start_loc = current_location();
+        const unicode_identifier::Utf8Codepoint codepoint =
+            unicode_identifier::decode_utf8(source_, position_);
+
+        if (codepoint.length > 1) {
+            std::string msg = "unexpected character '";
+            msg.append(source_.substr(position_, codepoint.length));
+            msg.push_back('\'');
+            report_error(ErrorCode::ExpressionSyntaxError, msg);
+
+            std::string_view lexeme =
+                source_.substr(position_, codepoint.length);
+            for (std::size_t i = 0; i < codepoint.length; ++i) {
+                advance();
+            }
+            return Token{ TokenType::Unknown, start_loc, lexeme };
+        }
+
         char c = advance();
 
         switch (c) {
@@ -768,6 +790,11 @@ namespace gallt {
             return Token{ TokenType::Slash, start_loc, "/" };
 
         case '%':
+            if (!is_at_end() && peek() == '=') {
+                advance();
+                return Token{ TokenType::PercentAssign, start_loc, "%=" };
+            }
+
             return Token{ TokenType::Percent, start_loc, "%" };
 
         case '^':
@@ -905,6 +932,7 @@ namespace gallt {
         case 't':  return '\t';
         case 'r':  return '\r';
         case 'b':  return '\b';
+        case 'a':  return '\a';
         case 'f':  return '\f';
         case 'v':  return '\v';
         case '\\': return '\\';
@@ -996,6 +1024,21 @@ namespace gallt {
         }
 
         return c;
+    }
+
+    std::size_t Lexer::advance_codepoint() {
+        const unicode_identifier::Utf8Codepoint codepoint =
+            unicode_identifier::decode_utf8(source_, position_);
+
+        if (codepoint.length == 0) {
+            return 0;
+        }
+
+        for (std::size_t i = 0; i < codepoint.length; ++i) {
+            advance();
+        }
+
+        return codepoint.length;
     }
 
     char Lexer::peek() const {

@@ -8,7 +8,7 @@
 
 guide "common.glt"
 guide "math.glt"
-guide "generics.glt"
+guide "generic.glt"
 
 // =====================================================
 // 直接调用 Win32 计时 + C 输出，绕过 PowerShell
@@ -280,7 +280,7 @@ int bench_swap_string() {
     string s1 = "hello"
     string s2 = "world"
     swap(&s1, &s2)
-    return strlen(s1)
+    return builtin::strlen(s1)
 }
 
 // =====================================================
@@ -316,7 +316,7 @@ int main() {
             sum = sum + i + hx + oc + cast<int>(li % 100l)
             sum = sum + cast<int>(ui % 100u) + cast<int>(lui % 100lu)
             sum = sum + cast<int>(f) + cast<int>(d) + cast<int>(c) + cast<int>(nl) + cast<int>(uc)
-            sum = sum + cast<int>(bt) + cast<int>(bf) + strlen(s)
+            sum = sum + cast<int>(bt) + cast<int>(bf) + builtin::strlen(s)
             if (sum == -1) { printf("T01 fail\n", 0lu) }
         }
 
@@ -635,8 +635,8 @@ int main() {
                 string pr = sl::string_pad_right("x", 100, '0')
                 string tl = sl::string_trim_left("   hello")
                 string tr = sl::string_trim_right("hello   ")
-                sum = sum + strlen(r) + strlen(rev) + strlen(pl)
-                sum = sum + strlen(pr) + strlen(tl) + strlen(tr)
+                sum = sum + builtin::strlen(r) + builtin::strlen(rev) + builtin::strlen(pl)
+                sum = sum + builtin::strlen(pr) + builtin::strlen(tl) + builtin::strlen(tr)
                 i++
             }
             if (sum == -1) { printf("T17 fail\n", 0lu) }
@@ -653,7 +653,7 @@ int main() {
                 string p5 = sl::string_split(s, ",", 5)
                 string p9 = sl::string_split(s, ",", 9)
                 string j = sl::string_join(p0, p5, "-")
-                sum = sum + count + strlen(p0) + strlen(p5) + strlen(p9) + strlen(j)
+                sum = sum + count + builtin::strlen(p0) + builtin::strlen(p5) + builtin::strlen(p9) + builtin::strlen(j)
                 i++
             }
             if (sum == -1) { printf("T18 fail\n", 0lu) }
@@ -667,7 +667,7 @@ int main() {
                 string a = "hello"
                 string b = " world"
                 string c = a + b
-                sum = sum + strlen(c)
+                sum = sum + builtin::strlen(c)
                 i++
             }
             if (sum == -1) { printf("T19 fail\n", 0lu) }
@@ -680,19 +680,19 @@ int main() {
             while (i < 200000) {
                 string a = "Hello World"
                 string b = "hello world"
-                int cmp = strcompare(a, b)
-                int idx = strfind(a, "World")
-                bool has = strcontains(a, "lo")
-                string sub = strsubstr(a, 0, 5)
-                string up = strupper(a)
-                string lo = strlower(a)
-                string tr = strtrim("  x  ")
-                char at = strcharat(a, 0)
-                int cnt = strsplitcount("a;b;c", ";")
-                string sp = strsplitget("a;b;c", ";", 1)
+                int cmp = builtin::strcompare(a, b)
+                int idx = builtin::strfind(a, "World")
+                bool has = builtin::strcontains(a, "lo")
+                string sub = builtin::strsubstr(a, 0, 5)
+                string up = builtin::strupper(a)
+                string lo = builtin::strlower(a)
+                string tr = builtin::strtrim("  x  ")
+                char at = builtin::strcharat(a, 0)
+                int cnt = builtin::strsplitcount("a;b;c", ";")
+                string sp = builtin::strsplitget("a;b;c", ";", 1)
                 int has_i = has ? 1 : 0
-                sum = sum + cmp + idx + has_i + strlen(sub) + strlen(up)
-                sum = sum + strlen(lo) + strlen(tr) + cast<int>(at) + cnt + strlen(sp)
+                sum = sum + cmp + idx + has_i + builtin::strlen(sub) + builtin::strlen(up)
+                sum = sum + builtin::strlen(lo) + builtin::strlen(tr) + cast<int>(at) + cnt + builtin::strlen(sp)
                 i++
             }
             if (sum == -1) { printf("T20 fail\n", 0lu) }
@@ -780,43 +780,43 @@ int main() {
             string path = "bench_v2_tmp.txt"
             int outer = 0
             while (outer < 20) {
-                file* wf = fileopen(path, "w")
+                file* wf = builtin::fileopen(path, "w")
                 if (wf != null) {
                     int i = 0
                     while (i < 2000) {
-                        filewriteline(wf, "line content")
+                        builtin::filewriteline(wf, "line content")
                         i++
                     }
-                    fileflush(wf)
-                    fileclose(wf)
+                    builtin::fileflush(wf)
+                    builtin::fileclose(wf)
                 }
 
-                bool exists = fileexists(path)
-                int sz = filesize(path)
+                bool exists = builtin::fileexists(path)
+                int sz = builtin::filesize(path)
 
-                file* rf = fileopen(path, "r")
+                file* rf = builtin::fileopen(path, "r")
                 if (rf != null) {
                     int total = 0
-                    while (!fileeof(rf)) {
-                        string line = filereadline(rf)
-                        total = total + strlen(line)
+                    while (!builtin::fileeof(rf)) {
+                        string line = builtin::filereadline(rf)
+                        total = total + builtin::strlen(line)
                     }
-                    fileclose(rf)
+                    builtin::fileclose(rf)
                 }
 
                 string path2 = "bench_v2_copy.txt"
-                bool copied = filecopy(path, path2)
-                bool renamed = filerename(path2, "bench_v2_renamed.txt")
-                bool removed = fileremove("bench_v2_renamed.txt")
-                bool removed2 = fileremove(path)
+                bool copied = builtin::filecopy(path, path2)
+                bool renamed = builtin::filerename(path2, "bench_v2_renamed.txt")
+                bool removed = builtin::fileremove("bench_v2_renamed.txt")
+                bool removed2 = builtin::fileremove(path)
                 if (!exists || sz < 0 || !copied || !renamed || !removed || !removed2) {
                     printf("T25 fail\n", 0lu)
                 }
                 outer++
             }
 
-            bool mkdir_ok = filemkdir("bench_v2_dir")
-            bool rmdir_ok = fileremovedir("bench_v2_dir")
+            bool mkdir_ok = builtin::filemkdir("bench_v2_dir")
+            bool rmdir_ok = builtin::fileremovedir("bench_v2_dir")
             if (!mkdir_ok || !rmdir_ok) { printf("T25 mkdir fail\n", 0lu) }
         }
 
@@ -873,7 +873,7 @@ int main() {
         }
 
         luint g1 = GetTickCount64()
-        printf("G8 generics            : %llu ms\n", g1 - g0)
+        printf("G8 generic            : %llu ms\n", g1 - g0)
     }
 
     // ============ G9: 命名空间 / 全局变量 ============

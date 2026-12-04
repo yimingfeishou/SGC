@@ -29,7 +29,7 @@ string make_getter(string type, string name) const {
     return type + " get_" + name + "() {\n    return " + name + "\n}"
 }
 
-generics Emiter<T: int, T N> {
+generic Emiter<T: int, T N> {
     emit make_getter(T.typename, N)
 }
 

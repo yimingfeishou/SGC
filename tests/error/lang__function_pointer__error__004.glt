@@ -1,0 +1,12 @@
+// lang__function_pointer__error__004.glt
+// expect error ER 0003
+
+int add(int left, int right) {
+    return left + right
+}
+
+int main() {
+    void* raw = bitcopy<void*>(&add)
+    int(int, int)* pointer = raw
+    return 0
+}

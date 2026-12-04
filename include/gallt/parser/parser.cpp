@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <system_error>
+#include <algorithm>
 
 using namespace gallt::AST;
 
@@ -18,13 +19,473 @@ namespace gallt {
         bool generated_emit_context)
         : lexer_(lexer), diag_(diag),
           generated_emit_context_(generated_emit_context) {
+        push_declaration_scope();
         ensure_tokens(0);
         token_index_ = 0;
         current_ = tokens_[0];
     }
 
     void Parser::seed_generic_names(const std::unordered_set<std::string>& names) {
-        seen_generics_.insert(names.begin(), names.end());
+        seen_generic_names_.insert(names.begin(), names.end());
+        for (const std::string& name : names) {
+            const std::size_t separator = name.rfind("::");
+            known_generic_leaf_names_.insert(separator == std::string::npos
+                ? name : name.substr(separator + 2));
+        }
+    }
+
+    void Parser::seed_generic_non_type_names(
+        const std::unordered_set<std::string>& names) {
+        if (generic_non_type_parameter_scopes_.empty()) {
+            generic_non_type_parameter_scopes_.emplace_back();
+        }
+        generic_non_type_parameter_scopes_.back().insert(
+            names.begin(), names.end());
+    }
+
+    void Parser::seed_declared_names(
+        const std::unordered_set<std::string>& type_names,
+        const std::unordered_set<std::string>& value_names) {
+        declared_type_paths_.insert(type_names.begin(), type_names.end());
+        declared_value_paths_.insert(value_names.begin(), value_names.end());
+    }
+
+    void Parser::set_guide_declaration_lookup(
+        std::function<std::optional<DeclaredNames>(
+            const std::string&)> lookup) {
+        guide_declaration_lookup_ = std::move(lookup);
+    }
+
+    Parser::DeclaredNames Parser::declarations() const {
+        DeclaredNames names;
+        names.types = declared_type_paths_;
+        names.values = declared_value_paths_;
+        names.generics = seen_generic_names_;
+        names.namespaces = declared_namespaces_;
+
+        for (const DeclarationScope& scope : declaration_scopes_) {
+            names.functions.insert(
+                scope.function_names.begin(),
+                scope.function_names.end());
+        }
+
+        return names;
+    }
+
+    Parser::DeclarationScopeGuard::DeclarationScopeGuard(Parser& parser)
+        : parser_(parser) {
+        parser_.push_declaration_scope();
+    }
+
+    Parser::DeclarationScopeGuard::~DeclarationScopeGuard() {
+        parser_.pop_declaration_scope();
+    }
+
+    void Parser::push_declaration_scope() {
+        declaration_scopes_.emplace_back();
+    }
+
+    void Parser::pop_declaration_scope() {
+        if (declaration_scopes_.size() > 1) {
+            declaration_scopes_.pop_back();
+        }
+    }
+
+    std::string Parser::qualified_declaration_name(
+        const std::vector<std::string>& path) const {
+        std::string name;
+
+        for (const std::string& part : path) {
+            if (!name.empty()) {
+                name += "::";
+            }
+            name += part;
+        }
+
+        return name;
+    }
+
+    Parser::DeclaredNameKind Parser::declared_name_kind(
+        const std::vector<std::string>& path) const {
+        if (path.empty()) {
+            return DeclaredNameKind::Unknown;
+        }
+
+        auto classify_path = [&](const std::string& candidate) {
+            const bool is_type =
+                declared_type_paths_.count(candidate) != 0;
+            const bool is_value =
+                declared_value_paths_.count(candidate) != 0;
+
+            if (is_type && is_value) {
+                return DeclaredNameKind::Ambiguous;
+            }
+            if (is_type) {
+                return DeclaredNameKind::Type;
+            }
+            if (is_value) {
+                return DeclaredNameKind::Value;
+            }
+            return DeclaredNameKind::Unknown;
+        };
+
+        auto classify_names = [&](const DeclarationScope& scope,
+            const std::string& name) {
+            if (scope.function_names.count(name) != 0) {
+                return DeclaredNameKind::Value;
+            }
+
+            const bool is_type =
+                scope.type_names.count(name) != 0 ||
+                scope.generic_names.count(name) != 0;
+            const bool is_value =
+                scope.value_names.count(name) != 0;
+
+            if (is_type && is_value) {
+                return DeclaredNameKind::Ambiguous;
+            }
+            if (is_type) {
+                return DeclaredNameKind::Type;
+            }
+            if (is_value) {
+                return DeclaredNameKind::Value;
+            }
+
+            auto imported = scope.imports.find(name);
+            if (imported != scope.imports.end()) {
+                return imported->second;
+            }
+
+            return DeclaredNameKind::Unknown;
+        };
+
+        if (path.size() == 1) {
+            const std::string& name = path.front();
+
+            for (auto scope = declaration_scopes_.rbegin();
+                scope != declaration_scopes_.rend(); ++scope) {
+                const DeclaredNameKind kind = classify_names(*scope, name);
+                if (kind != DeclaredNameKind::Unknown) {
+                    return kind;
+                }
+            }
+            for (auto scope = generic_non_type_parameter_scopes_.rbegin();
+                scope != generic_non_type_parameter_scopes_.rend(); ++scope) {
+                if (scope->count(name) != 0) {
+                    return DeclaredNameKind::Value;
+                }
+            }
+            for (auto scope = generic_type_parameter_scopes_.rbegin();
+                scope != generic_type_parameter_scopes_.rend(); ++scope) {
+                if (scope->count(name) != 0) {
+                    return DeclaredNameKind::Type;
+                }
+            }
+
+            return DeclaredNameKind::Unknown;
+        }
+
+        std::vector<std::string> prefix(path.begin(), path.end() - 1);
+        std::vector<std::string> candidates;
+        if (auto resolved = resolve_namespace_reference(prefix)) {
+            std::vector<std::string> full = { *resolved };
+            full.push_back(path.back());
+            candidates.push_back(qualified_declaration_name(full));
+        }
+        if (!namespace_path_.empty()) {
+            std::vector<std::string> full = namespace_path_;
+            full.insert(full.end(), path.begin(), path.end());
+            candidates.push_back(qualified_declaration_name(full));
+        }
+        candidates.push_back(qualified_declaration_name(path));
+
+        for (const std::string& candidate : candidates) {
+            const DeclaredNameKind kind = classify_path(candidate);
+            if (kind != DeclaredNameKind::Unknown) {
+                return kind;
+            }
+        }
+
+        return DeclaredNameKind::Unknown;
+    }
+
+    Parser::DeclaredNameKind Parser::declared_name_kind(
+        std::string_view name) const {
+        return declared_name_kind(
+            std::vector<std::string>{ std::string(name) });
+    }
+
+    void Parser::declare_type_name(std::string_view name) {
+        declared_type_names_.insert(std::string(name));
+        declaration_scopes_.back().type_names.insert(std::string(name));
+
+        if (function_body_depth_ == 0 && block_depth_ == 0 &&
+            generic_block_depth_ == 0) {
+            std::vector<std::string> path = namespace_path_;
+            path.push_back(std::string(name));
+            declared_type_paths_.insert(
+                qualified_declaration_name(path));
+        }
+    }
+
+    void Parser::declare_value_name(std::string_view name) {
+        declared_value_names_.insert(std::string(name));
+        declaration_scopes_.back().value_names.insert(std::string(name));
+
+        if (function_body_depth_ == 0 && block_depth_ == 0 &&
+            generic_block_depth_ == 0) {
+            std::vector<std::string> path = namespace_path_;
+            path.push_back(std::string(name));
+            declared_value_paths_.insert(
+                qualified_declaration_name(path));
+        }
+    }
+
+    void Parser::declare_value_name_in_parent(std::string_view name) {
+        if (declaration_scopes_.size() < 2) {
+            declare_value_name(name);
+            return;
+        }
+
+        declared_value_names_.insert(std::string(name));
+        declaration_scopes_[declaration_scopes_.size() - 2].
+            value_names.insert(std::string(name));
+
+        if (function_body_depth_ == 0 && block_depth_ == 0 &&
+            generic_block_depth_ == 0) {
+            std::vector<std::string> path = namespace_path_;
+            path.push_back(std::string(name));
+            declared_value_paths_.insert(
+                qualified_declaration_name(path));
+        }
+    }
+
+    void Parser::declare_function_name(std::string_view name) {
+        declared_value_names_.insert(std::string(name));
+        declaration_scopes_.back().function_names.insert(std::string(name));
+
+        if (function_body_depth_ == 0 && block_depth_ == 0 &&
+            generic_block_depth_ == 0) {
+            std::vector<std::string> path = namespace_path_;
+            path.push_back(std::string(name));
+            declared_value_paths_.insert(
+                qualified_declaration_name(path));
+        }
+    }
+
+    void Parser::declare_generic_name(std::string_view name) {
+        const std::string text(name);
+        std::vector<std::string> path = namespace_path_;
+        path.push_back(text);
+        const std::string full = qualified_declaration_name(path);
+        seen_generic_names_.insert(full);
+        known_generic_leaf_names_.insert(text);
+        declaration_scopes_.back().generic_names.insert(text);
+
+        if (function_body_depth_ == 0 && block_depth_ == 0 &&
+            generic_block_depth_ == 0) {
+            declared_type_paths_.insert(full);
+        }
+    }
+
+    void Parser::declare_namespace_name(std::string_view name) {
+        std::vector<std::string> path = namespace_path_;
+        path.push_back(std::string(name));
+        const std::string full = qualified_declaration_name(path);
+        declared_namespaces_.insert(full);
+        declaration_scopes_.back().namespace_aliases[std::string(name)] =
+            full;
+    }
+
+    std::optional<std::string> Parser::resolve_namespace_reference(
+        const std::vector<std::string>& path) const {
+        if (path.empty()) {
+            return std::nullopt;
+        }
+
+        for (auto scope = declaration_scopes_.rbegin();
+            scope != declaration_scopes_.rend(); ++scope) {
+            auto alias = scope->namespace_aliases.find(path.front());
+            if (alias == scope->namespace_aliases.end()) {
+                continue;
+            }
+
+            std::vector<std::string> full;
+            std::size_t start = 0;
+            std::size_t separator = alias->second.find("::");
+            while (separator != std::string::npos) {
+                full.push_back(alias->second.substr(start,
+                    separator - start));
+                start = separator + 2;
+                separator = alias->second.find("::", start);
+            }
+            full.push_back(alias->second.substr(start));
+            full.insert(full.end(), path.begin() + 1, path.end());
+            const std::string candidate =
+                qualified_declaration_name(full);
+            if (declared_namespaces_.count(candidate) != 0) {
+                return candidate;
+            }
+        }
+
+        if (!namespace_path_.empty()) {
+            std::vector<std::string> full = namespace_path_;
+            full.insert(full.end(), path.begin(), path.end());
+            const std::string candidate =
+                qualified_declaration_name(full);
+            if (declared_namespaces_.count(candidate) != 0) {
+                return candidate;
+            }
+        }
+
+        const std::string absolute = qualified_declaration_name(path);
+        if (declared_namespaces_.count(absolute) != 0) {
+            return absolute;
+        }
+
+        return std::nullopt;
+    }
+
+    void Parser::import_access_namespace(
+        const std::vector<std::string>& path) {
+        if (path.empty()) {
+            return;
+        }
+
+        DeclarationScope& scope = declaration_scopes_.back();
+        auto add_import = [&](const std::string& name,
+            DeclaredNameKind kind) {
+            auto existing = scope.imports.find(name);
+            if (existing == scope.imports.end()) {
+                scope.imports[name] = kind;
+            } else if (existing->second != kind) {
+                existing->second = DeclaredNameKind::Ambiguous;
+            }
+        };
+
+        if (auto target = resolve_namespace_reference(path)) {
+            if (std::find(scope.access_namespaces.begin(),
+                scope.access_namespaces.end(), *target) ==
+                scope.access_namespaces.end()) {
+                scope.access_namespaces.push_back(*target);
+            }
+
+            const std::string prefix = *target + "::";
+            auto import_paths = [&](const std::unordered_set<std::string>& paths,
+                DeclaredNameKind kind) {
+                for (const std::string& candidate : paths) {
+                    if (candidate.rfind(prefix, 0) != 0) {
+                        continue;
+                    }
+                    const std::string leaf = candidate.substr(prefix.size());
+                    if (leaf.find("::") != std::string::npos) {
+                        continue;
+                    }
+                    add_import(leaf, kind);
+                }
+            };
+            import_paths(declared_type_paths_, DeclaredNameKind::Type);
+            import_paths(declared_value_paths_, DeclaredNameKind::Value);
+
+            for (const std::string& generic : seen_generic_names_) {
+                if (generic.rfind(prefix, 0) != 0) {
+                    continue;
+                }
+                const std::string leaf = generic.substr(prefix.size());
+                if (leaf.find("::") == std::string::npos) {
+                    add_import(leaf, DeclaredNameKind::Type);
+                }
+            }
+            for (const std::string& child : declared_namespaces_) {
+                if (child.rfind(prefix, 0) != 0) {
+                    continue;
+                }
+                const std::string leaf = child.substr(prefix.size());
+                if (leaf.find("::") == std::string::npos) {
+                    add_import(leaf, DeclaredNameKind::Unknown);
+                    scope.namespace_aliases.insert({ leaf, child });
+                }
+            }
+            return;
+        }
+
+        if (path.size() < 2) {
+            return;
+        }
+        std::vector<std::string> namespace_path(path.begin(), path.end() - 1);
+        auto target = resolve_namespace_reference(namespace_path);
+        if (!target.has_value()) {
+            return;
+        }
+        const std::string full = *target + "::" + path.back();
+        if (declared_type_paths_.count(full) != 0) {
+            add_import(path.back(), DeclaredNameKind::Type);
+        }
+        if (declared_value_paths_.count(full) != 0) {
+            add_import(path.back(), DeclaredNameKind::Value);
+        }
+    }
+
+    void Parser::merge_declarations(const DeclaredNames& names) {
+        declared_type_paths_.insert(names.types.begin(), names.types.end());
+        declared_value_paths_.insert(names.values.begin(), names.values.end());
+        declared_namespaces_.insert(
+            names.namespaces.begin(), names.namespaces.end());
+        seen_generic_names_.insert(
+            names.generics.begin(), names.generics.end());
+        known_generic_leaf_names_.insert(
+            names.generics.begin(), names.generics.end());
+
+        DeclarationScope& scope = declaration_scopes_.back();
+        for (const std::string& name : names.types) {
+            if (name.find("::") == std::string::npos) {
+                scope.type_names.insert(name);
+            }
+        }
+        for (const std::string& name : names.values) {
+            if (name.find("::") == std::string::npos) {
+                scope.value_names.insert(name);
+            }
+        }
+        for (const std::string& name : names.functions) {
+            if (name.find("::") == std::string::npos) {
+                scope.function_names.insert(name);
+            }
+        }
+        for (const std::string& name : names.generics) {
+            if (name.find("::") == std::string::npos) {
+                scope.generic_names.insert(name);
+            }
+        }
+        for (const std::string& name : names.namespaces) {
+            if (name.find("::") == std::string::npos) {
+                scope.namespace_aliases.insert({ name, name });
+            }
+        }
+
+        const std::vector<std::string> accessed = scope.access_namespaces;
+        for (const std::string& target : accessed) {
+            std::vector<std::string> path;
+            std::size_t start = 0;
+            std::size_t separator = target.find("::");
+            while (separator != std::string::npos) {
+                path.push_back(target.substr(start, separator - start));
+                start = separator + 2;
+                separator = target.find("::", start);
+            }
+            path.push_back(target.substr(start));
+            import_access_namespace(path);
+        }
+    }
+
+    void Parser::apply_guide_declarations(const std::string& path) {
+        if (!guide_declaration_lookup_) {
+            return;
+        }
+        auto declarations = guide_declaration_lookup_(path);
+        if (declarations.has_value()) {
+            merge_declarations(*declarations);
+        }
     }
 
     void Parser::ensure_tokens(std::size_t n) const {
@@ -63,6 +524,54 @@ namespace gallt {
         }
 
         has_peek_ = false;
+    }
+
+    Parser::ParseCheckpoint Parser::save_parse_checkpoint() const {
+        ParseCheckpoint checkpoint;
+        checkpoint.token_index = token_index_;
+        checkpoint.has_error = has_error_;
+        checkpoint.in_error_recovery = in_error_recovery_;
+        checkpoint.dependent_error = dependent_error_;
+        checkpoint.expression_depth = expression_depth_;
+        checkpoint.expression_tokens = expression_tokens_;
+        checkpoint.complexity_limit_hit = complexity_limit_hit_;
+        checkpoint.suppressed_error_count = suppressed_error_count_;
+        checkpoint.silent_diagnostics = silent_diagnostics_;
+        checkpoint.silent_failure = silent_failure_;
+        checkpoint.silent_parameter_committed =
+            silent_parameter_committed_;
+        checkpoint.silent_declaration_error =
+            silent_declaration_error_;
+        checkpoint.generic_argument_depth = generic_argument_depth_;
+        checkpoint.generic_argument_recovered =
+            generic_argument_recovered_;
+        checkpoint.recovery_attempts = recovery_attempts_;
+        checkpoint.recovery_blocked = recovery_blocked_;
+        return checkpoint;
+    }
+
+    void Parser::restore_parse_checkpoint(
+        const ParseCheckpoint& checkpoint) {
+        reset_to(checkpoint.token_index);
+        has_error_ = checkpoint.has_error;
+        in_error_recovery_ = checkpoint.in_error_recovery;
+        dependent_error_ = checkpoint.dependent_error;
+        expression_depth_ = checkpoint.expression_depth;
+        expression_tokens_ = checkpoint.expression_tokens;
+        complexity_limit_hit_ = checkpoint.complexity_limit_hit;
+        suppressed_error_count_ = checkpoint.suppressed_error_count;
+        silent_diagnostics_ = checkpoint.silent_diagnostics;
+        silent_failure_ = checkpoint.silent_failure;
+        silent_parameter_committed_ =
+            checkpoint.silent_parameter_committed;
+        silent_declaration_error_ =
+            checkpoint.silent_declaration_error;
+        generic_argument_depth_ =
+            checkpoint.generic_argument_depth;
+        generic_argument_recovered_ =
+            checkpoint.generic_argument_recovered;
+        recovery_attempts_ = checkpoint.recovery_attempts;
+        recovery_blocked_ = checkpoint.recovery_blocked;
     }
 
     void Parser::advance() {
@@ -107,7 +616,11 @@ namespace gallt {
             return true;
         }
 
-        report_error(ErrorCode::ExpressionSyntaxError, err_msg);
+        report_error_template(ErrorCode::ExpectedToken,
+            { token_type_to_string(type) });
+        if (silent_diagnostics_) {
+            return false;
+        }
         if (try_recover_expected(type, err_msg.c_str())) {
             if (current_.type == type) { advance(); }
             return true;
@@ -116,24 +629,42 @@ namespace gallt {
     }
 
     void Parser::report_error(ErrorCode code, const std::string& msg) {
+        if (silent_diagnostics_) {
+            silent_failure_ = true;
+            if (silent_parameter_committed_) {
+                silent_declaration_error_ = true;
+            }
+            return;
+        }
+
         if (complexity_limit_hit_) {
             ++suppressed_error_count_;
             return;
         }
 
         if (!in_error_recovery_) { reset_recovery_node(); }
+        dependent_error_ = false;
         diag_.report_error(current_.location, code, msg);
         has_error_ = true;
         in_error_recovery_ = true;
     }
 
     void Parser::report_error_at(SourceLocation loc, ErrorCode code, const std::string& msg) {
+        if (silent_diagnostics_) {
+            silent_failure_ = true;
+            if (silent_parameter_committed_) {
+                silent_declaration_error_ = true;
+            }
+            return;
+        }
+
         if (complexity_limit_hit_) {
             ++suppressed_error_count_;
             return;
         }
 
         if (!in_error_recovery_) { reset_recovery_node(); }
+        dependent_error_ = false;
         diag_.report_error(loc, code, msg);
         has_error_ = true;
         in_error_recovery_ = true;
@@ -146,12 +677,21 @@ namespace gallt {
 
     void Parser::report_error_template_at(SourceLocation loc, ErrorCode code,
         const std::vector<std::string>& values) {
+        if (silent_diagnostics_) {
+            silent_failure_ = true;
+            if (silent_parameter_committed_) {
+                silent_declaration_error_ = true;
+            }
+            return;
+        }
+
         if (complexity_limit_hit_) {
             ++suppressed_error_count_;
             return;
         }
 
         if (!in_error_recovery_) { reset_recovery_node(); }
+        dependent_error_ = false;
         diag_.report_error_template(loc, code, values);
         has_error_ = true;
         in_error_recovery_ = true;
@@ -183,38 +723,85 @@ namespace gallt {
         }
     }
 
-    bool Parser::synchronize() {
-        bool advanced = false;
+    bool Parser::synchronize(RecoveryContext context) {
+        if (silent_diagnostics_) {
+            return false;
+        }
+
+        std::vector<TokenType> closers;
+        bool consumed_noise = false;
         bool stopped_at_right_brace = false;
 
         while (current_.type != TokenType::EndOfFile) {
-            if (current_.type == TokenType::RightBrace) {
-                stopped_at_right_brace = true;
-                break;
-            }
+            const TokenType type = current_.type;
 
-            if (current_.type == TokenType::Semicolon ||
-                current_.type == TokenType::Newline) {
-                advance();
-                break;
-            }
-
-            if (current_.is_keyword()) {
-                if (!advanced) {
-                    advance();
+            if (closers.empty()) {
+                if (context == RecoveryContext::TopLevel) {
+                    if (type == TokenType::RightBrace) {
+                        advance();
+                        break;
+                    }
+                    if (type == TokenType::Newline || type == TokenType::Semicolon) {
+                        advance();
+                        break;
+                    }
+                    if (consumed_noise && recovery_starts_statement(type)) {
+                        break;
+                    }
+                } else if (context == RecoveryContext::Block) {
+                    if (type == TokenType::RightBrace) {
+                        stopped_at_right_brace = true;
+                        break;
+                    }
+                    if (type == TokenType::Newline || type == TokenType::Semicolon) {
+                        advance();
+                        break;
+                    }
+                    if (consumed_noise && recovery_starts_statement(type)) {
+                        break;
+                    }
+                } else if (context == RecoveryContext::Initializer) {
+                    if (type == TokenType::Comma || type == TokenType::RightBrace) {
+                        break;
+                    }
+                } else if (context == RecoveryContext::Expression) {
+                    if (type == TokenType::Comma ||
+                        type == TokenType::Semicolon ||
+                        type == TokenType::Newline ||
+                        type == TokenType::RightParen ||
+                        type == TokenType::RightBracket ||
+                        type == TokenType::RightBrace) {
+                        break;
+                    }
+                    if (consumed_noise && recovery_starts_statement(type)) {
+                        break;
+                    }
+                } else if (context == RecoveryContext::GenericArguments) {
+                    if (type == TokenType::Comma ||
+                        type == TokenType::Greater ||
+                        type == TokenType::LeftBrace ||
+                        type == TokenType::Semicolon ||
+                        type == TokenType::Newline) {
+                        break;
+                    }
                 }
+            }
 
-                break;
+            if (type == TokenType::LeftParen) {
+                closers.push_back(TokenType::RightParen);
+            } else if (type == TokenType::LeftBracket) {
+                closers.push_back(TokenType::RightBracket);
+            } else if (type == TokenType::LeftBrace) {
+                closers.push_back(TokenType::RightBrace);
+            } else if (!closers.empty() && type == closers.back()) {
+                closers.pop_back();
             }
 
             advance();
-            advanced = true;
+            consumed_noise = true;
         }
 
-        if (!stopped_at_right_brace) {
-            in_error_recovery_ = false;
-        }
-
+        in_error_recovery_ = false;
         reset_recovery_node();
         return stopped_at_right_brace;
     }
@@ -253,8 +840,10 @@ namespace gallt {
         case TokenType::Keyword_Bool:
         case TokenType::Keyword_String:
         case TokenType::Keyword_File:
+        case TokenType::Keyword_Reflect:
         case TokenType::Keyword_Void:
         case TokenType::Keyword_Const:
+        case TokenType::Keyword_Typealias:
         case TokenType::Keyword_Struct:
         case TokenType::Keyword_Namespace:
         case TokenType::Keyword_Addition:
@@ -286,8 +875,10 @@ namespace gallt {
         case TokenType::Keyword_Heap:
         case TokenType::Keyword_Cast:
         case TokenType::Keyword_Bitcopy:
+        case TokenType::Keyword_Reflect:
+        case TokenType::Keyword_Typealias:
         case TokenType::Keyword_Const:
-        case TokenType::Keyword_Generics:
+        case TokenType::Keyword_Generic:
         case TokenType::LeftParen:
         case TokenType::LeftBracket:
         case TokenType::LeftBrace:
@@ -372,6 +963,20 @@ namespace gallt {
         return true;
     }
 
+    bool Parser::apply_recovery_skip_newline(TokenType expected,
+        const char* context) {
+        (void)context;
+        if (current_.type != TokenType::Newline) { return false; }
+        if (lookahead_type(1) != expected) { return false; }
+        const SourceLocation loc = current_.location;
+        advance();
+        in_error_recovery_ = false;
+        record_recovery(RecoveryKind::Delete, expected, TokenType::Newline,
+            std::string(token_type_to_string(expected)),
+            std::string(token_type_to_string(TokenType::Newline)), loc);
+        return true;
+    }
+
     bool Parser::try_recover_expected(TokenType expected, const char* context) {
         if (recovery_blocked_ || complexity_limit_hit_) { return false; }
         if (expected == TokenType::Unknown || expected == TokenType::Newline ||
@@ -386,6 +991,11 @@ namespace gallt {
 
         const bool closes_block = expected == TokenType::RightBrace ||
             expected == TokenType::RightParen || expected == TokenType::RightBracket;
+
+        if (expected == TokenType::LeftBrace &&
+            apply_recovery_skip_newline(expected, context)) {
+            return true;
+        }
 
         if (recovery_attempts_ < kMaxRecoveryAttempts) {
             ++recovery_attempts_;
@@ -484,6 +1094,87 @@ namespace gallt {
         recovery_blocked_ = false;
     }
 
+    bool Parser::ensure_progress(std::size_t start) {
+        if (mark() != start) { return true; }
+        if (current_.type == TokenType::EndOfFile) { return false; }
+        advance();
+        return true;
+    }
+
+    void Parser::recover_missing_block() {
+        int depth = 0;
+
+        while (current_.type != TokenType::EndOfFile) {
+            if (current_.type == TokenType::LeftBrace) {
+                ++depth;
+            } else if (current_.type == TokenType::RightBrace) {
+                if (depth == 0) {
+                    advance();
+                    break;
+                }
+                --depth;
+            }
+            advance();
+        }
+
+        in_error_recovery_ = false;
+        reset_recovery_node();
+    }
+
+    bool Parser::recover_generic_argument_list() {
+        int angle_depth = 1;
+        int paren_depth = 0;
+        int bracket_depth = 0;
+        int brace_depth = 0;
+
+        while (current_.type != TokenType::EndOfFile) {
+            if (paren_depth == 0 && bracket_depth == 0 && brace_depth == 0) {
+                if (current_.type == TokenType::Less) {
+                    ++angle_depth;
+                } else if (current_.type == TokenType::Greater) {
+                    --angle_depth;
+                    advance();
+                    if (angle_depth == 0) { return true; }
+                    continue;
+                }
+            }
+
+            if (current_.type == TokenType::LeftParen) {
+                ++paren_depth;
+            } else if (current_.type == TokenType::RightParen &&
+                paren_depth > 0) {
+                --paren_depth;
+            } else if (current_.type == TokenType::LeftBracket) {
+                ++bracket_depth;
+            } else if (current_.type == TokenType::RightBracket &&
+                bracket_depth > 0) {
+                --bracket_depth;
+            } else if (current_.type == TokenType::LeftBrace) {
+                ++brace_depth;
+            } else if (current_.type == TokenType::RightBrace &&
+                brace_depth > 0) {
+                --brace_depth;
+            }
+
+            advance();
+        }
+
+        in_error_recovery_ = false;
+        reset_recovery_node();
+        return false;
+    }
+
+    std::unique_ptr<ErrorStatement> Parser::make_error_statement(
+        SourceLocation loc) {
+        return std::make_unique<ErrorStatement>(loc);
+    }
+
+    std::unique_ptr<ErrorExpression> Parser::make_error_expression(
+        SourceLocation loc) {
+        dependent_error_ = true;
+        return std::make_unique<ErrorExpression>(loc);
+    }
+
     std::unique_ptr<Program> Parser::parse() {
         SourceLocation start_loc = current_location();
         std::vector<std::unique_ptr<TopLevel>> top_levels;
@@ -504,10 +1195,12 @@ namespace gallt {
             }
 
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
                 continue;
             }
 
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
             auto tl = parse_top_level();
 
             if (tl != nullptr) {
@@ -516,7 +1209,9 @@ namespace gallt {
                 if (!in_error_recovery_) {
                     report_error(ErrorCode::ExpressionSyntaxError, "failed to parse top-level declaration");
                 }
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
+                ensure_progress(start);
+                top_levels.push_back(make_error_statement(start_loc));
             }
         }
 
@@ -533,12 +1228,15 @@ namespace gallt {
             return parse_clib_statement();
         case TokenType::Keyword_Extern:
             return parse_extern_declaration();
-        case TokenType::Keyword_Generics:
+        case TokenType::Keyword_Generic:
             return parse_generic_definition();
         case TokenType::Keyword_Namespace:
             return parse_namespace_definition();
         case TokenType::Keyword_Access:
-            return parse_access_namespace();
+            if (lookahead_type(1) == TokenType::Keyword_Namespace) {
+                return parse_access_namespace();
+            }
+            return parse_access_generic_top_level();
         case TokenType::Keyword_Addition:
             return parse_addition_namespace();
         case TokenType::At:
@@ -562,6 +1260,8 @@ namespace gallt {
         }
         case TokenType::Keyword_Export:
             return parse_export_definition();
+        case TokenType::Keyword_Typealias:
+            return parse_type_alias_declaration();
         case TokenType::Keyword_Struct:
             return parse_struct_definition();
         case TokenType::Keyword_Else:
@@ -609,11 +1309,36 @@ namespace gallt {
                     (void)statement;
                     return nullptr;
                 }
+
+                if (at_const_for_statement()) {
+                    auto statement = parse_for_statement(true);
+                    (void)statement;
+                    return nullptr;
+                }
+
+                if (at_const_break_statement()) {
+                    report_error_template(ErrorCode::StatementInGlobalScope, {});
+                    auto statement = parse_break_statement(true);
+                    (void)statement;
+                    return nullptr;
+                }
+
+                if (at_const_continue_statement()) {
+                    report_error_template(ErrorCode::StatementInGlobalScope, {});
+                    auto statement = parse_continue_statement(true);
+                    (void)statement;
+                    return nullptr;
+                }
             }
 
             if (at_struct_attribute()) {
                 return parse_struct_definition();
             }
+
+            if (at_type_alias_declaration()) {
+                return parse_type_alias_declaration();
+            }
+
             if (is_type_start_keyword(tt) || tt == TokenType::Identifier) {
                 if (looks_like_operator_definition()) {
                     return parse_operator_definition();
@@ -692,6 +1417,7 @@ namespace gallt {
         std::string path = unquote_string(current_.lexeme);
         advance();
         expect_stmt_end("guide statement");
+        apply_guide_declarations(path);
         return std::make_unique<GuideStatement>(loc, path);
     }
 
@@ -728,6 +1454,7 @@ namespace gallt {
 
         std::string func_name(current_.lexeme);
         advance();
+        declare_function_name(func_name);
 
         if (!expect(TokenType::Keyword_From, "expected 'from' in extern declaration")) {
             return nullptr;
@@ -745,6 +1472,7 @@ namespace gallt {
         if (!expect(TokenType::LeftParen, "expected '(' for parameter list")) {
             return nullptr;
         }
+        DeclarationScopeGuard declaration_scope(*this);
 
         bool c_variadic = false;
         bool variadic = false;
@@ -775,7 +1503,7 @@ namespace gallt {
         case TokenType::Keyword_Namespace: return "namespace definition";
         case TokenType::Keyword_Addition: return "addition namespace statement";
         case TokenType::Keyword_Access: return "access namespace statement";
-        case TokenType::Keyword_Generics: return "generics definition";
+        case TokenType::Keyword_Generic: return "generic definition";
         case TokenType::Keyword_Extern: return "extern declaration";
         case TokenType::Keyword_Guide: return "guide import";
         case TokenType::Keyword_Clib: return "clib import";
@@ -821,7 +1549,7 @@ namespace gallt {
         case TokenType::Keyword_Namespace:
         case TokenType::Keyword_Addition:
         case TokenType::Keyword_Access:
-        case TokenType::Keyword_Generics:
+        case TokenType::Keyword_Generic:
         case TokenType::Keyword_Extern:
         case TokenType::Keyword_Guide:
         case TokenType::Keyword_Clib:
@@ -859,10 +1587,12 @@ namespace gallt {
             if (current_.type == TokenType::RightBrace) { break; }
 
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
                 continue;
             }
 
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
             std::unique_ptr<TopLevel> member;
 
             switch (current_.type) {
@@ -873,7 +1603,11 @@ namespace gallt {
                 member = parse_namespace_definition();
                 break;
             case TokenType::Keyword_Access:
-                member = parse_access_namespace();
+                if (lookahead_type(1) == TokenType::Keyword_Namespace) {
+                    member = parse_access_namespace();
+                } else {
+                    member = parse_access_generic_top_level();
+                }
                 break;
             case TokenType::Keyword_Addition:
                 member = parse_addition_namespace();
@@ -881,7 +1615,7 @@ namespace gallt {
             case TokenType::Keyword_Struct:
                 member = parse_struct_definition();
                 break;
-            case TokenType::Keyword_Generics:
+            case TokenType::Keyword_Generic:
                 member = parse_generic_definition();
                 break;
             case TokenType::Keyword_Extern:
@@ -913,6 +1647,8 @@ namespace gallt {
             if (member == nullptr && !in_error_recovery_) {
                 if (at_struct_attribute()) {
                     member = parse_struct_definition();
+                } else if (at_type_alias_declaration()) {
+                    member = parse_type_alias_declaration();
                 } else if ((current_.type == TokenType::Identifier ||
                     is_type_start_keyword(current_.type)) &&
                     looks_like_operator_definition()) {
@@ -951,7 +1687,9 @@ namespace gallt {
                 (void)discard;
             }
 
-            synchronize();
+            synchronize(RecoveryContext::TopLevel);
+            ensure_progress(start);
+            members.push_back(make_error_statement(start_loc));
         }
 
         return members;
@@ -965,13 +1703,20 @@ namespace gallt {
         if (!check_identifier_name(name, "namespace name")) {
             return nullptr;
         }
+        declare_namespace_name(name);
 
         if (!expect(TokenType::LeftBrace, "expected '{' after namespace name")) {
-            return nullptr;
+            recover_missing_block();
+            auto def = std::make_unique<NamespaceDefinition>(loc, name);
+            def->members.push_back(make_error_statement(loc));
+            return def;
         }
 
         auto def = std::make_unique<NamespaceDefinition>(loc, name);
+        DeclarationScopeGuard declaration_scope(*this);
+        namespace_path_.push_back(name);
         def->members = parse_namespace_members();
+        namespace_path_.pop_back();
 
         if (!expect(TokenType::RightBrace, "expected '}' to close namespace definition")) {
             return nullptr;
@@ -1006,7 +1751,80 @@ namespace gallt {
         }
 
         expect_stmt_end("access namespace statement");
+        import_access_namespace(path);
         return std::make_unique<AccessNamespaceStatement>(loc, std::move(path));
+    }
+
+    bool Parser::parse_access_generic_reference(GenericRef& ref,
+        SourceLocation& location) {
+        location = current_location();
+        advance();
+
+        if (current_.type != TokenType::Identifier ||
+            !looks_like_generic_instantiation()) {
+            report_error_template(ErrorCode::ExpectedToken,
+                { "generic instantiation" });
+            return false;
+        }
+
+        ref = parse_generic_reference(current_.lexeme);
+        ref.member_scope_access = true;
+        return true;
+    }
+
+    std::unique_ptr<TopLevel> Parser::parse_access_generic_top_level() {
+        SourceLocation loc;
+        GenericRef ref;
+        if (!parse_access_generic_reference(ref, loc)) {
+            return nullptr;
+        }
+
+        if (!ref.member.empty() && current_.type == TokenType::Identifier) {
+            Type type = Type::make_struct(ref.to_string());
+            type.generic_ref = std::make_shared<GenericRef>(std::move(ref));
+            return parse_variable_declaration_with_type(std::move(type));
+        }
+
+        expect_stmt_end("generic instantiation");
+        return std::make_unique<InstantiationStatement>(loc, std::move(ref));
+    }
+
+    std::unique_ptr<Expression> Parser::parse_access_generic_expression(
+        GenericRef ref, SourceLocation location) {
+        std::unique_ptr<Expression> expression = std::make_unique<PrimaryExpression>(
+            location, std::move(ref));
+        expression = parse_postfix_operator(std::move(expression));
+        if (expression == nullptr) {
+            return nullptr;
+        }
+        return parse_assignment_expression_tail(std::move(expression));
+    }
+
+    std::unique_ptr<Statement> Parser::parse_access_generic_statement() {
+        SourceLocation loc;
+        GenericRef ref;
+        if (!parse_access_generic_reference(ref, loc)) {
+            return nullptr;
+        }
+
+        if (!ref.member.empty() && current_.type == TokenType::Identifier) {
+            Type type = Type::make_struct(ref.to_string());
+            type.generic_ref = std::make_shared<GenericRef>(std::move(ref));
+            return parse_variable_declaration_with_type(std::move(type));
+        }
+
+        if (ref.member.empty() || is_stmt_end()) {
+            expect_stmt_end("generic instantiation");
+            return std::make_unique<InstantiationStatement>(loc, std::move(ref));
+        }
+
+        auto expression = parse_access_generic_expression(std::move(ref), loc);
+        if (expression == nullptr) {
+            return nullptr;
+        }
+
+        expect_stmt_end("generic access expression");
+        return std::make_unique<ExpressionStatement>(loc, std::move(expression));
     }
 
     std::unique_ptr<AdditionNamespaceStatement> Parser::parse_addition_namespace() {
@@ -1034,11 +1852,20 @@ namespace gallt {
         }
 
         if (!expect(TokenType::LeftBrace, "expected '{' after namespace name")) {
-            return nullptr;
+            recover_missing_block();
+            auto def = std::make_unique<AdditionNamespaceStatement>(
+                loc, std::move(path));
+            def->members.push_back(make_error_statement(loc));
+            return def;
         }
 
         auto def = std::make_unique<AdditionNamespaceStatement>(loc, std::move(path));
+        DeclarationScopeGuard declaration_scope(*this);
+        for (const std::string& part : def->path) {
+            namespace_path_.push_back(part);
+        }
         def->members = parse_namespace_members();
+        namespace_path_.resize(namespace_path_.size() - def->path.size());
 
         if (!expect(TokenType::RightBrace, "expected '}' to close addition namespace")) {
             return nullptr;
@@ -1051,12 +1878,16 @@ namespace gallt {
     std::unique_ptr<Statement> Parser::parse_statement() {
         finalize_complexity_limit();
         skip_newlines();
+        dependent_error_ = false;
+        const SourceLocation statement_loc = current_location();
 
         if (in_error_recovery_) {
-            if (synchronize()) { return nullptr; }
+            if (synchronize(RecoveryContext::Block)) { return nullptr; }
         }
 
         switch (current_.type) {
+        case TokenType::Keyword_Typealias:
+            return parse_type_alias_declaration();
         case TokenType::Keyword_If:
             return parse_if_statement();
         case TokenType::Keyword_For:
@@ -1149,10 +1980,26 @@ namespace gallt {
                 if (at_const_if_statement()) {
                     return parse_if_statement(true);
                 }
+
+                if (at_const_for_statement()) {
+                    return parse_for_statement(true);
+                }
+
+                if (at_const_break_statement()) {
+                    return parse_break_statement(true);
+                }
+
+                if (at_const_continue_statement()) {
+                    return parse_continue_statement(true);
+                }
             }
 
             if (at_struct_attribute()) {
                 return parse_struct_definition();
+            }
+
+            if (at_type_alias_declaration()) {
+                return parse_type_alias_declaration();
             }
 
             if ((tt == TokenType::Identifier && at_operator_definition()) ||
@@ -1174,7 +2021,10 @@ namespace gallt {
             }
 
             if (tt == TokenType::Keyword_Access) {
-                return parse_access_namespace();
+                if (lookahead_type(1) == TokenType::Keyword_Namespace) {
+                    return parse_access_namespace();
+                }
+                return parse_access_generic_statement();
             }
 
             if (tt == TokenType::Keyword_Namespace || tt == TokenType::Keyword_Addition) {
@@ -1219,10 +2069,15 @@ namespace gallt {
             }
 
             if (is_type_start_keyword(tt) || at_declaration_start()) {
+                const std::size_t errors_before = diag_.error_count();
                 auto var_decl = parse_variable_declaration();
 
                 if (var_decl != nullptr) {
                     return var_decl;
+                }
+
+                if (diag_.error_count() > errors_before) {
+                    return make_error_statement(statement_loc);
                 }
             }
 
@@ -1237,7 +2092,7 @@ namespace gallt {
             return parse_struct_definition();
         }
 
-        if (tt == TokenType::Keyword_Generics) {
+        if (tt == TokenType::Keyword_Generic) {
             report_error(ErrorCode::GenericStatementNotAllowed,
                 "generic definitions are only allowed at the top level");
             advance();
@@ -1385,7 +2240,7 @@ namespace gallt {
             loc, std::move(cond), std::move(then_block), std::move(else_block));
         statement->is_compile_time = compile_time;
 
-        if (compile_time && !const_if_allowed()) {
+        if (compile_time && !compile_time_statement_allowed()) {
             report_error_template_at(loc,
                 ErrorCode::CompileTimeConditionOutsideGenericBlock, {});
         }
@@ -1393,13 +2248,20 @@ namespace gallt {
         return statement;
     }
 
-    std::unique_ptr<ForStatement> Parser::parse_for_statement() {
+    std::unique_ptr<ForStatement> Parser::parse_for_statement(
+        bool compile_time, bool member_block, bool expect_const) {
         SourceLocation loc = current_location();
+
+        if (compile_time && expect_const) {
+            expect(TokenType::Keyword_Const, "expected 'const'");
+        }
+
         expect(TokenType::Keyword_For, "expected 'for'");
 
         if (!expect(TokenType::LeftParen, "expected '(' after 'for'")) {
             return nullptr;
         }
+        DeclarationScopeGuard declaration_scope(*this);
 
         std::unique_ptr<Statement> init_stmt = nullptr;
         if (current_.type != TokenType::Semicolon) {
@@ -1444,7 +2306,41 @@ namespace gallt {
             return nullptr;
         }
 
-        auto body = parse_control_body(false, "for loop");
+        std::unique_ptr<Block> body;
+
+        if (current_.type == TokenType::LeftBrace) {
+            body = member_block ? parse_generic_member_block() : parse_block();
+        } else if (current_.type == TokenType::Newline ||
+            current_.type == TokenType::EndOfFile ||
+            current_.type == TokenType::RightBrace) {
+            report_error(ErrorCode::MissingBraces,
+                "for loop must be followed by a block");
+        } else if (member_block) {
+            SourceLocation branch_loc = current_location();
+            const std::size_t first_token = mark();
+            std::unique_ptr<Statement> item = parse_generic_member_item();
+
+            if (item != nullptr) {
+                const std::size_t end_token = mark();
+                for (std::size_t i = first_token; i < end_token; ++i) {
+                    if (tokens_[i].location.line != branch_loc.line) {
+                        report_error(ErrorCode::MissingBraces,
+                            "for loop block form must occupy one logical line");
+                        item.reset();
+                        break;
+                    }
+                }
+            }
+
+            if (item != nullptr) {
+                std::vector<std::unique_ptr<Statement>> statements;
+                statements.push_back(std::move(item));
+                body = std::make_unique<Block>(
+                    branch_loc, std::move(statements));
+            }
+        } else {
+            body = parse_control_body(false, "for loop");
+        }
 
         if (body == nullptr) {
             return nullptr;
@@ -1453,8 +2349,16 @@ namespace gallt {
         loop_depth_++;
         loop_depth_--;
 
-        return std::make_unique<ForStatement>(
+        auto statement = std::make_unique<ForStatement>(
             loc, std::move(init_stmt), std::move(cond_expr), std::move(step_expr), std::move(body));
+        statement->is_compile_time = compile_time;
+
+        if (compile_time && !compile_time_statement_allowed()) {
+            report_error_template_at(loc,
+                ErrorCode::CompileTimeConditionOutsideGenericBlock, {});
+        }
+
+        return statement;
     }
 
     std::unique_ptr<WhileStatement> Parser::parse_while_statement() {
@@ -1526,9 +2430,12 @@ namespace gallt {
             }
 
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::Block);
                 continue;
             }
+
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
 
             if (current_.type == TokenType::Keyword_Case) {
                 SourceLocation clause_loc = current_location();
@@ -1573,7 +2480,16 @@ namespace gallt {
                     report_error(ErrorCode::ExpressionSyntaxError,
                         "failed to parse statement in switch-case block");
                 }
-                synchronize();
+                synchronize(RecoveryContext::Block);
+                ensure_progress(start);
+                if (pending_default == nullptr) {
+                    SwitchCaseStatement::Clause clause;
+                    clause.is_default = true;
+                    clause.location = start_loc;
+                    node->clauses.push_back(std::move(clause));
+                    pending_default = &node->clauses.back();
+                }
+                pending_default->statements.push_back(make_error_statement(start_loc));
                 continue;
             }
 
@@ -1596,18 +2512,30 @@ namespace gallt {
         return node;
     }
 
-        std::unique_ptr<BreakStatement> Parser::parse_break_statement() {
+    std::unique_ptr<BreakStatement> Parser::parse_break_statement(
+        bool compile_time) {
         SourceLocation loc = current_location();
+
+        if (compile_time) {
+            expect(TokenType::Keyword_Const, "expected 'const'");
+        }
+
         expect(TokenType::Keyword_Break, "expected 'break'");
         expect_stmt_end("break statement");
-        return std::make_unique<BreakStatement>(loc);
+        return std::make_unique<BreakStatement>(loc, compile_time);
     }
 
-    std::unique_ptr<ContinueStatement> Parser::parse_continue_statement() {
+    std::unique_ptr<ContinueStatement> Parser::parse_continue_statement(
+        bool compile_time) {
         SourceLocation loc = current_location();
+
+        if (compile_time) {
+            expect(TokenType::Keyword_Const, "expected 'const'");
+        }
+
         expect(TokenType::Keyword_Continue, "expected 'continue'");
         expect_stmt_end("continue statement");
-        return std::make_unique<ContinueStatement>(loc);
+        return std::make_unique<ContinueStatement>(loc, compile_time);
     }
 
     std::unique_ptr<FallthroughStatement> Parser::parse_fallthrough_statement() {
@@ -1650,6 +2578,7 @@ namespace gallt {
             return nullptr;
         }
 
+        DeclarationScopeGuard declaration_scope(*this);
         SourceLocation loc = current_location();
         const std::size_t first_token = mark();
         std::unique_ptr<Statement> statement = parse_statement();
@@ -1676,6 +2605,7 @@ namespace gallt {
         if (!expect(TokenType::LeftBrace, "expected '{' to start block")) {
             return nullptr;
         }
+        DeclarationScopeGuard declaration_scope(*this);
 
         struct BlockGuard {
             int& depth;
@@ -1702,10 +2632,12 @@ namespace gallt {
             }
 
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::Block);
                 continue;
             }
 
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
             auto stmt = parse_statement();
 
             if (stmt != nullptr) {
@@ -1714,7 +2646,9 @@ namespace gallt {
                 if (!in_error_recovery_) {
                     report_error(ErrorCode::ExpressionSyntaxError, "failed to parse statement in block");
                 }
-                synchronize();
+                synchronize(RecoveryContext::Block);
+                ensure_progress(start);
+                stmts.push_back(make_error_statement(start_loc));
             }
         }
 
@@ -1730,8 +2664,11 @@ namespace gallt {
         auto expr = parse_expression();
 
         if (expr == nullptr) {
-            report_error(ErrorCode::ExpressionSyntaxError, "expected expression");
-            return nullptr;
+            if (!in_error_recovery_) {
+                report_error(ErrorCode::ExpressionSyntaxError, "expected expression");
+            }
+            synchronize(RecoveryContext::Expression);
+            expr = make_error_expression(loc);
         }
 
         expect_stmt_end("expression statement");
@@ -1773,8 +2710,16 @@ namespace gallt {
             return true;
         }
 
-        report_error(ErrorCode::ExpressionSyntaxError,
-            context + " must end with ';' or newline");
+        if (in_error_recovery_ || dependent_error_) {
+            dependent_error_ = false;
+            if (!try_recover_statement_end(context.c_str())) {
+                synchronize(RecoveryContext::Block);
+            }
+            return true;
+        }
+
+        report_error_template(ErrorCode::ExpectedToken,
+            { "semicolon or newline" });
         if (try_recover_statement_end(context.c_str())) { return true; }
         return false;
     }

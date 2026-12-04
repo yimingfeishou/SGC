@@ -7,13 +7,13 @@
 // 2
 // 2
 
-generics Inner<A> {
+generic Inner<A> {
     string tag() {
         return A.typename
     }
 }
 
-generics Project<T...> {
+generic Project<T...> {
     string head() {
         return T[0].typename
     }

@@ -1,0 +1,32 @@
+// lang__function_pointer__pass__005.glt
+// expect output
+// function pointer
+// int(int, int)
+// int(int, int)*
+// 5
+// 7
+// true
+
+int add(int left, int right) {
+    return left + right
+}
+
+int sub(int left, int right) {
+    return left - right
+}
+
+int apply(int left, int right, int fn(int, int)*) {
+    return fn(left, right)
+}
+
+int main() {
+    int(int, int)* decayed = add
+    int(int, int)* address = &add
+    output(reflect<add>.type_category, " ", reflect<&add>.type_category, "\n")
+    output(reflect<add>.typename, "\n")
+    output(reflect<&add>.typename, "\n")
+    output(apply(2, 3, add), "\n")
+    output(decayed(5, 2), "\n")
+    output(address == &add, "\n")
+    return 0
+}

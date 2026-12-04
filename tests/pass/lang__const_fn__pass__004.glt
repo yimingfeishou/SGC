@@ -2,7 +2,7 @@
 // expect output
 
 int f(int x) const {
-    int n = strlen("ab")
+    int n = builtin::strlen("ab")
     return n
 }
 int main() { return 0 }

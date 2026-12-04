@@ -1,7 +1,7 @@
 // lang__generics__error__024.glt
 // expect error ER 0061
 
-generics NumericBox<T: int | float> {
+generic NumericBox<T: int | float> {
     struct Box {
         T value
     }

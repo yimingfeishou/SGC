@@ -3,7 +3,7 @@
 // HELLO!
 
 string shout(string s) const {
-    return strupper(strtrim(s)) + "!"
+    return builtin::strupper(builtin::strtrim(s)) + "!"
 }
 const string t = shout("  hello  ")
 int main() {

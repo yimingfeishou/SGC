@@ -2,7 +2,7 @@
 // expect output
 // 64
 
-generics Arr<T, int N> {
+generic Arr<T, int N> {
     struct Arr {
         T data[N]
     }

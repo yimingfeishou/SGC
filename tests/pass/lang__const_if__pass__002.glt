@@ -10,7 +10,7 @@ bool disabled() const {
     return false
 }
 
-generics Choice<T, int N> {
+generic Choice<T, int N> {
     int constant_expression() {
         const if (N > 0 && true) return 1
         const else return 0
@@ -27,7 +27,7 @@ generics Choice<T, int N> {
     }
 }
 
-generics BooleanChoice<bool B> {
+generic BooleanChoice<bool B> {
     int value() {
         const if (B) return 4
         const else return 0

@@ -205,14 +205,14 @@ def compile_program(
             provider_project = work / provider.name
             shutil.copy2(provider, provider_project)
             provider_command = [
-            str(compiler),
-            "-Q",
-            "--compile",
-            "--input",
-            str(provider_project),
-                "--output",
+                str(compiler),
+                "-q",
+                "-c",
+                "-i",
+                str(provider_project),
+                "-o",
                 str(work / library),
-                "--no-runtime",
+                "-n",
             ]
             provider_run = subprocess.run(
                 provider_command,
@@ -237,15 +237,15 @@ def compile_program(
 
     flags: list[str] = []
     if group != "error" and any("gallt_abi" in name for name in local_libraries):
-        flags.append("--gallt-abi")
+        flags.append("-G")
 
     command = [
         str(compiler),
-        "-Q",
-        "--compile",
-        "--input",
+        "-q",
+        "-c",
+        "-i",
         str(compile_input),
-        "--output",
+        "-o",
         str(exe),
         *flags,
     ]

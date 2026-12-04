@@ -11,7 +11,7 @@ void sink(string tag, int... values) {
     output("\n")
 }
 
-generics Forward<T...> {
+generic Forward<T...> {
     void relay(T... values) {
         sink("relay", 0, values..., 99)
     }

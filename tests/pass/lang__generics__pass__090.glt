@@ -1,0 +1,21 @@
+// lang__generics__pass__090.glt
+// expect output
+// 1 3 0 0
+
+generic PackAccess<int... Values> {
+    emit "int first_value() {\n"
+    emit "    return ", Values[0], "\n"
+    emit "}\n"
+
+    emit "int safe_value() {\n"
+    emit "    return ", Values.get(2), "\n"
+    emit "}\n"
+}
+
+int main() {
+    output(PackAccess<1, 2, 3>.first_value(), " ")
+    output(PackAccess<1, 2, 3>.safe_value(), " ")
+    output(PackAccess<>.first_value(), " ")
+    output(PackAccess<>.safe_value())
+    return 0
+}

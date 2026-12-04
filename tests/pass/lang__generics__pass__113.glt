@@ -1,0 +1,20 @@
+// lang__generics__pass__113.glt
+// expect output
+// values::Amount
+
+namespace values {
+    const int Amount = 2
+}
+
+generic ArrayBox<int N> {
+    struct Storage {
+        int data[N]
+    }
+}
+
+ArrayBox<values::Amount>.Storage box = {{1, 2}}
+
+int main() {
+    output(reflect<ArrayBox<values::Amount>.Storage>.argument_value[0], "\n")
+    return 0
+}

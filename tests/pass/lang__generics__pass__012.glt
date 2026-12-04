@@ -2,7 +2,7 @@
 // expect output
 // 1one
 
-generics Pair<T, U> {
+generic Pair<T, U> {
     struct Pair {
         T first
         U second

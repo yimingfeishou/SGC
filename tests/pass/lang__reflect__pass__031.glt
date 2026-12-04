@@ -1,0 +1,40 @@
+// lang__reflect__pass__031.glt
+// expect output
+// int callback(int, int)*
+// int matrix[3][4]
+// int(int)* callbacks[2][3]
+// int* pointers[2][3]
+// int(int)* * function_pointer_pointers[2]
+// int(int, int)*
+// int[3][4]
+// int(int)*[2][3]
+// int*[2][3]
+// int(int)* *[2]
+// int callback(int, int)*
+
+struct Shapes {
+    int callback(int, int)*
+    int matrix[3][4]
+    int(int)* callbacks[2][3]
+    int* pointers[2][3]
+    int(int)* * function_pointer_pointers[2]
+}
+
+int apply(int callback(int, int)*) {
+    return callback(1, 2)
+}
+
+int main() {
+    output(reflect<Shapes>.field[0], "\n")
+    output(reflect<Shapes>.field[1], "\n")
+    output(reflect<Shapes>.field[2], "\n")
+    output(reflect<Shapes>.field[3], "\n")
+    output(reflect<Shapes>.field[4], "\n")
+    output(reflect<Shapes>.field_type[0], "\n")
+    output(reflect<Shapes>.field_type[1], "\n")
+    output(reflect<Shapes>.field_type[2], "\n")
+    output(reflect<Shapes>.field_type[3], "\n")
+    output(reflect<Shapes>.field_type[4], "\n")
+    output(reflect<&apply>.structure.pointee.structure.parameter[0].declaration, "\n")
+    return 0
+}

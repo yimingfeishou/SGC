@@ -1,0 +1,17 @@
+// lang__reflect__pass__002.glt
+// expect output
+// 0
+
+int calls = 0
+
+int touch() {
+    calls += 1
+    return 1
+}
+
+const reflect untouched = reflect<touch()>
+
+int main() {
+    output(calls)
+    return 0
+}

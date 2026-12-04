@@ -2,7 +2,7 @@
 // expect output
 // 8.0 8.0 1.0 8.0 8.0 2.0
 
-generics BlockInfo<T: double, T N> {
+generic BlockInfo<T: double, T N> {
     emit {
         T block_size() {
             return N.size
@@ -18,7 +18,7 @@ generics BlockInfo<T: double, T N> {
     }
 }
 
-generics StringInfo<T: double, T N> {
+generic StringInfo<T: double, T N> {
     emit T.typename + " string_size() {\n"
     emit "    return ", N.size, "\n"
     emit "}\n"

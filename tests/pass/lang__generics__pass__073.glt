@@ -11,25 +11,25 @@ struct DirtyPlaced {
     }
 }
 
-generics CharValue<char Value> {
+generic CharValue<char Value> {
     void print() {
         output(Value, "|")
     }
 }
 
-generics BoolValue<bool Value> {
+generic BoolValue<bool Value> {
     void print() {
         output(Value, "|")
     }
 }
 
-generics CharPack<char... Values> {
+generic CharPack<char... Values> {
     void print() {
         output(Values..., "|")
     }
 }
 
-generics DoubleValue<double Value> {
+generic DoubleValue<double Value> {
     bool exact() {
         return Value == 1.234567890123
     }

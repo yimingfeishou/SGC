@@ -21,6 +21,6 @@ World!"
     output(s, "\n")
     output(raw, "\n")
     output(normal, "\n")
-    output(strlen(raw), "|", strlen(normal), "\n")
+    output(builtin::strlen(raw), "|", builtin::strlen(normal), "\n")
     return 0
 }

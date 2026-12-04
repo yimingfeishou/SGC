@@ -39,7 +39,7 @@ namespace gallt {
         Keyword_From,
         Keyword_Null,
         Keyword_Heap,
-        Keyword_Generics,
+        Keyword_Generic,
         Keyword_Namespace,
         Keyword_Access,
         Keyword_Addition,
@@ -48,6 +48,8 @@ namespace gallt {
         Keyword_Const,
         Keyword_Cast,
         Keyword_Bitcopy,
+        Keyword_Typealias,
+        Keyword_Reflect,
         Identifier,
         IntegerLiteral,
         FloatLiteral,
@@ -59,6 +61,7 @@ namespace gallt {
         MinusAssign,
         StarAssign,
         SlashAssign,
+        PercentAssign,
         AndAssign,
         OrAssign,
         XorAssign,
@@ -117,7 +120,7 @@ namespace gallt {
         bool is(TokenType t) const noexcept { return type == t; }
 
         bool is_keyword() const noexcept {
-            return type >= TokenType::Keyword_Int && type <= TokenType::Keyword_Bitcopy;
+            return type >= TokenType::Keyword_Int && type <= TokenType::Keyword_Reflect;
         }
 
         bool is_literal() const noexcept {

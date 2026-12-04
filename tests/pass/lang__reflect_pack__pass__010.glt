@@ -1,0 +1,34 @@
+// lang__reflect_pack__pass__010.glt
+// expect output
+// int
+// string
+// int
+// int
+
+generic PackTypes<T...> {
+    string first_name() const {
+        return reflect<T.first>.typename
+    }
+
+    string last_name() const {
+        return reflect<T.last>.typename
+    }
+}
+
+generic PackValues<int... Ns> {
+    string indexed_name() {
+        return reflect<Ns[0]>.typename
+    }
+
+    string named_name() {
+        return reflect<Ns.first>.typename
+    }
+}
+
+int main() {
+    output(PackTypes<int, string>.first_name(), "\n")
+    output(PackTypes<int, string>.last_name(), "\n")
+    output(PackValues<7, 8>.indexed_name(), "\n")
+    output(PackValues<7, 8>.named_name(), "\n")
+    return 0
+}

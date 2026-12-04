@@ -1,0 +1,45 @@
+// lang__generics__pass__088.glt
+// expect output
+// 7 9 0 0 true false abc def
+
+generic ValueEnds<int... Ns> {
+    emit "int first_value() {\n"
+    emit "    return ", Ns.first, "\n"
+    emit "}\n"
+
+    emit "int last_value() {\n"
+    emit "    return ", Ns.last, "\n"
+    emit "}\n"
+}
+
+generic BoolEnds<bool... Values> {
+    emit "bool first_value() {\n"
+    emit "    return ", Values.first, "\n"
+    emit "}\n"
+
+    emit "bool last_value() {\n"
+    emit "    return ", Values.last, "\n"
+    emit "}\n"
+}
+
+generic TextEnds<string... Values> {
+    emit "string first_value() {\n"
+    emit "    return \"", Values.first, "\"\n"
+    emit "}\n"
+
+    emit "string last_value() {\n"
+    emit "    return \"", Values.last, "\"\n"
+    emit "}\n"
+}
+
+int main() {
+    output(ValueEnds<7, 8, 9>.first_value(), " ")
+    output(ValueEnds<7, 8, 9>.last_value(), " ")
+    output(ValueEnds<>.first_value(), " ")
+    output(ValueEnds<>.last_value(), " ")
+    output(BoolEnds<true, false>.first_value(), " ")
+    output(BoolEnds<true, false>.last_value(), " ")
+    output(TextEnds<"abc", "def">.first_value(), " ")
+    output(TextEnds<"abc", "def">.last_value())
+    return 0
+}

@@ -1,0 +1,59 @@
+// integ__reflect_container__pass__001.glt
+// expect output
+// Catalog 3 names labels matrix
+// struct struct array
+// 2 alpha beta | 1 seven 42
+
+guide "generic.glt"
+access namespace sl
+
+struct Catalog {
+    dynamic_array_generic<string>.dynamic_array names
+    hash_table_generic<int, string>.hash_table labels
+    int matrix[2][3]
+
+    constructor() {
+        names = dynamic_array_generic<string>.dynamic_array(2)
+        labels = hash_table_generic<int, string>.hash_table(4)
+    }
+}
+
+string field_name(reflect target, int index) const {
+    return target.structure.field[index].name
+}
+
+string field_category(reflect target, string name) const {
+    return target.structure.field[name].type.type_category
+}
+
+int count_fields(reflect target) const {
+    return target.field_count
+}
+
+int main() {
+    dynamic_array_generic<string>
+    hash_table_generic<int, string>
+
+    Catalog catalog
+    dynamic_array_generic<string>.push(&catalog.names, "alpha")
+    dynamic_array_generic<string>.push(&catalog.names, "beta")
+    hash_table_generic<int, string>.set(&catalog.labels, 7, "seven")
+    catalog.matrix[1][2] = 42
+
+    output(reflect<Catalog>.typename, " ", count_fields(reflect<Catalog>), " ")
+    output(field_name(reflect<Catalog>, 0), " ")
+    output(field_name(reflect<Catalog>, 1), " ")
+    output(field_name(reflect<Catalog>, 2), "\n")
+    output(field_category(reflect<Catalog>, "names"), " ")
+    output(field_category(reflect<Catalog>, "labels"), " ")
+    output(field_category(reflect<Catalog>, "matrix"), "\n")
+
+    string label = ""
+    hash_table_generic<int, string>.get(&catalog.labels, 7, &label)
+    output(dynamic_array_generic<string>.length(&catalog.names), " ")
+    output(dynamic_array_generic<string>.get(&catalog.names, 0), " ")
+    output(dynamic_array_generic<string>.get(&catalog.names, 1), " | ")
+    output(hash_table_generic<int, string>.length(&catalog.labels), " ")
+    output(label, " ", catalog.matrix[1][2], "\n")
+    return 0
+}

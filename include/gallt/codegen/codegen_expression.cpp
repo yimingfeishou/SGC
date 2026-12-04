@@ -142,6 +142,11 @@ namespace gallt {
         if (expr == nullptr) {
             return ExprValue{};
         }
+        if (dynamic_cast<AST::ReflectExpression*>(expr) != nullptr) {
+            ExprValue result;
+            result.type = AST::Type::make_reflect();
+            return result;
+        }
         {
             ExprValue operator_value;
             if (gen_operator_call(expr, operator_value)) {
@@ -251,6 +256,9 @@ namespace gallt {
                             opcode = "mul"; break;
                         case AST::AssignmentExpression::Operator::SlashAssign:
                             opcode = left.type.is_unsigned_integer() ? "udiv" : "sdiv";
+                            break;
+                        case AST::AssignmentExpression::Operator::PercentAssign:
+                            opcode = left.type.is_unsigned_integer() ? "urem" : "srem";
                             break;
                         case AST::AssignmentExpression::Operator::AndAssign:
                             opcode = "and"; break;
@@ -1030,6 +1038,14 @@ namespace gallt {
         ExprValue out;
         out.type = resolved_type(expr);
 
+        if (expr->is_layout_type) {
+            if (diagnostics_ != nullptr) {
+                diagnostics_->report_error(expr->location, ErrorCode::InvalidTypeCast,
+                    "type name cannot be used as a value");
+            }
+            return out;
+        }
+
         switch (expr->kind) {
         case AST::PrimaryExpression::Kind::Literal: {
             switch (expr->literal_token.type) {
@@ -1074,14 +1090,14 @@ namespace gallt {
                     d = static_cast<double>(static_cast<float>(d));
                 }
 
-                std::ostringstream fmt;
-                fmt.precision(17);
-                fmt << d;
-                out.value = llvm_float_constant_text(fmt.str());
+                out.value = llvm_float_constant_text(
+                    AST::Type::format_source_double(d));
                 break;
             }
             case TokenType::CharLiteral: {
-                std::string bytes = decode_escaped_bytes(expr->literal_token.lexeme, true);
+                std::string bytes;
+                literal::decode_escaped_bytes(
+                    expr->literal_token.lexeme, '\'', true, bytes);
                 out.value = std::to_string(static_cast<int>(static_cast<unsigned char>(
                     bytes.empty() ? '\0' : bytes[0])));
                 break;
@@ -1092,7 +1108,9 @@ namespace gallt {
             case TokenType::StringLiteral: {
                 std::string type_text = llvm_type(Type::make_string());
                 std::string temp = emit_alloca(type_text, "stringtemp");
-                std::string bytes = decode_escaped_bytes(expr->literal_token.lexeme, false);
+                std::string bytes;
+                literal::decode_escaped_bytes(
+                    expr->literal_token.lexeme, '"', false, bytes);
                 auto found = string_literal_ids_.find(bytes);
                 std::string global;
 
@@ -1267,7 +1285,8 @@ namespace gallt {
                                 !explicit_copy &&
                                     (explicit_move || !expression_is_lvalue(argument)));
                         } else {
-                            call_text += ", " + llvm_type(value.type) + " " + value.value;
+                            call_text += ", " + llvm_type(want) + " " +
+                                convert_value(value.value, value.type, want);
                         }
 
                         if (!value.owned_string.empty()) {
@@ -1933,6 +1952,11 @@ namespace gallt {
 
             std::string direct_name = direct ? direct->identifier : std::string();
 
+            if (direct_name == "static_assert") {
+                out.type = AST::Type::make_void();
+                return out;
+            }
+
             if (direct_name == "output" || direct_name == "erroutput") {
                 emit_output_call(expr, direct_name == "erroutput");
                 return out;
@@ -1948,12 +1972,18 @@ namespace gallt {
                 return out;
             }
 
-            if (is_file_builtin_name(direct_name)) {
-                return emit_file_builtin_call(expr, direct_name);
-            }
-
-            if (is_string_builtin_name(direct_name)) {
-                return emit_string_builtin_call(expr, direct_name);
+            const builtin_catalog::BuiltinFunctionInfo* builtin =
+                builtin_catalog::find_internal_function(direct_name);
+            if (builtin != nullptr) {
+                const std::string name(builtin->name);
+                if (builtin->family ==
+                    builtin_catalog::BuiltinFamily::File) {
+                    return emit_file_builtin_call(expr, name);
+                }
+                if (builtin->family ==
+                    builtin_catalog::BuiltinFamily::String) {
+                    return emit_string_builtin_call(expr, name);
+                }
             }
 
             if (direct_name == "size" || direct_name == "align") {
@@ -2010,21 +2040,21 @@ namespace gallt {
 
                     for (std::size_t i = 0; i < def->constructor_names.size(); ++i) {
                         const std::vector<AST::Type>& params = def->constructor_param_types[i];
-                        std::size_t required = params.size();
+                        bool viable = expr->arguments.size() <= params.size();
                         auto fit = function_by_name_.find(def->constructor_names[i]);
                         if (fit != function_by_name_.end() && fit->second != nullptr) {
                             const std::vector<std::unique_ptr<AST::Expression>>& defaults =
                                 fit->second->param_defaults;
-                            for (std::size_t k = defaults.size(); k > 0; --k) {
-                                if (defaults[k - 1] != nullptr) {
-                                    required = k - 1;
-                                } else {
-                                    break;
+                            for (std::size_t arg = expr->arguments.size();
+                                viable && arg < params.size(); ++arg) {
+                                const std::size_t parameter_index = arg + 1;
+                                if (parameter_index >= defaults.size() ||
+                                    defaults[parameter_index] == nullptr) {
+                                    viable = false;
                                 }
                             }
                         }
-                        if (expr->arguments.size() <= params.size() &&
-                            expr->arguments.size() >= required) {
+                        if (viable) {
                             index = i;
                             break;
                         }
@@ -2143,7 +2173,8 @@ namespace gallt {
                         if (resolved_ext != resolved_externs_.end() &&
                             resolved_ext->second != nullptr) {
                             const AST::ExternDeclaration* e = resolved_ext->second;
-                            callee = "@" + extern_ir_symbol(e);
+                            callee = llvm_identifier_operand('@',
+                                extern_ir_symbol(e));
                             params = e->parameters;
                             c_variadic_callee = e->c_variadic;
                             func_type = AST::Type::make_function(
@@ -2165,7 +2196,8 @@ namespace gallt {
                     auto eit = extern_by_name_.find(direct_name);
                     if (eit != extern_by_name_.end()) {
                         AST::ExternDeclaration* e = eit->second;
-                        callee = "@" + extern_ir_symbol(e);
+                        callee = llvm_identifier_operand('@',
+                            extern_ir_symbol(e));
                         params = e->parameters;
                         c_variadic_callee = e->c_variadic;
                         func_type = AST::Type::make_function(
@@ -2219,7 +2251,12 @@ namespace gallt {
 
             bool extern_call = !direct_name.empty() &&
                 function_is_extern(direct_name);
-            bool sret_call = returns_via_sret(return_type) &&
+            const bool string_function_pointer_sret =
+                direct_name.empty() &&
+                return_type.kind == AST::TypeKind::String &&
+                !variadic_callee && !c_variadic_callee;
+            bool sret_call = (returns_via_sret(return_type) ||
+                    string_function_pointer_sret) &&
                 (!extern_call || gallt_abi_);
             std::string sret_storage;
 
@@ -2321,11 +2358,28 @@ namespace gallt {
                             " to double");
                         ir_args.back() = promoted;
                         ir_arg_types.push_back("double");
-                    } else if (arg.type.kind == TypeKind::Char ||
-                        arg.type.kind == TypeKind::Uchar ||
-                        arg.type.kind == TypeKind::Bool) {
+                    } else if (arg.type.kind == TypeKind::Char) {
                         std::string promoted = new_temp("cvararg");
                         emit_line(promoted + " = sext i8 " + ir_args.back() +
+                            " to i32");
+                        ir_args.back() = promoted;
+                        ir_arg_types.push_back("i32");
+                    } else if (arg.type.kind == TypeKind::Uchar ||
+                        arg.type.kind == TypeKind::Bool) {
+                        std::string promoted = new_temp("cvararg");
+                        emit_line(promoted + " = zext i8 " + ir_args.back() +
+                            " to i32");
+                        ir_args.back() = promoted;
+                        ir_arg_types.push_back("i32");
+                    } else if (arg.type.kind == TypeKind::Sint) {
+                        std::string promoted = new_temp("cvararg");
+                        emit_line(promoted + " = sext i16 " + ir_args.back() +
+                            " to i32");
+                        ir_args.back() = promoted;
+                        ir_arg_types.push_back("i32");
+                    } else if (arg.type.kind == TypeKind::Suint) {
+                        std::string promoted = new_temp("cvararg");
+                        emit_line(promoted + " = zext i16 " + ir_args.back() +
                             " to i32");
                         ir_args.back() = promoted;
                         ir_arg_types.push_back("i32");
@@ -2339,7 +2393,23 @@ namespace gallt {
                 }
             }
 
-            std::string call_text = "call " + ret_ir + " " + callee + "(";
+            std::string call_text = "call " + ret_ir;
+            if (c_variadic_callee) {
+                call_text += " (";
+                bool has_parameter_type = false;
+                if (sret_call) {
+                    call_text += "ptr";
+                    has_parameter_type = true;
+                }
+                for (const AST::Type& parameter : params) {
+                    if (has_parameter_type) { call_text += ", "; }
+                    call_text += parameter_ir_type(parameter);
+                    has_parameter_type = true;
+                }
+                if (has_parameter_type) { call_text += ", "; }
+                call_text += "...)";
+            }
+            call_text += " " + callee + "(";
             if (sret_call) {
                 call_text += "ptr " + sret_storage;
             }

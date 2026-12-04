@@ -1,0 +1,19 @@
+// lang__lifecycle__pass__042.glt
+// expect output
+// 5
+
+struct Value {
+    int value
+
+    copy_constructor (Value* other) {
+        value = other->value
+    }
+}
+
+const Value source = {5}
+const Value copied = source
+
+int main() {
+    output(copied.value, "\n")
+    return 0
+}

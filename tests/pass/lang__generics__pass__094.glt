@@ -1,0 +1,44 @@
+// lang__generics__pass__094.glt
+// expect output
+// 7 15 true true 10 5 4
+
+generic Expressions<int N, bool B> {
+    emit "int added() {\n"
+    emit "    return ", N + 2, "\n"
+    emit "}\n"
+
+    emit "int multiplied() {\n"
+    emit "    return ", N * 3, "\n"
+    emit "}\n"
+
+    emit "bool compared() {\n"
+    emit "    return ", N > 3, "\n"
+    emit "}\n"
+
+    emit "bool logical() {\n"
+    emit "    return ", B && N == 5, "\n"
+    emit "}\n"
+
+    emit "int conditional() {\n"
+    emit "    return ", B ? N * 2 : N - 1, "\n"
+    emit "}\n"
+
+    emit "int converted() {\n"
+    emit "    return ", cast<int>(N * 1), "\n"
+    emit "}\n"
+
+    emit "int sized() {\n"
+    emit "    return ", size(N), "\n"
+    emit "}\n"
+}
+
+int main() {
+    output(Expressions<5, true>.added(), " ")
+    output(Expressions<5, true>.multiplied(), " ")
+    output(Expressions<5, true>.compared(), " ")
+    output(Expressions<5, true>.logical(), " ")
+    output(Expressions<5, true>.conditional(), " ")
+    output(Expressions<5, true>.converted(), " ")
+    output(Expressions<5, true>.sized())
+    return 0
+}

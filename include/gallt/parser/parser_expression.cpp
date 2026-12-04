@@ -1,6 +1,7 @@
 #include "../parser/parser.hpp"
 #include "parser_detail.hpp"
 #include "../semantic/constant_folding.hpp"
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -38,68 +39,24 @@ namespace gallt {
         return expr;
     }
 
-    std::unique_ptr<Expression> Parser::parse_property_argument() {
+    std::unique_ptr<Expression> Parser::parse_property_argument(
+        PropertyArgumentMode mode) {
         SourceLocation loc = current_location();
-        if (current_.type == TokenType::StringLiteral) {
-            Token lit = current_;
-            advance();
-            return std::make_unique<PrimaryExpression>(loc, lit);
+        if (mode == PropertyArgumentMode::CompileTimeExpression) {
+            return parse_compile_time_expression();
         }
 
-        if (current_.type == TokenType::IntegerLiteral ||
-            current_.type == TokenType::FloatLiteral ||
-            current_.type == TokenType::CharLiteral ||
-            current_.type == TokenType::BoolLiteral) {
-            Token lit = current_;
-            advance();
-            return std::make_unique<PrimaryExpression>(loc, lit);
-        }
-
-        auto is_type_keyword = [](TokenType t) {
-            return is_builtin_type_keyword(t);
-        };
-
-        if (current_.type == TokenType::Identifier || is_type_keyword(current_.type)) {
-            std::string text(current_.lexeme);
-            advance();
-
-            while (current_.type == TokenType::ColonColon &&
-                lookahead_type(1) == TokenType::Identifier) {
-                advance();
-                text += "::";
-                text += std::string(current_.lexeme);
-                advance();
-            }
-
-            for (;;) {
-                if (current_.type == TokenType::Star) {
-                    text += "*";
-                    advance();
-                    continue;
-                }
-
-                if (current_.type == TokenType::Power) {
-                    text += "**";
-                    advance();
-                    continue;
-                }
-
-                if (current_.type == TokenType::LeftBracket &&
-                    lookahead_type(1) == TokenType::RightBracket) {
-                    text += "[]";
-                    advance();
-                    advance();
-                    continue;
-                }
-
-                break;
-            }
-
-            return std::make_unique<PrimaryExpression>(loc, text);
+        if (current_.type == TokenType::Identifier ||
+            is_type_start_keyword(current_.type)) {
+            Type type = parse_type(true, true);
+            type = finish_declarator_type(std::move(type), true);
+            if (type.kind == TypeKind::Error) { return nullptr; }
+            return PrimaryExpression::make_layout_type(loc,
+                std::move(type));
         }
 
         report_error(ErrorCode::ExpressionSyntaxError,
-            "expected type name or string literal in compile-time property");
+            "expected type name in compile-time property");
         return nullptr;
     }
 
@@ -136,6 +93,15 @@ namespace gallt {
             return nullptr;
         }
 
+        if (expr == nullptr) {
+            if (!in_error_recovery_) {
+                report_error(ErrorCode::ExpressionSyntaxError, "expected expression");
+            }
+            const SourceLocation loc = current_location();
+            synchronize(RecoveryContext::Expression);
+            return make_error_expression(loc);
+        }
+
         return expr;
     }
 
@@ -143,11 +109,17 @@ namespace gallt {
         auto left = parse_conditional_expression();
         if (left == nullptr) { return nullptr; }
 
+        return parse_assignment_expression_tail(std::move(left));
+    }
+
+    std::unique_ptr<Expression> Parser::parse_assignment_expression_tail(
+        std::unique_ptr<Expression> left) {
         if (current_.type == TokenType::Assign ||
             current_.type == TokenType::PlusAssign ||
             current_.type == TokenType::MinusAssign ||
             current_.type == TokenType::StarAssign ||
             current_.type == TokenType::SlashAssign ||
+            current_.type == TokenType::PercentAssign ||
             current_.type == TokenType::AndAssign ||
             current_.type == TokenType::OrAssign ||
             current_.type == TokenType::XorAssign ||
@@ -174,6 +146,7 @@ namespace gallt {
                 case TokenType::MinusAssign: op = AssignmentExpression::Operator::MinusAssign; break;
                 case TokenType::StarAssign: op = AssignmentExpression::Operator::StarAssign; break;
                 case TokenType::SlashAssign: op = AssignmentExpression::Operator::SlashAssign; break;
+                case TokenType::PercentAssign: op = AssignmentExpression::Operator::PercentAssign; break;
                 case TokenType::AndAssign: op = AssignmentExpression::Operator::AndAssign; break;
                 case TokenType::OrAssign: op = AssignmentExpression::Operator::OrAssign; break;
                 case TokenType::XorAssign: op = AssignmentExpression::Operator::XorAssign; break;
@@ -358,6 +331,11 @@ namespace gallt {
             current_.type == TokenType::NotEqual ||
             current_.type == TokenType::GreaterEqual ||
             current_.type == TokenType::LessEqual) {
+            if (reflect_target_depth_ > 0 &&
+                current_.type == TokenType::Greater &&
+                !recovery_starts_expression(lookahead_type(1))) {
+                break;
+            }
             if (at_shift_or_assign_head()) {
                 break;
             }
@@ -562,9 +540,21 @@ namespace gallt {
             } else if (current_.type == TokenType::LeftParen) {
                 advance();
                 std::vector<std::unique_ptr<Expression>> args;
+                bool layout_call = false;
+                if (auto* callee = dynamic_cast<PrimaryExpression*>(base.get())) {
+                    layout_call = callee->kind == PrimaryExpression::Kind::Identifier &&
+                        !callee->is_layout_type &&
+                        (callee->identifier == "size" || callee->identifier == "align");
+                }
 
                 if (current_.type != TokenType::RightParen) {
-                    args = parse_argument_list();
+                    Type layout_type;
+                    if (layout_call && try_parse_size_align_type_argument(layout_type)) {
+                        args.push_back(PrimaryExpression::make_layout_type(loc,
+                            std::move(layout_type)));
+                    } else {
+                        args = parse_argument_list();
+                    }
 
                     if (args.empty() && current_.type != TokenType::RightParen) {
                         report_error(ErrorCode::ExpressionSyntaxError, "invalid argument list");
@@ -603,7 +593,11 @@ namespace gallt {
 
                     if (current_.type != TokenType::Greater) {
                         do {
-                            auto arg = parse_property_argument();
+                            auto arg = parse_property_argument(
+                                member == "has_member"
+                                    ? PropertyArgumentMode::
+                                        CompileTimeExpression
+                                    : PropertyArgumentMode::Type);
                             if (arg == nullptr) { return nullptr; }
                             args.push_back(std::move(arg));
 
@@ -715,6 +709,9 @@ namespace gallt {
             return reject_legacy_type_conversion(loc);
         }
 
+        case TokenType::Keyword_Reflect:
+            return parse_reflect_expression();
+
         case TokenType::Keyword_Cast:
         case TokenType::Keyword_Bitcopy: {
             const bool is_bitcopy = current_.type == TokenType::Keyword_Bitcopy;
@@ -746,9 +743,8 @@ namespace gallt {
 
         case TokenType::Identifier: {
             std::string id(current_.lexeme);
-            const bool plain_type_name = declared_type_names_.find(id) !=
-                declared_type_names_.end() &&
-                declared_value_names_.find(id) == declared_value_names_.end();
+            const bool plain_type_name =
+                declared_name_kind(id) == DeclaredNameKind::Type;
             if ((plain_type_name && looks_like_pointer_type_cast()) ||
                 looks_like_qualified_pointer_type_cast()) {
                 return reject_legacy_type_conversion(loc);
@@ -812,6 +808,7 @@ namespace gallt {
             case TokenType::Keyword_Bool:
             case TokenType::Keyword_String:
             case TokenType::Keyword_File:
+            case TokenType::Keyword_Reflect:
             case TokenType::Keyword_Void:
                 construct_type_start = true;
                 break;
@@ -896,10 +893,88 @@ namespace gallt {
             if (try_recover_primary_expression("expected primary expression")) {
                 return parse_primary_expression();
             }
-            report_error(ErrorCode::ExpressionSyntaxError, "expected primary expression");
+            if (!in_error_recovery_) {
+                report_error(ErrorCode::ExpressionSyntaxError,
+                    "expected primary expression");
+            }
+            const SourceLocation error_loc = current_location();
+            synchronize(RecoveryContext::Expression);
+            return make_error_expression(error_loc);
+        }
+        }
+    }
+
+    std::unique_ptr<Expression> Parser::parse_reflect_expression() {
+        SourceLocation loc = current_location();
+        advance();
+        if (!expect(TokenType::Less, "expected '<' after 'reflect'")) {
             return nullptr;
         }
+
+        const ParseCheckpoint target_checkpoint =
+            save_parse_checkpoint();
+
+        std::optional<Type> type_target;
+        std::size_t type_target_end = target_checkpoint.token_index;
+        silent_diagnostics_ = true;
+        silent_failure_ = false;
+        Type parsed_type = parse_type(true, true);
+        if (!silent_failure_ &&
+            current_.type == TokenType::Greater) {
+            type_target = std::move(parsed_type);
+            type_target_end = mark();
         }
+
+        restore_parse_checkpoint(target_checkpoint);
+
+        std::unique_ptr<Expression> expression_target;
+        std::size_t expression_target_end =
+            target_checkpoint.token_index;
+        silent_diagnostics_ = true;
+        silent_failure_ = false;
+        ++reflect_target_depth_;
+        std::unique_ptr<Expression> parsed_expression =
+            parse_expression();
+        --reflect_target_depth_;
+        if (!silent_failure_ &&
+            parsed_expression != nullptr &&
+            current_.type == TokenType::Greater) {
+            expression_target = std::move(parsed_expression);
+            expression_target_end = mark();
+        }
+
+        restore_parse_checkpoint(target_checkpoint);
+
+        if (!type_target.has_value() &&
+            expression_target == nullptr) {
+            report_error_template_at(loc, ErrorCode::ExpectedToken,
+                { ">" });
+            return nullptr;
+        }
+
+        std::unique_ptr<Expression> result;
+        if (type_target.has_value() &&
+            expression_target != nullptr) {
+            reset_to(std::max(type_target_end,
+                expression_target_end));
+            result = std::make_unique<ReflectExpression>(
+                loc, std::move(*type_target),
+                std::move(expression_target));
+        } else if (type_target.has_value()) {
+            reset_to(type_target_end);
+            result = std::make_unique<ReflectExpression>(
+                loc, std::move(*type_target));
+        } else {
+            reset_to(expression_target_end);
+            result = std::make_unique<ReflectExpression>(
+                loc, std::move(expression_target));
+        }
+
+        if (!expect(TokenType::Greater,
+            "expected '>' after reflect target")) {
+            return nullptr;
+        }
+        return result;
     }
 
     std::unique_ptr<Expression> Parser::reject_legacy_type_conversion(

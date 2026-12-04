@@ -1,0 +1,12 @@
+// lang__lifecycle__error__025.glt
+// expect error ER 0012
+
+struct TypeMismatch {
+    constructor (int required, int optional = 0) {
+    }
+}
+
+int main() {
+    TypeMismatch instance = TypeMismatch("invalid")
+    return 0
+}

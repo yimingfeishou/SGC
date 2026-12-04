@@ -1,0 +1,20 @@
+// lang__typealias__pass__005.glt
+// expect output
+// 5 2.5 8
+
+typealias int = number
+
+int main() {
+    typealias int = local_number
+    local_number value = 5
+
+    {
+        typealias double = inner_number
+        inner_number nested = 2.5
+        output(value, " ", nested)
+    }
+
+    number outer = 8
+    output(" ", outer)
+    return 0
+}

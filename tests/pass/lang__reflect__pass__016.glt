@@ -1,0 +1,29 @@
+// lang__reflect__pass__016.glt
+// expect output
+// id
+// int
+// int id
+// scores
+// int
+// 4
+// int
+// int
+// []
+
+struct User {
+    int id
+    int scores[4]
+}
+
+int main() {
+    output(reflect<User>.structure.field[0].name, "\n")
+    output(reflect<User>.structure.field[0].type.typename, "\n")
+    output(reflect<User>.structure.field[0].declaration, "\n")
+    output(reflect<User>.structure.field["scores"].name, "\n")
+    output(reflect<User>.structure.field["scores"].type.element_type, "\n")
+    output(reflect<User>.structure.field["scores"].type.array_length, "\n")
+    output(reflect<int[3]>.structure.element.typename, "\n")
+    output(reflect<int*>.structure.pointee.typename, "\n")
+    output("[", reflect<User>.structure.field[0].annotation, "]", "\n")
+    return 0
+}

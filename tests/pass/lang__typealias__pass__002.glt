@@ -1,0 +1,17 @@
+// lang__typealias__pass__002.glt
+// expect output
+// 6 9
+
+int add(int a, int b) {
+    return a + b
+}
+
+typealias int[3] = triad
+typealias int(int, int)* = binary
+
+int main() {
+    triad values = {1, 2, 3}
+    binary operation = &add
+    output(values[0] + values[1] + values[2], " ", operation(4, 5))
+    return 0
+}

@@ -103,6 +103,7 @@ namespace {
         case 't': return 9;
         case 'r': return 13;
         case 'b': return 8;
+        case 'a': return 7;
         case 'f': return 12;
         case 'v': return 11;
         case '\\': return 92;
@@ -953,7 +954,11 @@ namespace {
             std::string(prim->identifier));
     }
     void ConditionCompiler::transform_is_defined_call(
-        AST::PostfixExpression* postfix) {
+        std::unique_ptr<AST::Expression>& expr) {
+        auto* postfix = dynamic_cast<AST::PostfixExpression*>(expr.get());
+        if (postfix == nullptr) {
+            return;
+        }
         if (postfix->op != AST::PostfixExpression::Operator::FunctionCall) {
             return;
         }
@@ -985,10 +990,9 @@ namespace {
 
         std::string name = unquote_literal(arg->literal_token.lexeme);
         bool defined = conditions_.count(name) != 0;
-        callee->kind = AST::PrimaryExpression::Kind::Literal;
-        callee->literal_token = make_bool_token(postfix->location, defined);
-        postfix->subscript_expr = nullptr;
-        postfix->arguments.clear();
+        SourceLocation loc = postfix->location;
+        expr = std::make_unique<AST::PrimaryExpression>(loc,
+            make_bool_token(loc, defined));
     }
 
     void ConditionCompiler::transform_expression(
@@ -999,6 +1003,12 @@ namespace {
             }
 
         protected:
+            bool EnterExpression(
+                std::unique_ptr<AST::Expression>& expr) override {
+                owner_.transform_is_defined_call(expr);
+                return true;
+            }
+
             bool EnterPrimaryExpression(AST::PrimaryExpression* node) override {
                 if (node->kind == AST::PrimaryExpression::Kind::Identifier) {
                     owner_.resolve_condition_references(node);
@@ -1006,10 +1016,6 @@ namespace {
                 }
 
                 return true;
-            }
-
-            void LeavePostfixExpression(AST::PostfixExpression* node) override {
-                owner_.transform_is_defined_call(node);
             }
 
             bool EnterType(AST::Type&) override { return false; }

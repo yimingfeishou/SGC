@@ -1,0 +1,33 @@
+// lang__generics__pass__097.glt
+// expect output
+// 2 1
+
+generic Wrapper<T> {
+    struct Item {
+        T value
+    }
+}
+
+generic Select<T> {
+    int tag() {
+        return 0
+    }
+}
+
+generic Select<Wrapper<T>.Item> {
+    int tag() {
+        return 1
+    }
+}
+
+generic Select<Wrapper<int>.Item> {
+    int tag() {
+        return 2
+    }
+}
+
+int main() {
+    output(Select<Wrapper<int>.Item>.tag(), " ")
+    output(Select<Wrapper<double>.Item>.tag())
+    return 0
+}

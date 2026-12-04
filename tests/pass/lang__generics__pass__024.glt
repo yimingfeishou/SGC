@@ -2,7 +2,7 @@
 // expect output
 // 7 10.0 9
 
-generics BoxGeneric<T> {
+generic BoxGeneric<T> {
     struct Box {
         T value
     }
@@ -14,7 +14,7 @@ generics BoxGeneric<T> {
     }
 }
 
-generics IntArrayGeneric<T> {
+generic IntArrayGeneric<T> {
     struct IntArray {
         T* data
     }

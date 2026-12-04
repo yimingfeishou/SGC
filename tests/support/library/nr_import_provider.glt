@@ -25,7 +25,7 @@ export int weight_of(Packet p) {
 
 export int text_len(string* ptext) {
     string text = *ptext
-    return strlen(text)
+    return builtin::strlen(text)
 }
 
 export string make_text(int n) {

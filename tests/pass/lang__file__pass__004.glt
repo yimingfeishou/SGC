@@ -3,17 +3,17 @@
 // Hello Gallt11
 
 int main() {
-    file* fp = fileopen("./sgc_file_test.txt", "w")
+    file* fp = builtin::fileopen("./sgc_file_test.txt", "w")
     if (fp == null) {
         output("open failed")
         return 1
     }
-    int n = filewrite(fp, "Hello Gallt")
-    fileclose(fp)
-    file* rp = fileopen("./sgc_file_test.txt", "r")
-    string line = filereadline(rp)
-    fileclose(rp)
+    int n = builtin::filewrite(fp, "Hello Gallt")
+    builtin::fileclose(fp)
+    file* rp = builtin::fileopen("./sgc_file_test.txt", "r")
+    string line = builtin::filereadline(rp)
+    builtin::fileclose(rp)
     output(line, n)
-    fileremove("./sgc_file_test.txt")
+    builtin::fileremove("./sgc_file_test.txt")
     return 0
 }

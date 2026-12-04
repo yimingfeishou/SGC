@@ -1,0 +1,36 @@
+// lang__access__pass__009.glt
+// expect output
+// 9
+
+namespace overloads {
+    generic Compatible<T> {
+        struct Box {
+            T value
+        }
+
+        T get(Box item) {
+            return item.value
+        }
+    }
+}
+
+generic Compatible<T*> {
+    struct Box {
+        T* value
+    }
+
+    T* get(Box item) {
+        return item.value
+    }
+}
+
+access namespace overloads
+
+int main() {
+    int value = 9
+    Compatible<int*>.Box item
+    item.value = &value
+    int* result = Compatible<int*>.get(item)
+    output(*result)
+    return 0
+}

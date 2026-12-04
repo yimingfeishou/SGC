@@ -1,0 +1,18 @@
+// lang__reflect_pack__pass__008.glt
+// expect output
+// int
+// string
+
+generic Mixed<T, Rest...> {
+    struct Value {
+        T first
+    }
+}
+
+Mixed<int, string>.Value value = {1}
+
+int main() {
+    output(reflect<Mixed<int, string>.Value>.structure.argument[0].type.typename, "\n")
+    output(reflect<Mixed<int, string>.Value>.structure.argument[1].type.typename, "\n")
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // 12
 
-generics Emitted<T: int> {
+generic Emitted<T: int> {
     emit "namespace emitted_values {\n"
     emit "int offset() {\n"
     emit "    return 7\n"
@@ -15,6 +15,6 @@ generics Emitted<T: int> {
 }
 
 int main() {
-    output(Emitted<int>::add_offset(5))
+    output(Emitted<int>.add_offset(5))
     return 0
 }

@@ -3,7 +3,7 @@
 // 10,hello
 //
 
-generics Tuple<T...> {
+generic Tuple<T...> {
     void show(T... args) {
         const if (T.length > 0) {
             output(args[0])

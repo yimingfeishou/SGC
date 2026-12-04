@@ -3,7 +3,7 @@
 // 5
 
 namespace ns {
-    generics Box<T> {
+    generic Box<T> {
         struct Box {
             T value
             constructor (T v) {

@@ -1,0 +1,20 @@
+// lang__namespace__pass__030.glt
+// expect output
+// 3
+// 4
+// 3
+
+addition namespace builtin {
+    int custom() {
+        return 4
+    }
+}
+
+access namespace builtin
+
+int main() {
+    output(builtin::strlen("abc"), "\n")
+    output(custom(), "\n")
+    output(builtin::strlen("abc"), "\n")
+    return 0
+}

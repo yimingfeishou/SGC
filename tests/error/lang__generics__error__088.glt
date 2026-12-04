@@ -1,0 +1,17 @@
+// lang__generics__error__088.glt
+// expect error ER 0069
+
+namespace source {
+    int Value = 1
+}
+
+generic Box<T> {
+    int Value = 2
+}
+
+access namespace source
+Box<int>
+
+int main() {
+    return 0
+}

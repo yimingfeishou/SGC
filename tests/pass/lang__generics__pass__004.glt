@@ -2,7 +2,7 @@
 // expect output
 // 2122
 
-generics Local<T> {
+generic Local<T> {
     T plain() {
         struct Plain {
             T value

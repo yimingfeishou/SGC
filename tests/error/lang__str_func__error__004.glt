@@ -2,6 +2,6 @@
 // expect error ER 0012
 
 int main() {
-    int n = strlen(5)
+    int n = builtin::strlen(5)
     return n
 }

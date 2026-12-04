@@ -8,20 +8,20 @@ struct RuntimePair {
     int second
 }
 
-generics ConstantEmit<int... Ns> {
+generic ConstantEmit<int... Ns> {
     void print() {
         output(Ns..., "\n")
     }
 }
 
-generics RuntimeArray<T...> {
+generic RuntimeArray<T...> {
     int second(T... values) {
         int items[2] = {values...}
         return items[1]
     }
 }
 
-generics RuntimeStruct<T...> {
+generic RuntimeStruct<T...> {
     int second(T... values) {
         RuntimePair pair = {values...}
         return pair.second

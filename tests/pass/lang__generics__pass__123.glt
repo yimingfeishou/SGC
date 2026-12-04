@@ -1,0 +1,30 @@
+// lang__generics__pass__123.glt
+// expect output
+// 1 2
+
+generic Dispatch<T> {
+    struct Item {
+        T value
+    }
+
+    int chosen() {
+        return 1
+    }
+}
+
+Dispatch<int>
+
+generic Dispatch<Item> {
+    struct Item {
+        string value
+    }
+
+    int chosen() {
+        return 2
+    }
+}
+
+int main() {
+    output(Dispatch<long>.chosen(), " ", Dispatch<Item>.chosen(), "\n")
+    return 0
+}

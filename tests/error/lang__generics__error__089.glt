@@ -1,0 +1,14 @@
+// lang__generics__error__089.glt
+// expect error ER 0001
+
+generic Box<T> {
+    struct Example {
+        T value
+    }
+}
+
+int main() {
+    Box<int>.Example e = {7}
+    output(Example)
+    return 0
+}

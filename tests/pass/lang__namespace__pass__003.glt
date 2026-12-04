@@ -2,7 +2,7 @@
 // expect output
 // 5
 
-generics GeneratedNamespace<T> {
+generic GeneratedNamespace<T> {
     emit "namespace emitted {\n"
     emit "T namespaced(T value) {\n"
     emit "    return value + 1\n"
@@ -15,6 +15,6 @@ generics GeneratedNamespace<T> {
 }
 
 int main() {
-    output(GeneratedNamespace<int>::use_namespaced(4))
+    output(GeneratedNamespace<int>.use_namespaced(4))
     return 0
 }

@@ -2,9 +2,12 @@
 #define GALLT_SEMANTIC_GENERIC_EXPANDER_DETAIL_HPP
 
 #include "generic_expander.hpp"
+#include "generic_pattern.hpp"
 #include "constant_folding.hpp"
+#include "../common/literal.hpp"
 #include "../lexer/lexer.hpp"
 #include "../parser/parser.hpp"
+#include "../parser/ast_text.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstdio>
@@ -19,48 +22,12 @@ namespace gallt {
     using namespace AST;
 
     namespace generic_expander_detail {
-        inline std::string format_float_literal(double value) {
-            std::ostringstream format;
-            format << std::setprecision(std::numeric_limits<double>::max_digits10)
-                << value;
-            return format.str();
-        }
-
-        inline bool is_builtin_type_name(const std::string& name) {
-            return name == "int" || name == "lint" || name == "sint" ||
-                name == "uint" || name == "luint" || name == "suint" ||
-                name == "float" || name == "double" ||
-                name == "char" || name == "uchar" || name == "bool" ||
-                name == "string" || name == "file" || name == "void";
-        }
-
         inline std::string arguments_text(const GenericRef& ref) {
             std::string out;
 
             for (std::size_t i = 0; i < ref.arguments.size(); ++i) {
                 if (i != 0) { out += ", "; }
-                out += ref.arguments[i].normalize();
-            }
-
-            return out;
-        }
-
-        inline std::string arguments_kind_signature(const GenericRef& ref) {
-            std::string out;
-
-            for (std::size_t i = 0; i < ref.arguments.size(); ++i) {
-                const GenericArgument& arg = ref.arguments[i];
-                out += "|";
-
-                if (arg.is_type) {
-                    out += "T:" + arg.type.to_string();
-                } else if (arg.is_string_constant) {
-                    out += "CS";
-                } else if (arg.float_constant) {
-                    out += "CF";
-                } else {
-                    out += "CI";
-                }
+                out += ref.arguments[i].display_text();
             }
 
             return out;
@@ -68,11 +35,12 @@ namespace gallt {
 
         inline bool is_free_identifier(const std::string& name,
             const std::unordered_map<std::string, StructDefinition*>& structs) {
-            if (is_builtin_type_name(name)) { return false; }
+            if (AST::Type::is_builtin_name(name)) { return false; }
             return structs.find(name) == structs.end();
         }
 
-        inline bool text_contains_compile_time_condition(const std::string& text) {
+        inline bool text_contains_compile_time_statement(
+            const std::string& text) {
             std::string name = "<emit>";
             std::string_view source_view(text);
             std::string_view name_view(name);
@@ -86,7 +54,11 @@ namespace gallt {
                 if (token.type == TokenType::At) {
                     return true;
                 }
-                if (previous_is_const && token.type == TokenType::Keyword_If) {
+                if (previous_is_const &&
+                    (token.type == TokenType::Keyword_If ||
+                        token.type == TokenType::Keyword_For ||
+                        token.type == TokenType::Keyword_Break ||
+                        token.type == TokenType::Keyword_Continue)) {
                     return true;
                 }
                 previous_is_const = token.type == TokenType::Keyword_Const;

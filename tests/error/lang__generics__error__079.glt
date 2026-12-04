@@ -1,0 +1,17 @@
+// lang__generics__error__079.glt
+// expect error ER 0009
+
+generic ConstValue<T> {
+    emit "int generated() {\n"
+    emit "    return ", seven(), "\n"
+    emit "}\n"
+
+    int seven() const {
+        return 7
+    }
+}
+
+int main() {
+    output(ConstValue<int>.generated(), "\n")
+    return 0
+}

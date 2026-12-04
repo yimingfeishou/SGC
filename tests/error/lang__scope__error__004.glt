@@ -1,5 +1,5 @@
 // lang__scope__error__004.glt
-// expect error ER 0098
+// expect error ER 0097
 
 struct Box {
     int v

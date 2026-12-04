@@ -75,6 +75,7 @@ namespace gallt {
         Token read_operator_or_delimiter();
 
         char advance();
+        std::size_t advance_codepoint();
         char peek() const;
         char peek_next() const;
         bool is_at_end() const;

@@ -1,0 +1,27 @@
+// compiler__lexer__pass__007.glt
+// expect output 17
+
+namespace 数学 {
+    int 常量 = 2
+
+    int 三倍(int 数值) {
+        return 数值 * 3
+    }
+}
+
+struct 点 {
+    int 横坐标
+    int 纵坐标
+}
+
+int 求和(点 数值) {
+    return 数值.横坐标 + 数值.纵坐标
+}
+
+int main() {
+    int 横坐标 = 2
+    int 纵坐标 = 3
+    点 数值 = {横坐标, 纵坐标}
+    output(数学::常量 + 数学::三倍(求和(数值)))
+    return 0
+}

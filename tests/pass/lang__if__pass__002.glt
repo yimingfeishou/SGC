@@ -2,7 +2,7 @@
 // expect output
 // 1531text7
 
-generics Conditional<T> {
+generic Conditional<T> {
     const if (T.is_integer == true) {
         struct Holder {
             T value

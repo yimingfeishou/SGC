@@ -1,7 +1,7 @@
 // lang__if__error__002.glt
-// expect error ER 0105
+// expect error ER 0104
 
-generics Probe<T> {
+generic Probe<T> {
     int classify(int limit) {
         const if (limit > 0) {
             return 1

@@ -17,6 +17,11 @@ namespace gallt {
     using namespace type_checker_detail;
 
     void TypeChecker::check_extern_declaration(AST::ExternDeclaration* node) {
+        if (node->return_type.contains(TypeKind::Reflect)) {
+            report_error(node->location,
+                ErrorCode::ReflectRuntimeContext,
+                "reflect value cannot be used in a runtime context");
+        }
         if (!is_complete_type(node->return_type) && node->return_type.kind != TypeKind::Void) {
             report_error(node->location, ErrorCode::ExpressionSyntaxError,
                 "invalid return type in extern declaration");
@@ -24,6 +29,11 @@ namespace gallt {
         }
 
         for (const auto& p : node->parameters) {
+            if (p.contains(TypeKind::Reflect)) {
+                report_error(node->location,
+                    ErrorCode::ReflectRuntimeContext,
+                    "reflect value cannot be used in a runtime context");
+            }
             if (p.kind == TypeKind::Void) {
                 report_error(node->location, ErrorCode::VoidParameter,
                     "parameter cannot have void type in extern declaration");
@@ -87,9 +97,9 @@ namespace gallt {
                 "'main' cannot be declared export");
             return false;
         }
-        if (!is_legal_export_identifier(node->name)) {
+        if (node->is_variadic) {
             report_error_template(node->location,
-                ErrorCode::ExportFunctionNameInvalid, { node->name });
+                ErrorCode::ExportFunctionVariadic, { node->name });
             return false;
         }
 
@@ -174,6 +184,8 @@ namespace gallt {
                                 "' does not match its extern declaration return type");
                         }
                         existing->function_node = node;
+                        existing->parameter_name_declarations.push_back(
+                            node->param_names);
 
                         if (existing->param_names.empty() && !node->param_names.empty()) {
                             existing->param_names = node->param_names;
@@ -259,6 +271,35 @@ namespace gallt {
     void TypeChecker::check_function_definition(AST::FunctionDefinition* node) {
         const std::size_t pack_depth = variadic_packs_.size();
         const AST::FunctionDefinition* saved_constexpr_owner = constexpr_owner_;
+
+        if (node->name == "main" && node->is_constexpr_function) {
+            report_error(node->location, ErrorCode::MainSignatureError,
+                "main function may not be a compile-time function expression");
+        }
+
+        bool uses_reflect =
+            node->return_type.contains(TypeKind::Reflect);
+        if (node->return_type.kind != TypeKind::Reflect &&
+            uses_reflect) {
+            report_error(node->location,
+                ErrorCode::ReflectRuntimeContext,
+                "reflect value cannot be used in a runtime context");
+        }
+        for (const AST::Type& parameter : node->parameters) {
+            uses_reflect = uses_reflect ||
+                parameter.contains(TypeKind::Reflect);
+            if (parameter.kind != TypeKind::Reflect &&
+                parameter.contains(TypeKind::Reflect)) {
+                report_error(node->location,
+                    ErrorCode::ReflectRuntimeContext,
+                    "reflect value cannot be used in a runtime context");
+            }
+        }
+        if (uses_reflect && !node->is_constexpr_function) {
+            report_error_template(node->location,
+                ErrorCode::ReflectFunctionNotCompileTime,
+                { node->name });
+        }
 
         if (node->is_constexpr_function) {
             constexpr_owner_ = node;
@@ -422,6 +463,15 @@ namespace gallt {
         }
 
         for (auto& member : node->members) {
+            if (member.type.contains(TypeKind::Reflect) ||
+                (member.function_pointer_type.has_value() &&
+                    member.function_pointer_type->contains(
+                        TypeKind::Reflect))) {
+                report_error(member.location,
+                    ErrorCode::ReflectRuntimeContext,
+                    "reflect value cannot be used in a runtime context");
+            }
+
             if (member.array_size.has_value() && !member.type.array_size.has_value() &&
                 member.type.kind == TypeKind::Array) {
                 member.type.array_size = member.array_size;
@@ -564,7 +614,22 @@ namespace gallt {
         const bool object_is_const = decl->type.is_const ||
             (decl->type.kind == TypeKind::Array && decl->type.element_type &&
                 decl->type.element_type->is_const);
-        const std::size_t operators_before = resolved_operators_.size();
+
+        const bool direct_reflect =
+            decl->type.kind == TypeKind::Reflect;
+        const bool nested_reflect =
+            decl->type.contains(TypeKind::Reflect) && !direct_reflect;
+        const bool runtime_function =
+            current_function_ != nullptr &&
+            !current_function_->is_constexpr_function;
+        if (nested_reflect ||
+            (direct_reflect &&
+                (runtime_function || !object_is_const ||
+                decl->initializer == nullptr))) {
+            report_error(decl->location,
+                ErrorCode::ReflectRuntimeContext,
+                "reflect value cannot be used in a runtime context");
+        }
 
         if (type_has_unresolved_generic(decl->type)) {
             check_initializer_expressions(decl->initializer.get());
@@ -709,6 +774,13 @@ namespace gallt {
                 AST::Type init_type = check_expression(expr_init->expr.get());
                 expected_type_ = saved_expected;
 
+                if (init_type.kind == TypeKind::Reflect &&
+                    decl->type.kind != TypeKind::Reflect) {
+                    report_error(expr_init->location,
+                        ErrorCode::ReflectRuntimeContext,
+                        "reflect value cannot be used in a runtime context");
+                }
+
                 check_copy_move_initialization(expr_init->expr.get(), init_type,
                     decl->type, decl->location);
 
@@ -759,7 +831,10 @@ namespace gallt {
                         "' of type '" + decl->type.to_string() + "' with '" +
                         init_type.to_string() + "'");
                 } else if (!init_type.is_error() &&
-                   (!is_null || decl->type.kind != TypeKind::Pointer) &&
+                   (!is_null ||
+                       (decl->type.kind != TypeKind::Pointer &&
+                           !(decl->type.kind == TypeKind::Function &&
+                               decl->type.function_pointer))) &&
                    !const_drop_reported) {
                     if (!can_implicit_convert(init_type, decl->type)) {
                         if (is_null && decl->type.kind == TypeKind::File) {
@@ -782,19 +857,23 @@ namespace gallt {
                 }
             }
         }
-          if (object_is_const && decl->initializer &&
+          if (object_is_const &&
+              (decl->initializer || decl->constructed_by_lowering) &&
               !initializer_has_side_effect(decl->initializer.get()) &&
-              (resolved_operators_.size() != operators_before ||
-                  initializer_has_implicit_side_effect(decl))) {
+              initializer_has_implicit_side_effect(decl)) {
               report_error_template(decl->location,
                   ErrorCode::ConstantInitializerSideEffect,
                   { decl->name });
           }
 
-          Symbol sym = Symbol::make_variable(decl->name, decl->type, decl->location,
-              decl->initializer != nullptr);
-          sym.variable_node = decl;
-          if (object_is_const) {
+        Symbol sym = Symbol::make_variable(decl->name, decl->type, decl->location,
+            decl->initializer != nullptr);
+        sym.variable_node = decl;
+        if (constexpr_owner_ != nullptr &&
+            current_function_ == constexpr_owner_) {
+            constexpr_local_declarations_.insert(decl);
+        }
+        if (object_is_const) {
               sym.is_mutable = false;
           }
 
@@ -921,12 +1000,16 @@ namespace gallt {
         };
         for (std::size_t i = 0; i < init->elements.size(); ++i) {
             const auto& member = def->members[i];
+            const AST::Type member_type =
+                member.function_pointer_type.has_value()
+                ? *member.function_pointer_type
+                : member.type;
             AST::Initializer* element = init->elements[i].get();
             if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(element)) {
-                if (member.type.kind == TypeKind::Struct) {
-                    check_struct_initializer(nested, member.type, loc);
-                } else if (member.type.kind == TypeKind::Array) {
-                    check_array_initializer(nested, member.type, loc);
+                if (member_type.kind == TypeKind::Struct) {
+                    check_struct_initializer(nested, member_type, loc);
+                } else if (member_type.kind == TypeKind::Array) {
+                    check_array_initializer(nested, member_type, loc);
                 } else {
                     report_error(element->location, ErrorCode::ExpressionSyntaxError,
                         "struct member requires an expression initializer");
@@ -937,20 +1020,33 @@ namespace gallt {
             auto* e = dynamic_cast<AST::ExpressionInitializer*>(element);
             if (e == nullptr) { continue; }
 
-            if (member.type.kind == TypeKind::Array) {
+            if (member_type.kind == TypeKind::Array) {
                 report_error(e->location, ErrorCode::StructMemberTypeMismatch,
                     "array member '" + member.name + "' requires a braced initializer");
-                check_member_expression(e->expr.get(), member.type);
+                check_member_expression(e->expr.get(), member_type);
                 continue;
             }
 
-            AST::Type init_type = check_member_expression(e->expr.get(), member.type);
-            if (!init_type.is_error() && !can_implicit_convert(init_type, member.type)) {
+            AST::Type init_type = check_member_expression(e->expr.get(), member_type);
+            if (member_type.kind == TypeKind::Function &&
+                member_type.function_pointer &&
+                init_type.kind == TypeKind::Function &&
+                !init_type.function_pointer) {
+                init_type.function_pointer = true;
+            }
+            bool compatible = can_implicit_convert(init_type, member_type);
+            if (!compatible &&
+                member_type.kind == TypeKind::Function &&
+                member_type.function_pointer &&
+                is_null_literal_expr(e->expr.get())) {
+                compatible = true;
+            }
+            if (!init_type.is_error() && !compatible) {
                 report_error(e->location, ErrorCode::StructMemberTypeMismatch,
                     "initializer for member '" + member.name + "' does not match its type");
             }
             if (!init_type.is_error()) {
-                check_copy_move_initialization(e->expr.get(), init_type, member.type,
+                check_copy_move_initialization(e->expr.get(), init_type, member_type,
                     e->location);
             }
         }

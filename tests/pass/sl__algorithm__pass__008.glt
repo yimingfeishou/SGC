@@ -3,7 +3,7 @@
 // 0 1 2 -1 0 0 3
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 struct probe_state {

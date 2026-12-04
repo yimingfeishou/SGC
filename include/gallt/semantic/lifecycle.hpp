@@ -32,6 +32,7 @@ namespace gallt {
             std::string copy_assign_name;
             std::string move_assign_name;
             std::vector<std::string> ctor_names;
+            std::vector<std::vector<bool>> ctor_defaults;
             bool no_copy = false;
             bool no_move = false;
         };
@@ -102,6 +103,9 @@ namespace gallt {
         void collect_structs();
         void register_struct_definition(AST::StructDefinition* def, AST::TopLevel* anchor);
         StructInfo* find_struct_info(const std::string& name);
+        bool constructor_accepts_argument_count(const StructInfo& info,
+            std::size_t index, std::size_t argument_count) const;
+        int default_constructor_index(const StructInfo& info) const;
         void register_visible_struct(AST::StructDefinition* def);
         void push_struct_lookup_scope();
         void pop_struct_lookup_scope();

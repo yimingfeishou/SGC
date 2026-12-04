@@ -1,0 +1,27 @@
+// lang__typealias__pass__008.glt
+// expect output
+// 5 6
+
+generic Box<T> {
+    struct Wrapped {
+        T value
+    }
+}
+
+Box<int> make_box(int value) {
+    Box<int> box = {value}
+    return box
+}
+
+typealias Box<int>** = IntBoxPointers
+typealias Box<int>(int)* = BoxFactory
+
+int main() {
+    Box<int> box = {5}
+    Box<int>* pointer = &box
+    IntBoxPointers pointers = &pointer
+    BoxFactory factory = &make_box
+    Box<int> created = factory(6)
+    output((*pointers)->value, " ", created.value)
+    return 0
+}

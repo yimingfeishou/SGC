@@ -1,5 +1,5 @@
 // lang__lifecycle__error__010.glt
-// expect error ER 0156
+// expect error ER 0155
 
 [nomovector] struct Invalid {
     move_constructor (Invalid* other) {

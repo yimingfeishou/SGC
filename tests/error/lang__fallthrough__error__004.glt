@@ -1,5 +1,5 @@
 // lang__fallthrough__error__004.glt
-// expect error ER 0150
+// expect error ER 0149
 
 int main() {
     fallthrough

@@ -1,0 +1,22 @@
+// lang__reflect__pass__018.glt
+// expect output
+// int
+// int
+// 3
+
+typealias int = Number
+
+generic ArrayBox<T, int N> {
+    struct Storage {
+        T data[N]
+    }
+}
+
+ArrayBox<int, 3>.Storage values = {{1, 2, 3}}
+
+int main() {
+    output(reflect<Number>.structure.underlying.typename, "\n")
+    output(reflect<ArrayBox<int, 3>.Storage>.structure.argument[0].type.typename, "\n")
+    output(reflect<ArrayBox<int, 3>.Storage>.structure.argument[1].value, "\n")
+    return 0
+}

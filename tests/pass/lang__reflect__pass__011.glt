@@ -1,0 +1,22 @@
+// lang__reflect__pass__011.glt
+// expect output
+// left=int
+// right=string
+
+struct Pair {
+    int left
+    string right
+}
+
+generic Describe<T: struct> {
+    void emit_parts() {
+        const for (int i = 0; i < reflect<T>.field_count; i++) {
+            output(reflect<T>.field_name[i], "=", reflect<T>.field_type[i], "\n")
+        }
+    }
+}
+
+int main() {
+    Describe<Pair>.emit_parts()
+    return 0
+}

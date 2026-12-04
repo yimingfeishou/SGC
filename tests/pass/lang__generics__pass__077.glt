@@ -1,7 +1,7 @@
 // lang__generics__pass__077.glt
 // expect exit 0
 
-guide "generics.glt"
+guide "generic.glt"
 
 sl::result_generic<int, int>.result g
 

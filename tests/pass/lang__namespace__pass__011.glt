@@ -7,7 +7,7 @@ namespace shapes {
         return 3
     }
 
-    generics Box<T> {
+    generic Box<T> {
         struct Box {
             T value
         }
@@ -27,7 +27,7 @@ namespace shapes {
 }
 
 addition namespace shapes {
-    generics Wrap<T> {
+    generic Wrap<T> {
         struct Wrap {
             T value
         }

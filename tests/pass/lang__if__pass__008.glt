@@ -2,7 +2,7 @@
 // expect output
 // 0 [] false
 
-generics Holder<T> {
+generic Holder<T> {
     struct Box {
         T value
 

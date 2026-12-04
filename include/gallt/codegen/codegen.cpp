@@ -40,11 +40,13 @@ namespace gallt {
     }
 
     std::string CodeGenerator::new_temp(const char* hint) {
-        return "%" + std::string(hint) + std::to_string(temp_counter_++);
+        return "%" + llvm_mangle_identifier(hint) +
+            std::to_string(temp_counter_++);
     }
 
     std::string CodeGenerator::new_label(const char* hint) {
-        return "blk_" + std::string(hint) + "_" + std::to_string(label_counter_++);
+        return "blk_" + llvm_mangle_identifier(hint) + "_" +
+            std::to_string(label_counter_++);
     }
 
     std::string CodeGenerator::emit_alloca(const std::string& type_text, const char* hint) {
@@ -121,7 +123,8 @@ namespace gallt {
         }
 
         return "%struct.gallt." +
-            (def != nullptr ? def->name : std::string("unknown"));
+            llvm_mangle_identifier(def != nullptr ? def->name
+                                                  : std::string("unknown"));
     }
 
     const AST::StructDefinition* CodeGenerator::lookup_struct_definition(
@@ -165,6 +168,7 @@ namespace gallt {
         case TypeKind::String: return "%struct.gallt.string";
         case TypeKind::File: return "ptr";
         case TypeKind::Void: return "void";
+        case TypeKind::Reflect: return "void";
         case TypeKind::Error: return "void";
         case TypeKind::Pointer:
         case TypeKind::Function:
@@ -251,7 +255,7 @@ namespace gallt {
     void CodeGenerator::collect_structs_in_statement(AST::Statement* stmt) {
         if (auto* st = dynamic_cast<AST::StructDefinition*>(stmt)) {
             if (struct_ir_names_.find(st) == struct_ir_names_.end()) {
-                std::string ir_name = st->name;
+                std::string ir_name = llvm_mangle_identifier(st->name);
                 bool used = false;
                 for (const auto& entry : struct_ir_names_) {
                     if (entry.second == ir_name) {
@@ -821,8 +825,10 @@ namespace gallt {
 
     std::string CodeGenerator::source_function_symbol(const std::string& name) const {
         if (name == "main") { return "@glt_main"; }
-        if (is_exported_function(name)) { return "@" + name; }
-        return "@glt_" + name;
+        if (is_exported_function(name)) {
+            return llvm_identifier_operand('@', name);
+        }
+        return llvm_mangled_operand('@', "glt_" + name);
     }
 
     bool CodeGenerator::aggregate_parameter_uses_pointer(const AST::Type& type) {
@@ -870,9 +876,12 @@ namespace gallt {
 
             std::string ret = llvm_type(ext->return_type);
             if (ext->return_type.kind == TypeKind::Function) { ret = "ptr"; }
-            std::string sig = ret + " @" + symbol + "(";
+            std::string sig = ret + " " +
+                llvm_identifier_operand('@', symbol) + "(";
             bool sret_declaration = gallt_abi_ && returns_via_sret(ext->return_type);
-            if (sret_declaration) { sig = "void @" + symbol + "(ptr"; }
+            if (sret_declaration) {
+                sig = "void " + llvm_identifier_operand('@', symbol) + "(ptr";
+            }
 
             for (size_t i = 0; i < ext->parameters.size(); ++i) {
                 if (i != 0 || sret_declaration) { sig += ", "; }
@@ -896,6 +905,9 @@ namespace gallt {
 
         for (const auto& top : program_->top_levels) {
             if (auto* var = dynamic_cast<AST::VariableDeclaration*>(top.get())) {
+                if (var->type.kind == TypeKind::Reflect) {
+                    continue;
+                }
                 require_lifecycle_functions(var->type);
                 const bool is_const = var->type.is_const ||
                     (var->type.kind == TypeKind::Array &&
@@ -934,7 +946,8 @@ namespace gallt {
 
         auto emit_definition = [&](AST::VariableDeclaration* var,
             const std::string& initializer) {
-            std::string address = "@glt_g_" + var->name;
+            std::string address =
+                llvm_mangled_operand('@', "glt_g_" + var->name);
             std::string type_text = llvm_type(var->type);
             std::string definition = address + " = " + module_local_prefix() +
                 "global " + type_text + " " + initializer;
@@ -970,6 +983,7 @@ namespace gallt {
         for (const auto& top : program_->top_levels) {
             auto* var = dynamic_cast<AST::VariableDeclaration*>(top.get());
             if (var == nullptr) { continue; }
+            if (var->type.kind == TypeKind::Reflect) { continue; }
 
             const bool is_const = var->type.is_const ||
                 (var->type.kind == TypeKind::Array &&
@@ -978,6 +992,13 @@ namespace gallt {
 
             if (is_const) {
                 if (var->initializer == nullptr) {
+                    if (var->constructed_by_lowering &&
+                        var->type.kind == TypeKind::Struct) {
+                        runtime_globals_.push_back(var);
+                        emit_definition(var, "zeroinitializer");
+                        continue;
+                    }
+
                     ConstantNumeric zero;
                     zero.is_float = var->type.is_floating();
                     constant_values_[var->name] = zero;
@@ -1042,18 +1063,22 @@ namespace gallt {
                     var->type.element_type &&
                     var->type.element_type->is_const);
             if (is_const && var->address_taken && var->initializer) {
+                const std::string address =
+                    llvm_mangled_operand('@', "glt_g_" + var->name);
                 if (!emit_constant_storage_initializer(var->initializer.get(),
-                    var->type, "@glt_g_" + var->name)) {
-                    emit_initializer_to_address(var, "@glt_g_" + var->name);
+                    var->type, address)) {
+                    emit_initializer_to_address(var, address);
                 }
             } else if (var->initializer) {
-                emit_initializer_to_address(var, "@glt_g_" + var->name);
+                emit_initializer_to_address(var,
+                    llvm_mangled_operand('@', "glt_g_" + var->name));
             } else if (!var->constructed_by_lowering &&
                 var->type.kind == TypeKind::Struct) {
                 AST::ArrayInitializer empty_init(var->location,
                     std::vector<std::unique_ptr<AST::Initializer>>{});
-                emit_struct_brace_initialization("@glt_g_" + var->name, var->type,
-                    &empty_init);
+                emit_struct_brace_initialization(
+                    llvm_mangled_operand('@', "glt_g_" + var->name),
+                    var->type, &empty_init);
             }
         }
 
@@ -1113,7 +1138,8 @@ namespace gallt {
                 destructible = def != nullptr && def->needs_destruction;
             }
             if (!destructible && !type_contains_string(var->type)) { continue; }
-            emit_destroy_string_at(var->type, "@glt_g_" + var->name);
+            emit_destroy_string_at(var->type,
+                llvm_mangled_operand('@', "glt_g_" + var->name));
         }
 
         emit_line("ret void");
@@ -1301,6 +1327,16 @@ namespace gallt {
     }
 
     void CodeGenerator::emit_function(AST::FunctionDefinition* func) {
+        bool reflect_signature =
+            func->return_type.contains(TypeKind::Reflect);
+        for (const AST::Type& parameter : func->parameters) {
+            reflect_signature = reflect_signature ||
+                parameter.contains(TypeKind::Reflect);
+        }
+        if (reflect_signature) {
+            return;
+        }
+
         scopes_.clear();
         cleanup_scopes_.clear();
         constant_scopes_.clear();
@@ -1350,16 +1386,18 @@ namespace gallt {
             std::string param_name = (i < func->param_names.size() && !func->param_names[i].empty())
                 ? func->param_names[i]
                 : "_arg" + std::to_string(i);
-            header += " %" + param_name;
+            header += " %" + llvm_mangle_identifier(param_name);
         }
 
         std::string pack_name;
         if (variadic) {
             pack_name = func->param_names.back();
+            const std::string ir_pack_name =
+                llvm_mangle_identifier(pack_name);
             if (header_has_parameter) { header += ", "; }
             header_has_parameter = true;
-            header += "ptr %" + pack_name + "$data";
-            header += ", i32 %" + pack_name + "$len";
+            header += "ptr %" + ir_pack_name + "$data";
+            header += ", i32 %" + ir_pack_name + "$len";
         }
 
         header += ") {";
@@ -1381,7 +1419,8 @@ namespace gallt {
                 ? func->param_names[i]
                 : "_arg" + std::to_string(i);
             std::string type_text = llvm_type(func->parameters[i]);
-            std::string incoming = "%" + param_name;
+            std::string incoming =
+                "%" + llvm_mangle_identifier(param_name);
             const AST::Type& param_type = func->parameters[i];
             const bool caller_constructed = aggregate_parameter_uses_pointer(param_type);
             std::string address = caller_constructed
@@ -1407,8 +1446,12 @@ namespace gallt {
             require_lifecycle_functions(pack.element);
             pack.data_slot = emit_alloca("ptr", "packdata");
             pack.length_slot = emit_alloca("i32", "packlen");
-            emit_line("store ptr %" + pack_name + "$data, ptr " + pack.data_slot);
-            emit_line("store i32 %" + pack_name + "$len, ptr " + pack.length_slot);
+            const std::string ir_pack_name =
+                llvm_mangle_identifier(pack_name);
+            emit_line("store ptr %" + ir_pack_name + "$data, ptr " +
+                pack.data_slot);
+            emit_line("store i32 %" + ir_pack_name + "$len, ptr " +
+                pack.length_slot);
             variadic_locals_.push_back(std::move(pack));
         }
 

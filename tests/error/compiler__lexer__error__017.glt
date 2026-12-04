@@ -1,0 +1,7 @@
+// compiler__lexer__error__017.glt
+// expect error ER 0019
+
+int main() {
+    int ١数值 = 1
+    return 0
+}

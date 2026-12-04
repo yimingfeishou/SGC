@@ -1,0 +1,8 @@
+// lang__reflect__error__001.glt
+// expect error ER 0074
+
+const reflect invalid = reflect<int
+
+int main() {
+    return 0
+}

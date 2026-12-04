@@ -387,7 +387,7 @@ namespace gallt {
     }
 
     bool CodeGenerator::type_needs_cleanup(const AST::Type& type) {
-        if (type_contains_string(type)) { return true; }
+        if (type.kind == TypeKind::String) { return true; }
 
         if (type.kind == TypeKind::Array && type.element_type) {
             return type_needs_cleanup(*type.element_type);
@@ -396,7 +396,8 @@ namespace gallt {
         if (type.kind == TypeKind::Struct) {
             const AST::StructDefinition* def =
                 lookup_struct_definition(type.struct_name);
-            return def != nullptr && def->needs_destruction;
+            if (def == nullptr || def->no_dtor) { return false; }
+            return type_contains_string(type) || def->needs_destruction;
         }
 
         return false;
@@ -705,8 +706,8 @@ namespace gallt {
 
         const bool two_parameters = kind != LifecycleKind::Constructor &&
             kind != LifecycleKind::Destructor;
-        std::string header = "define " + module_local_prefix() + "void @glt_" +
-            name + "(ptr %this";
+        std::string header = "define " + module_local_prefix() + "void " +
+            llvm_mangled_operand('@', "glt_" + name) + "(ptr %this";
         if (two_parameters) { header += ", ptr %source"; }
         header += ") {";
         emit_line(header);

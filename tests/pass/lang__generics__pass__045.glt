@@ -2,7 +2,7 @@
 // expect output
 // 2
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int tag() {
         return N
     }

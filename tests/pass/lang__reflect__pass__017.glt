@@ -1,0 +1,14 @@
+// lang__reflect__pass__017.glt
+// expect output
+// false
+// string
+//
+// void
+
+int main() {
+    output(reflect<void(string text)*>.structure.pointee.structure.parameter[0].has_stable_name, "\n")
+    output(reflect<void(string text)*>.structure.pointee.structure.parameter[0].type.typename, "\n")
+    output(reflect<void(string)*>.structure.pointee.structure.parameter[0].name, "\n")
+    output(reflect<void(string text)*>.structure.pointee.structure.result.typename, "\n")
+    return 0
+}

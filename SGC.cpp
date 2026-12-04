@@ -6,12 +6,10 @@
 #include <string>
 #include <vector>
 
-const std::string VERSION = "0.5.0-1112 Preview";
-
 namespace gallt {
 
     void print_startup_banner() {
-        std::cout << "Standard Gallt Compiler " << VERSION << "\n";
+        std::cout << "Standard Gallt Compiler " << kCompilerVersion << "\n";
         std::cout << "Project repository address: https://github.com/yimingfeishou/SGC\n";
         std::cout << "Copyright (c) Yimingfeishou\n\n";
     }

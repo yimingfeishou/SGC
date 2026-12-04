@@ -6,6 +6,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <functional>
+#include <iomanip>
+#include <limits>
+#include <set>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -25,13 +29,24 @@ namespace gallt {
             return stmt;
         }
 
+        if (at_const_for_statement()) {
+            auto stmt = parse_for_statement(true, true);
+            return stmt;
+        }
+
         return nullptr;
     }
 
     std::unique_ptr<Statement> Parser::parse_generic_member_item() {
         if (current_.type == TokenType::Keyword_Emit ||
-            at_const_if_statement()) {
+            at_const_if_statement() ||
+            at_const_for_statement()) {
             return parse_generic_compile_time_item();
+        }
+
+        if (at_const_break_statement() ||
+            at_const_continue_statement()) {
+            return parse_statement();
         }
 
         if (current_.type == TokenType::Keyword_Struct ||
@@ -59,6 +74,7 @@ namespace gallt {
         if (!expect(TokenType::LeftBrace, "expected '{' to start block")) {
             return nullptr;
         }
+        DeclarationScopeGuard declaration_scope(*this);
 
         auto block = std::make_unique<Block>(loc,
             std::vector<std::unique_ptr<Statement>>{});
@@ -73,10 +89,12 @@ namespace gallt {
             }
 
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
                 continue;
             }
 
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
             std::unique_ptr<Statement> item = parse_generic_member_item();
 
             if (item != nullptr) {
@@ -87,8 +105,10 @@ namespace gallt {
             if (!in_error_recovery_) {
                 report_error(ErrorCode::ExpressionSyntaxError,
                     "failed to parse declaration in block");
-                synchronize();
             }
+            synchronize(RecoveryContext::TopLevel);
+            ensure_progress(start);
+            block->statements.push_back(make_error_statement(start_loc));
         }
 
         if (!expect(TokenType::RightBrace, "expected '}' to close block")) {
@@ -99,165 +119,116 @@ namespace gallt {
         return block;
     }
 
-    bool Parser::generic_param_list_is_primary_shaped() const {
-        if (current_.type != TokenType::Less) { return true; }
-        std::size_t i = 1;
-        if (lookahead_type(i) == TokenType::Greater) {
-            return true;
+    std::string Parser::qualified_generic_name(const std::string& name) const {
+        std::string qualified;
+        for (const std::string& part : namespace_path_) {
+            qualified += part;
+            qualified += "::";
         }
+        qualified += name;
+        return qualified;
+    }
 
-        for (;;) {
-            TokenType first = lookahead_type(i);
-            TokenType second = lookahead_type(i + 1);
-            bool first_ident = first == TokenType::Identifier;
-            bool first_type_keyword = is_type_start_keyword(first);
-
-            if (first_ident) {
-                if (second == TokenType::Identifier) {
-                    i += 2;
-                } else if (second == TokenType::Ellipsis) {
-                    i += 2;
-
-                    if (lookahead_type(i) == TokenType::Identifier) {
-                        ++i;
-                    } else if (lookahead_type(i) == TokenType::Colon) {
-                        i += 1;
-                        int depth = 0;
-
-                        for (;;) {
-                            TokenType t = lookahead_type(i);
-                            if (t == TokenType::EndOfFile) { return false; }
-                            if (t == TokenType::Less) { ++depth; ++i; continue; }
-                            if (t == TokenType::Greater) {
-                                if (depth == 0) { break; }
-                                --depth; ++i; continue;
-                            }
-                            if (t == TokenType::Comma && depth == 0) { break; }
-                            ++i;
-                        }
-                    }
-                } else if (second == TokenType::Colon) {
-                    i += 2;
-                    int depth = 0;
-
-                    for (;;) {
-                        TokenType t = lookahead_type(i);
-                        if (t == TokenType::EndOfFile) { return false; }
-                        if (t == TokenType::Less) { ++depth; ++i; continue; }
-                        if (t == TokenType::Greater) {
-                            if (depth == 0) { break; }
-                            --depth; ++i; continue;
-                        }
-                        if (t == TokenType::Comma && depth == 0) { break; }
-                        ++i;
-                    }
-                } else {
-                    TokenType after_param = lookahead_type(i + 1);
-
-                    if (after_param != TokenType::Comma && after_param != TokenType::Greater) {
-                        return false;
-                    }
-
-                    i += 1;
-                }
-            } else if (first_type_keyword && second == TokenType::Identifier) {
-                i += 2;
-            } else if (first_type_keyword && second == TokenType::Ellipsis) {
-                i += 2;
-                if (lookahead_type(i) != TokenType::Identifier) { return false; }
-                ++i;
-            } else {
-                return false;
-            }
-            TokenType separator = lookahead_type(i);
-            if (separator == TokenType::Comma) {
-                ++i;
-                continue;
-            }
-
-            if (separator == TokenType::Greater) {
-                return true;
-            }
-
+    bool Parser::starts_generic_reference() const {
+        if (current_.type != TokenType::Identifier) {
             return false;
         }
+
+        std::size_t index = 1;
+        std::vector<std::string> path{ std::string(current_.lexeme) };
+        while (lookahead_type(index) == TokenType::ColonColon &&
+            lookahead_type(index + 1) == TokenType::Identifier) {
+            path.push_back(std::string(lookahead(index + 1).lexeme));
+            index += 2;
+        }
+        if (lookahead_type(index) != TokenType::Less ||
+            declared_name_kind(path) == DeclaredNameKind::Value) {
+            return false;
+        }
+        return true;
     }
 
-    std::size_t Parser::scan_generic_instantiation_end() const {
-        if (current_.type != TokenType::Identifier) { return std::string::npos; }
-        std::size_t i = 1;
-        while (lookahead_type(i) == TokenType::ColonColon &&
-            lookahead_type(i + 1) == TokenType::Identifier) {
-            i += 2;
+    bool Parser::try_parse_generic_reference(GenericRef& out,
+        bool parse_member) {
+        if (!starts_generic_reference()) {
+            return false;
         }
-        if (lookahead_type(i) != TokenType::Less) { return std::string::npos; }
 
-        int depth = 0;
-        for (;; ++i) {
-            TokenType t = lookahead_type(i);
-            switch (t) {
-            case TokenType::Less:
-                ++depth;
-                break;
-            case TokenType::Greater:
-                --depth;
-                if (depth == 0) {
-                    return i + 1;
-                }
-                break;
-            case TokenType::Identifier:
-            case TokenType::Keyword_Int:
-            case TokenType::Keyword_Lint:
-            case TokenType::Keyword_Sint:
-            case TokenType::Keyword_Uint:
-            case TokenType::Keyword_Luint:
-            case TokenType::Keyword_Suint:
-            case TokenType::Keyword_Float:
-            case TokenType::Keyword_Double:
-            case TokenType::Keyword_Char:
-            case TokenType::Keyword_Uchar:
-            case TokenType::Keyword_Bool:
-            case TokenType::Keyword_String:
-            case TokenType::Keyword_File:
-            case TokenType::Keyword_Void:
-            case TokenType::Keyword_Const:
-            case TokenType::Keyword_Cast:
-            case TokenType::Keyword_Bitcopy:
-            case TokenType::IntegerLiteral:
-            case TokenType::FloatLiteral:
-            case TokenType::CharLiteral:
-            case TokenType::BoolLiteral:
-            case TokenType::StringLiteral:
-            case TokenType::Star:
-            case TokenType::Comma:
-            case TokenType::LeftBracket:
-            case TokenType::RightBracket:
-            case TokenType::LeftParen:
-            case TokenType::RightParen:
-            case TokenType::Plus:
-            case TokenType::Minus:
-            case TokenType::Slash:
-            case TokenType::Percent:
+        const ParseCheckpoint checkpoint = save_parse_checkpoint();
+        silent_diagnostics_ = true;
+        silent_failure_ = false;
+        silent_parameter_committed_ = false;
+        silent_declaration_error_ = false;
+        generic_argument_recovered_ = false;
+
+        const std::string name(current_.lexeme);
+        GenericRef parsed = parse_generic_reference(name, parse_member);
+        const bool parsed_ok = !silent_failure_ ||
+            generic_argument_recovered_;
+
+        silent_diagnostics_ = checkpoint.silent_diagnostics;
+        silent_failure_ = checkpoint.silent_failure;
+        silent_parameter_committed_ =
+            checkpoint.silent_parameter_committed;
+        silent_declaration_error_ =
+            checkpoint.silent_declaration_error;
+        generic_argument_recovered_ =
+            checkpoint.generic_argument_recovered;
+
+        if (!parsed_ok) {
+            restore_parse_checkpoint(checkpoint);
+            return false;
+        }
+
+        out = std::move(parsed);
+        return true;
+    }
+
+    std::size_t Parser::scan_generic_instantiation_end() {
+        const std::size_t start = mark();
+        const std::size_t after =
+            scan_generic_instantiation_end_at(start);
+        if (after == std::string::npos) {
+            return std::string::npos;
+        }
+        return after - start;
+    }
+
+    std::size_t Parser::scan_generic_instantiation_end_at(
+        std::size_t index) {
+        const ParseCheckpoint checkpoint = save_parse_checkpoint();
+        reset_to(index);
+        GenericRef ref;
+        if (!try_parse_generic_reference(ref, false)) {
+            restore_parse_checkpoint(checkpoint);
+            return std::string::npos;
+        }
+
+        const std::size_t after = mark();
+        restore_parse_checkpoint(checkpoint);
+        return after;
+    }
+
+    bool Parser::looks_like_generic_instantiation(
+        bool allow_type_suffix_terminators) {
+        const std::size_t start = mark();
+        GenericRef ref;
+        if (!try_parse_generic_reference(ref, false)) {
+            return false;
+        }
+
+        const std::size_t after = mark() - start;
+        reset_to(start);
+        if (allow_type_suffix_terminators) {
+            switch (lookahead_type(after)) {
+            case TokenType::Assign:
             case TokenType::Power:
-            case TokenType::Pipe:
-            case TokenType::Caret:
-            case TokenType::Tilde:
-            case TokenType::Question:
-            case TokenType::Colon:
-            case TokenType::Dot:
-            case TokenType::ColonColon:
-            case TokenType::Ellipsis:
-                break;
-
+            case TokenType::LeftParen:
+                return true;
             default:
-                return std::string::npos;
+                break;
             }
         }
-    }
-
-    bool Parser::looks_like_generic_instantiation() const {
-        std::size_t after = scan_generic_instantiation_end();
-        if (after == std::string::npos) { return false; }
         if (lookahead_type(after) == TokenType::Power) {
             return declaration_name_after_pointer_suffix(after);
         }
@@ -281,6 +252,42 @@ namespace gallt {
         }
     }
 
+    bool Parser::starts_compile_time_operand(TokenType type) {
+        switch (type) {
+        case TokenType::IntegerLiteral:
+        case TokenType::FloatLiteral:
+        case TokenType::CharLiteral:
+        case TokenType::StringLiteral:
+        case TokenType::BoolLiteral:
+        case TokenType::Identifier:
+        case TokenType::LeftParen:
+        case TokenType::Minus:
+        case TokenType::Plus:
+        case TokenType::LogicalNot:
+        case TokenType::Tilde:
+        case TokenType::AddressOf:
+        case TokenType::Keyword_Null:
+        case TokenType::Keyword_Int:
+        case TokenType::Keyword_Lint:
+        case TokenType::Keyword_Sint:
+        case TokenType::Keyword_Uint:
+        case TokenType::Keyword_Luint:
+        case TokenType::Keyword_Suint:
+        case TokenType::Keyword_Float:
+        case TokenType::Keyword_Double:
+        case TokenType::Keyword_Char:
+        case TokenType::Keyword_Uchar:
+        case TokenType::Keyword_Bool:
+        case TokenType::Keyword_String:
+        case TokenType::Keyword_Cast:
+        case TokenType::Keyword_Bitcopy:
+        case TokenType::Keyword_Reflect:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     std::unique_ptr<Expression> Parser::parse_compile_time_expression() {
         auto parse_primary_ct = [&]() -> std::unique_ptr<Expression> {
             SourceLocation loc = current_location();
@@ -294,6 +301,14 @@ namespace gallt {
                 advance();
                 return std::make_unique<PrimaryExpression>(loc, lit);
             }
+
+            case TokenType::Keyword_Null: {
+                advance();
+                return PrimaryExpression::make_null(loc);
+            }
+
+            case TokenType::Keyword_Reflect:
+                return parse_reflect_expression();
 
             case TokenType::LeftParen: {
                 advance();
@@ -319,23 +334,10 @@ namespace gallt {
                     advance();
                     advance();
                     std::unique_ptr<Expression> arg;
-                    TokenType arg_start = current_.type;
-                    bool type_name_argument = is_builtin_type_keyword(arg_start);
-
-                    if (!type_name_argument && arg_start == TokenType::Identifier &&
-                        lookahead_type(1) == TokenType::RightParen) {
-                        const std::string text(current_.lexeme);
-                        const bool known_type =
-                            declared_type_names_.find(text) != declared_type_names_.end();
-                        const bool known_value =
-                            declared_value_names_.find(text) != declared_value_names_.end();
-                        type_name_argument = known_type && !known_value;
-                    }
-
-                    if (type_name_argument) {
-                        std::string type_text(current_.lexeme);
-                        advance();
-                        arg = std::make_unique<PrimaryExpression>(loc, type_text);
+                    Type layout_type;
+                    if (try_parse_size_align_type_argument(layout_type)) {
+                        arg = PrimaryExpression::make_layout_type(loc,
+                            std::move(layout_type));
                     } else {
                         arg = parse_compile_time_expression();
                     }
@@ -454,12 +456,91 @@ namespace gallt {
                 return nullptr;
             }
         };
+        std::function<std::unique_ptr<Expression>()> parse_postfix_ct =
+            [&]() -> std::unique_ptr<Expression> {
+            auto expression = parse_primary_ct();
+            if (expression == nullptr) {
+                return nullptr;
+            }
+
+            for (;;) {
+                if (current_.type == TokenType::LeftBracket) {
+                    SourceLocation loc = current_location();
+                    advance();
+                    auto index = parse_compile_time_expression();
+                    if (index == nullptr ||
+                        !expect(TokenType::RightBracket,
+                            "expected ']' in compile-time subscript")) {
+                        return nullptr;
+                    }
+                    expression = std::make_unique<PostfixExpression>(
+                        loc, std::move(expression),
+                        PostfixExpression::Operator::Subscript,
+                        std::move(index));
+                    continue;
+                }
+
+                if (current_.type == TokenType::Dot &&
+                    lookahead_type(1) == TokenType::Identifier) {
+                    SourceLocation loc = current_location();
+                    advance();
+                    std::string member(current_.lexeme);
+                    advance();
+                    expression = std::make_unique<PostfixExpression>(
+                        loc, std::move(expression),
+                        PostfixExpression::Operator::Dot,
+                        nullptr,
+                        std::vector<std::unique_ptr<Expression>>{},
+                        AST::Type::make_void(), member);
+                    continue;
+                }
+
+                if (current_.type == TokenType::LeftParen) {
+                    SourceLocation loc = current_location();
+                    advance();
+                    std::vector<std::unique_ptr<Expression>> arguments;
+
+                    if (current_.type != TokenType::RightParen) {
+                        for (;;) {
+                            auto argument = parse_compile_time_expression();
+                            if (argument == nullptr) {
+                                return nullptr;
+                            }
+                            arguments.push_back(std::move(argument));
+
+                            if (current_.type == TokenType::Comma) {
+                                advance();
+                                continue;
+                            }
+
+                            break;
+                        }
+                    }
+
+                    if (!expect(TokenType::RightParen,
+                        "expected ')' after compile-time call arguments")) {
+                        return nullptr;
+                    }
+
+                    expression = std::make_unique<PostfixExpression>(
+                        loc, std::move(expression),
+                        PostfixExpression::Operator::FunctionCall,
+                        nullptr, std::move(arguments));
+                    continue;
+                }
+
+                break;
+            }
+
+            return expression;
+        };
         std::function<std::unique_ptr<Expression>()> parse_unary_ct =
             [&]() -> std::unique_ptr<Expression> {
             SourceLocation loc = current_location();
             if (current_.type == TokenType::Minus || current_.type == TokenType::Plus ||
                 current_.type == TokenType::LogicalNot ||
-                current_.type == TokenType::Tilde) {
+                current_.type == TokenType::Tilde ||
+                current_.type == TokenType::AddressOf) {
                 UnaryExpression::Operator op = UnaryExpression::Operator::UnaryPlus;
                 if (current_.type == TokenType::Minus) {
                     op = UnaryExpression::Operator::UnaryMinus;
@@ -467,6 +548,8 @@ namespace gallt {
                     op = UnaryExpression::Operator::LogicalNot;
                 } else if (current_.type == TokenType::Tilde) {
                     op = UnaryExpression::Operator::BitwiseNot;
+                } else if (current_.type == TokenType::AddressOf) {
+                    op = UnaryExpression::Operator::AddressOf;
                 }
                 advance();
                 auto operand = parse_unary_ct();
@@ -475,7 +558,7 @@ namespace gallt {
                 return std::make_unique<UnaryExpression>(loc, op, std::move(operand));
             }
 
-            return parse_primary_ct();
+            return parse_postfix_ct();
         };
         std::function<std::unique_ptr<Expression>()> parse_mul =
             [&]() -> std::unique_ptr<Expression> {
@@ -534,61 +617,47 @@ namespace gallt {
             return value;
         };
         auto greater_is_comparison = [&]() -> bool {
-            if (current_.type != TokenType::Greater) { return false; }
-            if (generic_argument_depth_ > 0) { return false; }
-            switch (lookahead_type(1)) {
-            case TokenType::IntegerLiteral:
-            case TokenType::FloatLiteral:
-            case TokenType::CharLiteral:
-            case TokenType::StringLiteral:
-            case TokenType::BoolLiteral:
-            case TokenType::Identifier:
-            case TokenType::LeftParen:
-            case TokenType::Keyword_Int:
-            case TokenType::Keyword_Lint:
-            case TokenType::Keyword_Sint:
-            case TokenType::Keyword_Uint:
-            case TokenType::Keyword_Luint:
-            case TokenType::Keyword_Suint:
-            case TokenType::Keyword_Float:
-            case TokenType::Keyword_Double:
-            case TokenType::Keyword_Char:
-            case TokenType::Keyword_Uchar:
-            case TokenType::Keyword_Bool:
-            case TokenType::Keyword_String:
-                return true;
-            default:
+            if (current_.type != TokenType::Greater ||
+                !starts_compile_time_operand(lookahead_type(1))) {
                 return false;
             }
-        };
-        auto constant_operand_start = [&](TokenType t) -> bool {
-            switch (t) {
-            case TokenType::IntegerLiteral:
-            case TokenType::FloatLiteral:
-            case TokenType::CharLiteral:
-            case TokenType::StringLiteral:
-            case TokenType::BoolLiteral:
-            case TokenType::Identifier:
-            case TokenType::LeftParen:
-            case TokenType::Minus:
-            case TokenType::Plus:
-            case TokenType::LogicalNot:
-            case TokenType::Tilde:
-            case TokenType::Keyword_Int:
-            case TokenType::Keyword_Lint:
-            case TokenType::Keyword_Sint:
-            case TokenType::Keyword_Uint:
-            case TokenType::Keyword_Luint:
-            case TokenType::Keyword_Suint:
-            case TokenType::Keyword_Float:
-            case TokenType::Keyword_Double:
-            case TokenType::Keyword_Char:
-            case TokenType::Keyword_Uchar:
-            case TokenType::Keyword_Bool:
-            case TokenType::Keyword_String:
+            if (generic_argument_depth_ == 0) {
                 return true;
-            default:
-                return false;
+            }
+
+            int paren_depth = 0;
+            int bracket_depth = 0;
+            int brace_depth = 0;
+            for (std::size_t index = 1;; ++index) {
+                const TokenType type = lookahead_type(index);
+                if (type == TokenType::EndOfFile ||
+                    type == TokenType::Newline ||
+                    type == TokenType::Semicolon) {
+                    return false;
+                }
+                if (paren_depth == 0 && bracket_depth == 0 &&
+                    brace_depth == 0 && type == TokenType::Comma) {
+                    return false;
+                }
+                if (type == TokenType::Greater) {
+                    return true;
+                }
+                if (type == TokenType::LeftParen) {
+                    ++paren_depth;
+                } else if (type == TokenType::RightParen &&
+                    paren_depth > 0) {
+                    --paren_depth;
+                } else if (type == TokenType::LeftBracket) {
+                    ++bracket_depth;
+                } else if (type == TokenType::RightBracket &&
+                    bracket_depth > 0) {
+                    --bracket_depth;
+                } else if (type == TokenType::LeftBrace) {
+                    ++brace_depth;
+                } else if (type == TokenType::RightBrace &&
+                    brace_depth > 0) {
+                    --brace_depth;
+                }
             }
         };
 
@@ -602,7 +671,7 @@ namespace gallt {
                 return false;
             }
 
-            return constant_operand_start(lookahead_type(2));
+            return starts_compile_time_operand(lookahead_type(2));
         };
         std::function<std::unique_ptr<Expression>()> parse_shift_ct =
             [&]() -> std::unique_ptr<Expression> {
@@ -704,7 +773,15 @@ namespace gallt {
             return value;
         };
         auto value = parse_logical_and_ct();
-        if (!value) { return nullptr; }
+        if (!value) {
+            if (!in_error_recovery_) {
+                report_error(ErrorCode::GenericNonTypeArgNotConstant,
+                    "expected compile-time constant expression");
+            }
+            const SourceLocation error_loc = current_location();
+            synchronize(RecoveryContext::GenericArguments);
+            return make_error_expression(error_loc);
+        }
 
         while (current_.type == TokenType::LogicalOr) {
             SourceLocation loc = current_location();
@@ -761,12 +838,48 @@ namespace gallt {
             bool parsed_type = false;
             TokenType tt = current_.type;
               bool type_start = (is_builtin_or_void_type_keyword(tt) ||
+                  tt == TokenType::Keyword_Const ||
                   tt == TokenType::Identifier);
+              if (tt == TokenType::Identifier) {
+                  const std::string name(current_.lexeme);
+                  const bool value_accessor =
+                      lookahead_type(1) == TokenType::LeftBracket ||
+                      lookahead_type(1) == TokenType::Dot;
+                  for (auto it = generic_non_type_parameter_scopes_.rbegin();
+                      it != generic_non_type_parameter_scopes_.rend(); ++it) {
+                      if (value_accessor && it->count(name) != 0) {
+                          type_start = false;
+                          break;
+                      }
+                  }
+              }
               const bool single_bare_identifier = tt == TokenType::Identifier &&
                   (lookahead_type(1) == TokenType::Comma ||
                       lookahead_type(1) == TokenType::Greater);
+              bool qualified_value = false;
+              if (tt == TokenType::Identifier &&
+                  lookahead_type(1) == TokenType::ColonColon) {
+                  std::size_t index = 1;
+                  std::vector<std::string> path{
+                      std::string(current_.lexeme) };
+                  while (lookahead_type(index) == TokenType::ColonColon &&
+                      lookahead_type(index + 1) ==
+                          TokenType::Identifier) {
+                      path.push_back(std::string(
+                          lookahead(index + 1).lexeme));
+                      index += 2;
+                  }
+                  qualified_value =
+                      lookahead_type(index) != TokenType::Less &&
+                      declared_name_kind(path) ==
+                          DeclaredNameKind::Value;
+              }
               if (single_bare_identifier &&
-                  declared_value_names_.count(std::string(current_.lexeme)) != 0) {
+                  declared_name_kind(current_.lexeme) ==
+                      DeclaredNameKind::Value) {
+                  type_start = false;
+              }
+              if (qualified_value) {
                   type_start = false;
               }
 
@@ -792,21 +905,36 @@ namespace gallt {
             if (type_start) {
                 std::size_t m = mark();
                 Type t = parse_type(true, false);
+                bool declarator_suffix =
+                    current_.type == TokenType::LeftBracket;
 
-                while (current_.type == TokenType::LeftBracket) {
-                    advance();
-                    std::optional<std::size_t> size = std::nullopt;
+                if (current_.type == TokenType::LeftParen) {
+                    std::size_t suffix_index = 0;
+                    int suffix_depth = 0;
 
-                    if (current_.type == TokenType::IntegerLiteral) {
-                        size = try_parse_integer_literal();
-                        advance();
+                    while (lookahead_type(suffix_index) !=
+                        TokenType::EndOfFile) {
+                        const TokenType token =
+                            lookahead_type(suffix_index);
+                        if (token == TokenType::LeftParen) {
+                            ++suffix_depth;
+                        } else if (token == TokenType::RightParen) {
+                            --suffix_depth;
+                            if (suffix_depth == 0) {
+                                ++suffix_index;
+                                break;
+                            }
+                        }
+                        ++suffix_index;
                     }
 
-                    if (!expect(TokenType::RightBracket, "expected ']' in array type argument")) {
-                        break;
-                    }
+                    declarator_suffix =
+                        lookahead_type(suffix_index) ==
+                        TokenType::Star;
+                }
 
-                    t = Type::make_array(std::make_shared<Type>(std::move(t)), size);
+                if (declarator_suffix) {
+                    t = finish_declarator_type(std::move(t), false);
                 }
 
                 if ((current_.type == TokenType::Comma || current_.type == TokenType::Greater) &&
@@ -835,12 +963,38 @@ namespace gallt {
                 if (expr) {
                     arg.expression = std::shared_ptr<Expression>(expr.release());
                     if (auto* prim = dynamic_cast<PrimaryExpression*>(arg.expression.get())) {
-                        if (prim->kind == PrimaryExpression::Kind::Literal &&
-                            prim->literal_token.type == TokenType::StringLiteral) {
-                            arg.constant_actual_type = Type::make_string();
-                            arg.is_string_constant = true;
-                            arg.string_constant = unquote_string(prim->literal_token.lexeme);
-                            arg.text = arg.normalize();
+                        if (prim->kind == PrimaryExpression::Kind::Literal) {
+                            switch (prim->literal_token.type) {
+                            case TokenType::IntegerLiteral:
+                                arg.constant_actual_type =
+                                    Type::integer_literal_type(
+                                        prim->literal_token.lexeme);
+                                break;
+                            case TokenType::FloatLiteral:
+                                arg.constant_actual_type =
+                                    Type::float_literal_type(
+                                        prim->literal_token.lexeme);
+                                break;
+                            case TokenType::CharLiteral:
+                                arg.constant_actual_type = Type::make_char();
+                                break;
+                            case TokenType::BoolLiteral:
+                                arg.constant_actual_type = Type::make_bool();
+                                break;
+                            case TokenType::StringLiteral:
+                                arg.constant_actual_type = Type::make_string();
+                                arg.is_string_constant = true;
+                                arg.string_constant =
+                                    unquote_string(
+                                        prim->literal_token.lexeme);
+                                break;
+                            default:
+                                break;
+                            }
+
+                            if (arg.is_string_constant) {
+                                arg.text = arg.normalize();
+                            }
                         }
                     }
 
@@ -863,20 +1017,33 @@ namespace gallt {
                         if (prim->kind == PrimaryExpression::Kind::Identifier) {
                             arg.text = prim->identifier;
                         } else {
-                            arg.text = compile_time_expr_text(arg.expression.get());
+                            arg.text = AST::expression_text(arg.expression.get());
                         }
                     } else {
-                        arg.text = compile_time_expr_text(arg.expression.get());
+                        arg.text = AST::expression_text(arg.expression.get());
                     }
 
                     if (!ok && contains_call_expression(arg.expression.get())) {
                         arg.expression_constant = true;
                     }
 
-                    if (current_.type != TokenType::Comma && current_.type != TokenType::Greater) {
+                    if (current_.type != TokenType::Comma &&
+                        current_.type != TokenType::Greater &&
+                        !in_error_recovery_) {
                         report_error_template(ErrorCode::GenericNonTypeArgNotConstant,
                             { arg.text });
                     }
+                }
+            }
+
+            if (arg.source_text.empty()) {
+                if (arg.is_type) {
+                    arg.source_text = arg.type.to_source_string();
+                } else if (arg.expression != nullptr) {
+                    arg.source_text =
+                        AST::expression_text(arg.expression.get());
+                } else {
+                    arg.source_text = arg.display_text();
                 }
             }
 
@@ -888,13 +1055,38 @@ namespace gallt {
                 continue;
             }
 
+            if (current_.type != TokenType::Greater) {
+                if (!in_error_recovery_) {
+                    report_error(ErrorCode::ExpressionSyntaxError,
+                        "expected ',' or '>' in generic argument list");
+                }
+                const bool recovered =
+                    recover_generic_argument_list();
+                if (silent_diagnostics_ && recovered) {
+                    generic_argument_recovered_ = true;
+                }
+                return args;
+            }
             break;
         } while (true);
-        expect(TokenType::Greater, "expected '>' to close generic argument list");
+        if (current_.type != TokenType::Greater) {
+            if (!in_error_recovery_) {
+                report_error(ErrorCode::ExpressionSyntaxError,
+                    "expected '>' to close generic argument list");
+            }
+            const bool recovered =
+                recover_generic_argument_list();
+            if (silent_diagnostics_ && recovered) {
+                generic_argument_recovered_ = true;
+            }
+            return args;
+        }
+        advance();
         return args;
     }
 
-    GenericRef Parser::parse_generic_reference(std::string_view name) {
+    GenericRef Parser::parse_generic_reference(std::string_view name,
+        bool parse_member) {
         GenericRef ref;
         ref.location = current_location();
         ref.generic_name = std::string(name);
@@ -912,10 +1104,18 @@ namespace gallt {
 
         ref.arguments = parse_generic_arguments();
 
-        if (current_.type == TokenType::Dot || current_.type == TokenType::ColonColon) {
-            ref.member_scope_access = (current_.type == TokenType::ColonColon);
-            std::string_view separator =
-                ref.member_scope_access ? std::string_view("::") : std::string_view(".");
+        if (parse_member && current_.type == TokenType::ColonColon) {
+            report_error_template(ErrorCode::ExpectedToken,
+                { "semicolon or newline" });
+            advance();
+
+            if (current_.type == TokenType::Identifier) {
+                advance();
+            }
+            return ref;
+        }
+
+        if (parse_member && current_.type == TokenType::Dot) {
             advance();
 
             if (current_.type == TokenType::Identifier) {
@@ -923,8 +1123,7 @@ namespace gallt {
                 advance();
             } else {
                 report_error(ErrorCode::ExpressionSyntaxError,
-                    "expected member identifier after '" + std::string(separator) +
-                    "' in generic reference");
+                    "expected member identifier after '.' in generic reference");
             }
         }
 
@@ -1018,79 +1217,221 @@ namespace gallt {
         }
     }
 
-    std::unique_ptr<TopLevel> Parser::parse_generic_definition() {
-        SourceLocation loc = current_location();
-        expect(TokenType::Keyword_Generics, "expected 'generics'");
-        std::string name;
-        if (!check_identifier_name(name, "generic name after 'generics'")) {
-            return nullptr;
-        }
-        bool primary_shaped = generic_param_list_is_primary_shaped();
-        if (!expect(TokenType::Less, "expected '<' after generic name")) {
-            return nullptr;
-        }
+    bool Parser::parse_generic_arguments(GenericDefinition* def,
+        bool parse_as_pattern) {
+        def->parameters.clear();
+        def->patterns.clear();
+        auto parse_type_default = [&](GenericParameter& param) -> bool {
+            if (current_.type != TokenType::Assign) { return true; }
+            if (param.is_pack) {
+                report_error(
+                    ErrorCode::VariadicParameterDefaultArgument,
+                    "a generic parameter pack may not declare a default argument");
+                return false;
+            }
 
-        bool is_specialization = seen_generics_.count(name) != 0 || !primary_shaped;
-        auto def = std::make_unique<GenericDefinition>(loc, name);
-        def->is_specialization = is_specialization;
-        def->primary_shaped = primary_shaped;
-        seen_generics_.insert(name);
+            advance();
+            Type default_type = parse_type(false, true);
 
+            while (current_.type == TokenType::LeftBracket) {
+                SourceLocation bracket_loc = current_.location;
+                advance();
+                std::optional<std::size_t> size;
+
+                if (current_.type != TokenType::RightBracket) {
+                    auto size_expr = parse_compile_time_expression();
+                    if (size_expr == nullptr) {
+                        report_error_at(bracket_loc,
+                            ErrorCode::ArraySizeNotConstant,
+                            "array size must be a constant integer expression");
+                        return false;
+                    }
+
+                    long long integer = 0;
+                    double floating = 0.0;
+                    bool is_float = false;
+                    if (!fold_constant_expression(size_expr.get(), integer,
+                        floating, is_float) ||
+                        is_float || integer < 0) {
+                        report_error_at(bracket_loc,
+                            ErrorCode::ArraySizeNotConstant,
+                            "array size must be a constant integer expression");
+                        return false;
+                    }
+                    size = static_cast<std::size_t>(integer);
+                }
+
+                if (!expect(TokenType::RightBracket,
+                    "expected ']' after generic type default array dimension")) {
+                    return false;
+                }
+                default_type = Type::make_array(
+                    std::make_shared<Type>(std::move(default_type)), size);
+            }
+
+            param.default_type = std::move(default_type);
+            param.has_default_type = true;
+            return true;
+        };
+
+        std::set<std::string> parameter_names;
         if (current_.type != TokenType::Greater) {
             do {
-                if (!is_specialization) {
+                if (!parse_as_pattern) {
+                    silent_parameter_committed_ = false;
                     GenericParameter param;
                     param.location = current_location();
-                    if (current_.type == TokenType::Identifier) {
-                        std::string first(current_.lexeme);
+                    bool type_parameter = false;
+                    bool dependent_constant = false;
+                    Type base_type = Type::make_void();
 
-                        if (lookahead_type(1) == TokenType::Ellipsis) {
-                            if (lookahead_type(2) == TokenType::Identifier) {
-                                param.is_type = false;
+                    if (current_.type == TokenType::Identifier) {
+                        const std::string first(current_.lexeme);
+                        const TokenType second = lookahead_type(1);
+                        const bool prior_type_parameter =
+                            parameter_names.count(first) != 0;
+                        const bool declared_type =
+                            declared_type_names_.count(first) != 0;
+
+                        if (second == TokenType::Comma ||
+                            second == TokenType::Greater ||
+                            second == TokenType::Colon ||
+                            second == TokenType::Assign ||
+                            second == TokenType::Ellipsis) {
+                            type_parameter = second != TokenType::Ellipsis;
+
+                            if (second == TokenType::Ellipsis) {
                                 param.is_pack = true;
-                                param.constant_type_is_parameter = true;
-                                param.constant_type_parameter = first;
-                                param.name = std::string(lookahead(2).lexeme);
-                                advance();
-                                advance();
-                                advance();
-                            } else {
+                                if (lookahead_type(2) ==
+                                    TokenType::Identifier) {
+                                    param.is_type = false;
+                                    if (prior_type_parameter) {
+                                        param.constant_type_is_parameter = true;
+                                        param.constant_type_parameter = first;
+                                        param.constant_type =
+                                            Type::make_struct(first);
+                                    } else if (declared_type) {
+                                        param.constant_type =
+                                            Type::make_struct(first);
+                                    } else {
+                                        param.constant_type_is_parameter = true;
+                                        param.constant_type_parameter = first;
+                                        param.constant_type =
+                                            Type::make_struct(first);
+                                    }
+                                    param.name =
+                                        std::string(lookahead(2).lexeme);
+                                    silent_parameter_committed_ = true;
+                                    advance();
+                                    advance();
+                                    advance();
+                                    parameter_names.insert(param.name);
+                                    def->parameters.push_back(
+                                        std::move(param));
+                                    if (current_.type == TokenType::Comma) {
+                                        advance();
+                                        continue;
+                                    }
+                                    break;
+                                }
                                 param.is_type = true;
-                                param.is_pack = true;
                                 param.name = first;
+                                silent_parameter_committed_ = true;
                                 advance();
                                 advance();
 
                                 if (current_.type == TokenType::Colon) {
                                     advance();
-                                    param.constraint = parse_generic_constraint();
+                                    param.constraint =
+                                        parse_generic_constraint();
                                 }
+
+                                if (!parse_type_default(param)) {
+                                    skip_generic_definition_tail();
+                                    return false;
+                                }
+
+                                parameter_names.insert(param.name);
+                                def->parameters.push_back(std::move(param));
+                                if (current_.type == TokenType::Comma) {
+                                    advance();
+                                    continue;
+                                }
+                                break;
+                            } else if (type_parameter) {
+                                param.is_type = true;
+                                param.name = first;
+                                silent_parameter_committed_ = true;
+                                advance();
                             }
 
-                            def->parameters.push_back(std::move(param));
-                        } else if (lookahead_type(1) == TokenType::Identifier) {
+                            if (type_parameter) {
+                                if (current_.type == TokenType::Colon) {
+                                    advance();
+                                    param.constraint =
+                                        parse_generic_constraint();
+                                }
+                                if (!parse_type_default(param)) {
+                                    skip_generic_definition_tail();
+                                    return false;
+                                }
+                                parameter_names.insert(param.name);
+                                def->parameters.push_back(std::move(param));
+                                if (current_.type == TokenType::Comma) {
+                                    advance();
+                                    continue;
+                                }
+                                break;
+                            }
+                        } else if (prior_type_parameter ||
+                            (!declared_type &&
+                                (second == TokenType::Identifier ||
+                                    second == TokenType::Star ||
+                                    second == TokenType::Power))) {
                             param.is_type = false;
                             param.constant_type_is_parameter = true;
                             param.constant_type_parameter = first;
-                            param.name = std::string(lookahead(1).lexeme);
+                            dependent_constant = true;
+                            base_type = Type::make_struct(first);
                             advance();
-                            advance();
-                            def->parameters.push_back(std::move(param));
+                        } else if (declared_type) {
+                            param.is_type = false;
+                            base_type = parse_type_specifier(true);
                         } else {
-                            param.is_type = true;
-                            param.name = first;
-                            advance();
-
-                            if (current_.type == TokenType::Colon) {
-                                advance();
-                                param.constraint = parse_generic_constraint();
-                            }
-
-                            def->parameters.push_back(std::move(param));
+                            report_error(ErrorCode::ExpressionSyntaxError,
+                                "invalid generic parameter");
+                            skip_generic_definition_tail();
+                            return false;
                         }
-                    } else if (is_builtin_type_keyword(current_.type)) {
+                    } else if (is_builtin_or_void_type_keyword(
+                        current_.type) ||
+                        current_.type == TokenType::Keyword_Const) {
                         param.is_type = false;
-                        param.constant_type = parse_type_specifier(true);
+                        base_type = parse_type_specifier(true);
+                    } else {
+                        report_error(ErrorCode::ExpressionSyntaxError,
+                            "invalid generic parameter");
+                        skip_generic_definition_tail();
+                        return false;
+                    }
+
+                    if (!param.is_type) {
+                        while (current_.type == TokenType::Star ||
+                            current_.type == TokenType::Power) {
+                            if (current_.type == TokenType::Power) {
+                                advance();
+                                base_type = Type::make_pointer(
+                                    std::make_shared<Type>(
+                                        Type::make_pointer(
+                                            std::make_shared<Type>(
+                                                std::move(base_type)))));
+                            } else {
+                                advance();
+                                base_type = Type::make_pointer(
+                                    std::make_shared<Type>(
+                                        std::move(base_type)));
+                            }
+                        }
 
                         if (current_.type == TokenType::Ellipsis) {
                             param.is_pack = true;
@@ -1101,33 +1442,184 @@ namespace gallt {
                             report_error(ErrorCode::ExpressionSyntaxError,
                                 "expected constant parameter name");
                             skip_generic_definition_tail();
-                            return nullptr;
+                            return false;
                         }
 
                         param.name = std::string(current_.lexeme);
+                        silent_parameter_committed_ = true;
                         advance();
+
+                        if (current_.type == TokenType::LeftParen) {
+                            advance();
+                            std::vector<Type> parameters;
+                            std::vector<std::string> parameter_names;
+                            bool variadic = false;
+
+                            if (current_.type != TokenType::RightParen) {
+                                for (;;) {
+                                    if (current_.type == TokenType::Ellipsis) {
+                                        variadic = true;
+                                        advance();
+                                        break;
+                                    }
+
+                                    parameters.push_back(parse_type(false, true));
+                                    parameter_names.push_back(std::string());
+                                    if (current_.type == TokenType::Ellipsis) {
+                                        variadic = true;
+                                        advance();
+                                    }
+                                    if (current_.type == TokenType::Identifier) {
+                                        parameter_names.back() =
+                                            std::string(current_.lexeme);
+                                        advance();
+                                    }
+
+                                    if (variadic) {
+                                        break;
+                                    }
+
+                                    if (current_.type == TokenType::Comma) {
+                                        advance();
+                                        continue;
+                                    }
+                                    break;
+                                }
+                            }
+
+                            if (!expect(TokenType::RightParen,
+                                "expected ')' in constant function pointer parameter")) {
+                                skip_generic_definition_tail();
+                                return false;
+                            }
+
+                            if (current_.type != TokenType::Star &&
+                                current_.type != TokenType::Power) {
+                                report_error(ErrorCode::ExpressionSyntaxError,
+                                    "expected '*' after constant function pointer parameter");
+                                skip_generic_definition_tail();
+                                return false;
+                            }
+
+                            const bool double_pointer =
+                                current_.type == TokenType::Power;
+                            advance();
+                            base_type = Type::make_function(
+                                std::make_shared<Type>(std::move(base_type)),
+                                parameters, variadic, nullptr, true);
+                            base_type.parameter_names =
+                                std::move(parameter_names);
+                            if (double_pointer) {
+                                base_type = Type::make_pointer(
+                                    std::make_shared<Type>(
+                                        std::move(base_type)));
+                            }
+                        }
+
+                        while (current_.type == TokenType::LeftBracket) {
+                            advance();
+                            std::shared_ptr<Expression> size_expr;
+                            std::optional<std::size_t> size;
+
+                            if (current_.type != TokenType::RightBracket) {
+                                auto expression =
+                                    parse_compile_time_expression();
+                                if (expression == nullptr) {
+                                    report_error(
+                                        ErrorCode::ArraySizeNotConstant,
+                                        "array parameter size must be a constant integer expression");
+                                    skip_generic_definition_tail();
+                                    return false;
+                                }
+                                long long integer = 0;
+                                double floating = 0.0;
+                                bool is_float = false;
+                                if (fold_constant_expression(expression.get(),
+                                    integer, floating, is_float) &&
+                                    !is_float && integer >= 0) {
+                                    size = static_cast<std::size_t>(integer);
+                                } else {
+                                    size_expr = std::shared_ptr<Expression>(
+                                        expression.release());
+                                }
+                            }
+
+                            if (!expect(TokenType::RightBracket,
+                                "expected ']' in constant array parameter")) {
+                                skip_generic_definition_tail();
+                                return false;
+                            }
+
+                            base_type = Type::make_array(
+                                std::make_shared<Type>(std::move(base_type)),
+                                size);
+                            if (size_expr) {
+                                param.array_size_expr = size_expr;
+                            }
+                        }
+
+                        if (current_.type == TokenType::Assign) {
+                            if (param.is_pack) {
+                                report_error(
+                                    ErrorCode::VariadicParameterDefaultArgument,
+                                    "a generic parameter pack may not declare a default argument");
+                                skip_generic_definition_tail();
+                                return false;
+                            }
+                            advance();
+                            auto default_value = parse_compile_time_expression();
+                            if (default_value == nullptr) {
+                                skip_generic_definition_tail();
+                                return false;
+                            }
+                            param.default_value =
+                                std::shared_ptr<Expression>(
+                                    default_value.release());
+                        }
+
+                        param.constant_type = std::move(base_type);
+                        if (!dependent_constant) {
+                            param.constant_type_parameter.clear();
+                        }
+                        parameter_names.insert(param.name);
                         def->parameters.push_back(std::move(param));
-                    } else {
-                        report_error(ErrorCode::ExpressionSyntaxError,
-                            "invalid generic parameter");
-                        skip_generic_definition_tail();
-                        return nullptr;
                     }
                 } else {
                     GenericPatternArg pattern;
 
                     bool type_like = (is_builtin_type_keyword(current_.type) ||
+                        current_.type == TokenType::Keyword_Const ||
                         current_.type == TokenType::Identifier);
+                    if (current_.type == TokenType::Identifier &&
+                        declared_name_kind(current_.lexeme) ==
+                            DeclaredNameKind::Value) {
+                        type_like = false;
+                    }
 
                     if (type_like) {
-                        Type t = parse_type(true, false);
+                        std::string constrained_name;
+                        GenericConstraint constraint;
+                        const bool constraint_first =
+                            current_.type == TokenType::Identifier &&
+                            lookahead_type(1) == TokenType::Colon;
+
+                        if (constraint_first) {
+                            constrained_name = std::string(current_.lexeme);
+                            advance();
+                            advance();
+                            constraint = parse_generic_constraint();
+                        }
+
+                        Type t = constraint_first
+                            ? Type::make_struct(constrained_name)
+                            : parse_type(true, false);
 
                         for (;;) {
                             if (current_.type == TokenType::LeftBracket) {
                                 advance();
                                 if (!expect(TokenType::RightBracket, "expected ']' in pattern")) {
                                     skip_generic_definition_tail();
-                                    return nullptr;
+                                    return false;
                                 }
                                 t = Type::make_array(std::make_shared<Type>(std::move(t)),
                                     std::nullopt);
@@ -1149,6 +1641,46 @@ namespace gallt {
                             break;
                         }
 
+                        if (!constraint_first && current_.type == TokenType::Colon) {
+                            advance();
+                            constraint = parse_generic_constraint();
+
+                            std::function<std::string(const Type&)> first_free =
+                                [&](const Type& type) -> std::string {
+                                if (type.kind == TypeKind::Struct &&
+                                    !type.generic_ref &&
+                                    !Type::is_builtin_name(type.struct_name) &&
+                                    declared_type_names_.count(type.struct_name) == 0) {
+                                    return type.struct_name;
+                                }
+                                if (type.pointee_type) {
+                                    return first_free(*type.pointee_type);
+                                }
+                                if (type.element_type) {
+                                    return first_free(*type.element_type);
+                                }
+                                if (type.generic_ref) {
+                                    for (const GenericArgument& argument :
+                                        type.generic_ref->arguments) {
+                                        if (!argument.is_type) { continue; }
+                                        const std::string found =
+                                            first_free(argument.type);
+                                        if (!found.empty()) { return found; }
+                                    }
+                                }
+                                return std::string();
+                            };
+
+                            constrained_name = first_free(t);
+                            pattern.has_constraint = !constrained_name.empty();
+                            pattern.constraint = std::move(constraint);
+                            pattern.constrained_parameter = constrained_name;
+                        } else if (constraint_first) {
+                            pattern.has_constraint = true;
+                            pattern.constraint = std::move(constraint);
+                            pattern.constrained_parameter = constrained_name;
+                        }
+
                         pattern.is_constant = false;
                         pattern.text = t.to_string();
                         pattern.type = std::move(t);
@@ -1162,35 +1694,82 @@ namespace gallt {
 
                         if (expr != nullptr) {
                             if (auto* prim = dynamic_cast<PrimaryExpression*>(expr.get())) {
-                                if (prim->kind == PrimaryExpression::Kind::Literal &&
-                                    prim->literal_token.type == TokenType::StringLiteral) {
-                                    string_pattern = true;
-                                    string_value = unquote_string(prim->literal_token.lexeme);
+                                if (prim->kind ==
+                                    PrimaryExpression::Kind::Literal) {
+                                    switch (prim->literal_token.type) {
+                                    case TokenType::IntegerLiteral:
+                                        pattern.constant_type =
+                                            Type::integer_literal_type(
+                                                prim->literal_token.lexeme);
+                                        break;
+                                    case TokenType::FloatLiteral:
+                                        pattern.constant_type =
+                                            Type::float_literal_type(
+                                                prim->literal_token.lexeme);
+                                        break;
+                                    case TokenType::CharLiteral:
+                                        pattern.constant_type =
+                                            Type::make_char();
+                                        break;
+                                    case TokenType::BoolLiteral:
+                                        pattern.constant_type =
+                                            Type::make_bool();
+                                        break;
+                                    case TokenType::StringLiteral:
+                                        pattern.constant_type =
+                                            Type::make_string();
+                                        string_pattern = true;
+                                        string_value = unquote_string(
+                                            prim->literal_token.lexeme);
+                                        break;
+                                    default:
+                                        break;
+                                    }
                                 }
                             }
                         }
 
-                        if (!string_pattern &&
-                            (!expr || !fold_constant_expression(expr.get(), iv, dv, is_flt))) {
-                            report_error_template(ErrorCode::GenericConstantPatternNotConstant,
-                                { compile_time_expr_text(expr.get()) });
+                        if (!expr) {
+                            report_error_template(
+                                ErrorCode::GenericConstantPatternNotConstant,
+                                { "<empty>" });
                             skip_generic_definition_tail();
-                            return nullptr;
+                            return false;
                         }
 
+                        const bool folded = !string_pattern &&
+                            fold_constant_expression(
+                                expr.get(), iv, dv, is_flt);
                         pattern.is_constant = true;
+                        if (expr) {
+                            pattern.expression =
+                                std::shared_ptr<Expression>(expr.release());
+                        }
 
                         if (string_pattern) {
                             pattern.string_constant = true;
                             pattern.string_value = string_value;
+                            pattern.normalized_constant =
+                                pattern.constant_type.to_source_string() +
+                                ":\"" + string_value + "\"";
                             pattern.text = "\"" + string_value + "\"";
-                        } else if (is_flt) {
+                        } else if (folded && is_flt) {
                             pattern.float_constant = true;
                             pattern.float_value = dv;
-                            pattern.text = std::to_string(iv);
-                        } else {
+                            pattern.text = std::to_string(dv);
+                            pattern.normalized_constant =
+                                pattern.constant_type.to_source_string() +
+                                ":" +
+                                AST::Type::format_source_double(dv);
+                        } else if (folded) {
                             pattern.int_value = iv;
                             pattern.text = std::to_string(iv);
+                            pattern.normalized_constant =
+                                pattern.constant_type.to_source_string() +
+                                ":" + std::to_string(iv);
+                        } else {
+                            pattern.text = AST::expression_text(
+                                pattern.expression.get());
                         }
                     }
 
@@ -1205,19 +1784,118 @@ namespace gallt {
             } while (true);
         }
 
+        return true;
+    }
+
+    std::unique_ptr<TopLevel> Parser::parse_generic_definition() {
+        SourceLocation loc = current_location();
+        expect(TokenType::Keyword_Generic, "expected 'generic'");
+        std::string name;
+        if (!check_identifier_name(name, "generic name after 'generic'")) {
+            return nullptr;
+        }
+        if (!expect(TokenType::Less, "expected '<' after generic name")) {
+            return nullptr;
+        }
+
+        const std::string generic_key = qualified_generic_name(name);
+        const bool seen_before = seen_generic_names_.count(generic_key) != 0;
+        auto def = std::make_unique<GenericDefinition>(loc, name);
+        declare_generic_name(name);
+        DeclarationScopeGuard declaration_scope(*this);
+
+        const std::size_t header_start = mark();
+        bool parameter_shaped = false;
+
+        const bool saved_has_error = has_error_;
+        const bool saved_recovery = in_error_recovery_;
+        const bool saved_dependent_error = dependent_error_;
+        const int saved_expression_depth = expression_depth_;
+        const std::size_t saved_expression_tokens = expression_tokens_;
+        const bool saved_complexity_limit = complexity_limit_hit_;
+        const std::size_t saved_suppressed_errors = suppressed_error_count_;
+
+        silent_diagnostics_ = true;
+        silent_failure_ = false;
+        silent_parameter_committed_ = false;
+        silent_declaration_error_ = false;
+        const bool parsed = parse_generic_arguments(def.get(), false);
+        const bool declaration_error = silent_declaration_error_;
+        const bool parameter_ok = parsed && !silent_failure_ &&
+            current_.type == TokenType::Greater;
+        silent_diagnostics_ = false;
+        silent_failure_ = false;
+        silent_parameter_committed_ = false;
+        silent_declaration_error_ = false;
+
+        if (parameter_ok && !seen_before) {
+            parameter_shaped = true;
+        } else {
+            reset_to(header_start);
+            def->parameters.clear();
+            def->patterns.clear();
+            has_error_ = saved_has_error;
+            in_error_recovery_ = saved_recovery;
+            dependent_error_ = saved_dependent_error;
+            expression_depth_ = saved_expression_depth;
+            expression_tokens_ = saved_expression_tokens;
+            complexity_limit_hit_ = saved_complexity_limit;
+            suppressed_error_count_ = saved_suppressed_errors;
+            if (!seen_before && declaration_error) {
+                parse_generic_arguments(def.get(), false);
+                parameter_shaped = true;
+            } else {
+                parse_generic_arguments(def.get(), true);
+                parameter_shaped = parameter_ok;
+                for (const GenericPatternArg& pattern : def->patterns) {
+                    if (pattern.has_constraint) {
+                        parameter_shaped = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        def->parameter_shaped = parameter_shaped;
         if (!expect(TokenType::Greater, "expected '>' to close generic parameter list")) {
             skip_generic_definition_tail();
             return nullptr;
         }
 
         if (!expect(TokenType::LeftBrace, "expected '{' to open generic block")) {
-            return nullptr;
+            recover_missing_block();
+            return def;
+        }
+
+        for (const GenericParameter& parameter : def->parameters) {
+            if (parameter.name.empty()) {
+                continue;
+            }
+            if (parameter.is_type) {
+                declaration_scopes_.back().type_names.insert(parameter.name);
+            } else {
+                declaration_scopes_.back().value_names.insert(parameter.name);
+            }
+        }
+
+        generic_type_parameter_scopes_.emplace_back();
+        for (const GenericParameter& parameter : def->parameters) {
+            if (parameter.is_type && !parameter.name.empty()) {
+                generic_type_parameter_scopes_.back().insert(parameter.name);
+            }
         }
 
         generic_type_pack_scopes_.emplace_back();
         for (const GenericParameter& parameter : def->parameters) {
             if (parameter.is_type && parameter.is_pack && !parameter.name.empty()) {
                 generic_type_pack_scopes_.back().insert(parameter.name);
+            }
+        }
+
+        generic_non_type_parameter_scopes_.emplace_back();
+        for (const GenericParameter& parameter : def->parameters) {
+            if (!parameter.is_type && !parameter.name.empty()) {
+                generic_non_type_parameter_scopes_.back().insert(parameter.name);
             }
         }
 
@@ -1234,6 +1912,32 @@ namespace gallt {
             std::vector<std::unordered_set<std::string>>& scopes_;
         } type_pack_scope(generic_type_pack_scopes_);
 
+        struct TypeParameterScopeGuard {
+            explicit TypeParameterScopeGuard(
+                std::vector<std::unordered_set<std::string>>& scopes)
+                : scopes_(scopes) {
+            }
+
+            ~TypeParameterScopeGuard() {
+                scopes_.pop_back();
+            }
+
+            std::vector<std::unordered_set<std::string>>& scopes_;
+        } type_parameter_scope(generic_type_parameter_scopes_);
+
+        struct NonTypeParameterScopeGuard {
+            explicit NonTypeParameterScopeGuard(
+                std::vector<std::unordered_set<std::string>>& scopes)
+                : scopes_(scopes) {
+            }
+
+            ~NonTypeParameterScopeGuard() {
+                scopes_.pop_back();
+            }
+
+            std::vector<std::unordered_set<std::string>>& scopes_;
+        } non_type_parameter_scope(generic_non_type_parameter_scopes_);
+
         skip_newlines();
 
         ++generic_block_depth_;
@@ -1243,8 +1947,11 @@ namespace gallt {
 
             if (current_.type == TokenType::RightBrace) { break; }
 
+            const std::size_t start = mark();
+
             if (current_.type == TokenType::Keyword_Emit ||
-               at_const_if_statement()) {
+               at_const_if_statement() ||
+               at_const_for_statement()) {
                 auto item = parse_generic_compile_time_item();
 
                 if (item != nullptr) {
@@ -1256,6 +1963,9 @@ namespace gallt {
             auto member = parse_generic_member();
 
             if (member != nullptr) {
+                if (dynamic_cast<ErrorStatement*>(member.get()) != nullptr) {
+                    continue;
+                }
                 if (dynamic_cast<StructDefinition*>(member.get()) == nullptr &&
                     dynamic_cast<FunctionDefinition*>(member.get()) == nullptr &&
                     dynamic_cast<VariableDeclaration*>(member.get()) == nullptr) {
@@ -1266,9 +1976,19 @@ namespace gallt {
 
                 def->members.push_back(std::move(member));
             } else {
-                report_error(ErrorCode::GenericStatementNotAllowed,
-                    "executable statements are not allowed directly inside a generic block");
-                synchronize();
+                if (!in_error_recovery_) {
+                    report_error(ErrorCode::GenericStatementNotAllowed,
+                        "executable statements are not allowed directly inside a generic block");
+                }
+                synchronize(RecoveryContext::TopLevel);
+                ensure_progress(start);
+            }
+        }
+
+        for (const auto& member : def->members) {
+            if (auto* member_struct =
+                    dynamic_cast<StructDefinition*>(member.get())) {
+                generic_member_type_names_.insert(member_struct->name);
             }
         }
 
@@ -1281,7 +2001,7 @@ namespace gallt {
 
     std::unique_ptr<TopLevel> Parser::parse_generic_member() {
         if (current_.type == TokenType::Keyword_Export) {
-            return parse_export_member("a generics block");
+            return parse_export_member("a generic block");
         }
         if (current_.type == TokenType::Keyword_Struct) {
             return parse_struct_definition();

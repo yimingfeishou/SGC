@@ -1,7 +1,7 @@
 // lang__size__error__005.glt
-// expect error ER 0105
+// expect error ER 0104
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int probe() {
         const if (size(N) == 4) {
             return 1

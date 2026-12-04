@@ -1,0 +1,15 @@
+// lang__emit_generic__pass__003.glt
+// expect output
+
+generic Bad<T> {
+    emit {
+        generic Inner<U> {
+            U value
+        }
+    }
+}
+
+int main() {
+    Bad<int>
+    return 0
+}

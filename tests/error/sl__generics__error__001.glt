@@ -1,7 +1,7 @@
 // sl__generics__error__001.glt
 // expect error ER 0009
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int compare_int(int a, int b) {

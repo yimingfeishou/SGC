@@ -1,0 +1,9 @@
+// lang__size__pass__019.glt
+// expect output
+// 8 8
+
+int main() {
+    void* pointer = null
+    output(size(void*), " ", size(pointer))
+    return 0
+}

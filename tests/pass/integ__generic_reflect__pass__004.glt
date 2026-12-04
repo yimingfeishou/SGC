@@ -1,0 +1,26 @@
+// integ__generic_reflect__pass__004.glt
+// expect output
+// 012
+
+struct Triple {
+    int first
+    int second
+    int third
+}
+
+int reflected_field_count(reflect target) const {
+    return target.field_count
+}
+
+generic FieldIndices<T: struct> {
+    const for (int i = 0; i < reflected_field_count(reflect<T>); i++) {
+        emit "int index_", i, " = ", i, "\n"
+    }
+}
+
+FieldIndices<Triple>
+
+int main() {
+    output(index_0, index_1, index_2)
+    return 0
+}

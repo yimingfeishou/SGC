@@ -2,7 +2,7 @@
 // expect output
 // -12 44
 
-generics SignedBox<T: sint> {
+generic SignedBox<T: sint> {
     struct Holder {
         T value
     }
@@ -12,7 +12,7 @@ generics SignedBox<T: sint> {
     }
 }
 
-generics UnsignedBox<T: suint> {
+generic UnsignedBox<T: suint> {
     struct Holder {
         T value
     }

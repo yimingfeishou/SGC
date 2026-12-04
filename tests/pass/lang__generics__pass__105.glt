@@ -1,0 +1,26 @@
+// lang__generics__pass__105.glt
+// expect output
+// 7
+
+generic EmitValue<T> {
+    emit {
+        bool is_ready() const {
+            return true
+        }
+    }
+
+    const if (is_ready()) {
+        int value() {
+            return 7
+        }
+    } const else {
+        int value() {
+            return 0
+        }
+    }
+}
+
+int main() {
+    output(EmitValue<int>.value(), "\n")
+    return 0
+}

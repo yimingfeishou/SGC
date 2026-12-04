@@ -1,0 +1,11 @@
+// compiler__lexer__pass__008.glt
+// expect output 8
+
+export int 平方加(int 数值) {
+    return 数值 ** 2 + 4
+}
+
+int main() {
+    output(平方加(2))
+    return 0
+}

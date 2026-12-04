@@ -1,7 +1,7 @@
 // lang__if__error__013.glt
-// expect error ER 0143
+// expect error ER 0142
 
-generics Bad<T> {
+generic Bad<T> {
     emit "T selected() {\n"
     emit "    const if (T.is_integer == true) {\n"
     emit "        return 1\n"

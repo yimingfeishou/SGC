@@ -1,0 +1,17 @@
+// lang__nested__pass__014.glt
+// expect output
+// 16
+
+struct X {
+    int global_value
+}
+
+int main() {
+    struct X {
+        int local_value
+        double local_wide
+    }
+
+    output(size(const X))
+    return 0
+}

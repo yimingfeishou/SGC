@@ -1,7 +1,7 @@
 // lang__generics__error__067.glt
 // expect error ER 0019
 
-generics Project<T...> {
+generic Project<T...> {
     T[2] value(T[2] input) {
         return input
     }

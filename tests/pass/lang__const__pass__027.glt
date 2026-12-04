@@ -2,11 +2,11 @@
 // expect output
 // 8
 
-generics Inner<U, string tag> {
+generic Inner<U, string tag> {
     int probe() { return size(U) }
 }
 
-generics Outer<T, string member> {
+generic Outer<T, string member> {
     int go() {
         return Inner<T, member>.probe()
     }

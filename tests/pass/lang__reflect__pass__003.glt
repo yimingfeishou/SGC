@@ -1,0 +1,12 @@
+// lang__reflect__pass__003.glt
+// expect output
+
+generic Holder<T> {
+    const reflect target = reflect<T>
+}
+
+Holder<int>
+
+int main() {
+    return 0
+}

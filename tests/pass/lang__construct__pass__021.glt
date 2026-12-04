@@ -1,0 +1,24 @@
+// lang__construct__pass__021.glt
+// expect output
+// 3.0 4.0
+
+struct Converted {
+    double value
+
+    constructor (double input) {
+        value = input
+    }
+}
+
+int main() {
+    Converted* allocated = construct Converted(3)
+    output(allocated->value, " ")
+    destruct allocated
+
+    Converted* storage = heap(Converted, 1)
+    construct Converted(4) at storage
+    output(storage->value)
+    storage->destructor()
+    free(storage)
+    return 0
+}

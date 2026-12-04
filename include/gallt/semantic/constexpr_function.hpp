@@ -2,10 +2,12 @@
 #define GALLT_SEMANTIC_CONSTEXPR_FUNCTION_HPP
 
 #include "../parser/ast.hpp"
+#include "reflection.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -17,6 +19,7 @@ namespace gallt {
         double float_value = 0.0;
         std::string string_value;
         std::vector<ConstexprValue> elements;
+        std::shared_ptr<AST::Type> reflected_type;
 
         bool valid() const { return type.kind != AST::TypeKind::Error; }
 
@@ -30,6 +33,10 @@ namespace gallt {
             std::vector<ConstexprValue> members);
         static ConstexprValue make_array(const AST::Type& element_type,
             std::vector<ConstexprValue> elements);
+        static ConstexprValue make_reflect(
+            const AST::ReflectExpression* target);
+        static ConstexprValue make_reflect(
+            const AST::Type& type);
 
         bool is_arithmetic_value() const {
             return type.is_arithmetic();
@@ -52,17 +59,40 @@ namespace gallt {
         static constexpr std::size_t kDefaultMaxSteps = 200000;
         static constexpr std::uint64_t kDefaultMaxIntegerExponent = 64;
 
+        static long long wrap_integer(long long value, AST::TypeKind kind);
+
         struct Host {
             std::function<bool(const std::string& name, ConstexprValue& out)>
                 lookup_constant;
             std::function<const AST::FunctionDefinition*(const std::string& name,
                 const std::vector<ConstexprValue>& arguments)> resolve_function;
+            std::function<const AST::FunctionDefinition*(
+                const AST::Expression* expression)> resolve_operator;
+            std::function<const AST::FunctionDefinition*(
+                const AST::Expression* expression,
+                const std::vector<ConstexprValue>& arguments)>
+                resolve_operator_overload;
+            std::function<bool(
+                const AST::Expression* expression,
+                const std::vector<ConstexprValue>& arguments)>
+                operator_may_match_prefix;
             std::function<bool(const AST::Type& type, std::size_t& size,
                 std::size_t& align)> layout_of_type;
             std::function<bool(const std::string& name, std::size_t& size,
                 std::size_t& align)> layout_of_name;
             std::function<const AST::StructDefinition*(const std::string& name)>
                 lookup_struct;
+            std::function<bool(const AST::ReflectExpression* expression,
+                AST::Type& type)> resolve_reflect_type;
+            std::function<bool(const AST::Type& reflected_type,
+                std::string_view property, ConstexprValue& out)>
+                reflection_property;
+            std::function<void(
+                const ReflectionEvaluation& result,
+                SourceLocation location)> reflection_error;
+            std::function<void(
+                SourceLocation location,
+                const std::string& message)> static_assertion_failed;
         };
 
         ConstexprInterpreter() = default;
@@ -73,6 +103,8 @@ namespace gallt {
 
         bool call(const AST::FunctionDefinition* function,
             const std::vector<ConstexprValue>& arguments, ConstexprValue& out);
+        bool call_builtin(std::string_view name,
+            const std::vector<ConstexprValue>& arguments, ConstexprValue& out);
 
         bool evaluate(const AST::Expression* expr, ConstexprValue& out);
 
@@ -80,8 +112,14 @@ namespace gallt {
             const AST::Type& type, ConstexprValue& out);
 
         ConstexprFailure failure() const { return failure_; }
+        bool resource_budget_exhausted() const {
+            return resource_budget_exhausted_;
+        }
 
-        void reset_failure() { failure_ = ConstexprFailure::None; }
+        void reset_failure() {
+            failure_ = ConstexprFailure::None;
+            resource_budget_exhausted_ = false;
+        }
 
         void set_call_depth_limit(std::size_t limit) { call_depth_limit_ = limit; }
         void set_max_steps(std::size_t limit) { max_steps_ = limit; }
@@ -118,6 +156,7 @@ namespace gallt {
         Host host_;
         std::vector<std::unordered_map<std::string, ConstexprValue>> scopes_;
         ConstexprFailure failure_ = ConstexprFailure::None;
+        bool resource_budget_exhausted_ = false;
         std::size_t call_depth_ = 0;
         std::size_t call_depth_limit_ = kDefaultCallDepth;
         std::size_t steps_ = 0;
@@ -125,8 +164,17 @@ namespace gallt {
         std::uint64_t max_integer_exponent_ = kDefaultMaxIntegerExponent;
 
         bool fail(ConstexprFailure failure);
+        bool report_resource_budget_exhausted();
 
         bool eval(const AST::Expression* expr, ConstexprValue& out);
+        bool eval_reflection_state(
+            const AST::Expression* expression,
+            ReflectionEvaluation& out, bool& recognized);
+        bool eval_operator(const AST::Expression* expr,
+            const AST::FunctionDefinition* function, ConstexprValue& out);
+        bool try_eval_operator(const AST::Expression* expr,
+            const std::vector<ConstexprValue>& arguments,
+            ConstexprValue& out, bool& handled);
         bool eval_primary(const AST::PrimaryExpression* expr, ConstexprValue& out);
         bool eval_postfix(const AST::PostfixExpression* expr, ConstexprValue& out);
         bool eval_call(const AST::PostfixExpression* expr, ConstexprValue& out);
@@ -169,7 +217,6 @@ namespace gallt {
 
         static AST::Type arithmetic_result_type(const ConstexprValue& left,
             const ConstexprValue& right);
-        static long long wrap_integer(long long value, AST::TypeKind kind);
         static ConstexprValue wrap_numeric(const ConstexprValue& value);
         ConstexprValue* struct_member(ConstexprValue& container,
             const std::string& member);

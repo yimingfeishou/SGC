@@ -2,7 +2,7 @@
 // expect output
 // true true true 3 cap 8 | true two | true TWO | missing false TWO | true false | erase true false 2 false | grown 22 cap 32 true x | cleared 0 true false | true seven
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

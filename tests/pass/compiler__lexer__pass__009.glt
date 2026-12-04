@@ -1,0 +1,15 @@
+// compiler__lexer__pass__009.glt
+// expect output 28
+
+int café = 1
+int αβ2 = 2
+int é = 3
+int 𠀀 = 4
+int Ä = 5
+int ä = 6
+int α١ = 7
+
+int main() {
+    output(café + αβ2 + é + 𠀀 + Ä + ä + α١)
+    return 0
+}

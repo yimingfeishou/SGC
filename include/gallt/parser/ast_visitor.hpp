@@ -20,25 +20,28 @@ namespace gallt {
         using AstTopLevelTypes = AstTypeList<
             GuideStatement, ClibStatement, ExternDeclaration, FunctionDefinition,
             StructDefinition, GenericDefinition, InstantiationStatement,
-            NamespaceDefinition, AccessNamespaceStatement, AdditionNamespaceStatement,
+            NamespaceDefinition, TypeAliasDeclaration,
+            AccessNamespaceStatement, AdditionNamespaceStatement,
             CondDefinition, UncondDefinition, ConditionalBlock, TopLevelBlock,
-            VariableDeclaration>;
+            VariableDeclaration, ErrorStatement>;
 
         using AstStatementTypes = AstTypeList<
             EmptyStatement, Block, VariableDeclaration, IfStatement, ForStatement,
             WhileStatement, SwitchCaseStatement, BreakStatement, ContinueStatement,
             FallthroughStatement, ReturnStatement, ExpressionStatement,
             DestructStatement, EmitStatement, StructDefinition, GenericDefinition,
-            InstantiationStatement, NamespaceDefinition, AccessNamespaceStatement,
+            InstantiationStatement, NamespaceDefinition, TypeAliasDeclaration,
+            AccessNamespaceStatement,
             AdditionNamespaceStatement, CondDefinition, UncondDefinition,
-            ConditionalBlock, TopLevelBlock>;
+            ConditionalBlock, TopLevelBlock, ErrorStatement>;
 
         using AstExpressionTypes = AstTypeList<
             AssignmentExpression, LogicalOrExpression, ConditionalExpression,
             LogicalAndExpression, BitwiseExpression, ComparisonExpression,
             ShiftExpression, AdditiveExpression, MultiplicativeExpression,
             PowerExpression, UnaryExpression, PostfixExpression,
-            CompileTimePropertyExpression, PrimaryExpression>;
+            ReflectExpression, CompileTimePropertyExpression,
+            PrimaryExpression, ErrorExpression>;
 
         using AstInitializerTypes = AstTypeList<ExpressionInitializer, ArrayInitializer>;
 
@@ -345,6 +348,8 @@ namespace gallt {
             virtual void LeaveInstantiationStatement(const InstantiationStatement*) {}
             virtual bool EnterNamespaceDefinition(const NamespaceDefinition*) { return true; }
             virtual void LeaveNamespaceDefinition(const NamespaceDefinition*) {}
+            virtual bool EnterTypeAliasDeclaration(const TypeAliasDeclaration*) { return true; }
+            virtual void LeaveTypeAliasDeclaration(const TypeAliasDeclaration*) {}
             virtual bool EnterAccessNamespaceStatement(const AccessNamespaceStatement*) { return true; }
             virtual void LeaveAccessNamespaceStatement(const AccessNamespaceStatement*) {}
             virtual bool EnterAdditionNamespaceStatement(const AdditionNamespaceStatement*) { return true; }
@@ -362,6 +367,8 @@ namespace gallt {
 
             virtual bool EnterEmptyStatement(const EmptyStatement*) { return true; }
             virtual void LeaveEmptyStatement(const EmptyStatement*) {}
+            virtual bool EnterErrorStatement(const ErrorStatement*) { return true; }
+            virtual void LeaveErrorStatement(const ErrorStatement*) {}
             virtual bool EnterBlock(const Block*) { return true; }
             virtual void LeaveBlock(const Block*) {}
             virtual bool EnterIfStatement(const IfStatement*) { return true; }
@@ -411,12 +418,16 @@ namespace gallt {
             virtual void LeaveUnaryExpression(const UnaryExpression*) {}
             virtual bool EnterPostfixExpression(const PostfixExpression*) { return true; }
             virtual void LeavePostfixExpression(const PostfixExpression*) {}
+            virtual bool EnterReflectExpression(const ReflectExpression*) { return true; }
+            virtual void LeaveReflectExpression(const ReflectExpression*) {}
             virtual bool EnterCompileTimePropertyExpression(
                 const CompileTimePropertyExpression*) { return true; }
             virtual void LeaveCompileTimePropertyExpression(
                 const CompileTimePropertyExpression*) {}
             virtual bool EnterPrimaryExpression(const PrimaryExpression*) { return true; }
             virtual void LeavePrimaryExpression(const PrimaryExpression*) {}
+            virtual bool EnterErrorExpression(const ErrorExpression*) { return true; }
+            virtual void LeaveErrorExpression(const ErrorExpression*) {}
 
             virtual bool EnterExpressionInitializer(const ExpressionInitializer*) { return true; }
             virtual void LeaveExpressionInitializer(const ExpressionInitializer*) {}
@@ -510,6 +521,11 @@ namespace gallt {
                     if (!visit_top_levels(node->members)) { return false; }
                     LeaveNamespaceDefinition(node);
                     return true;
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
+                    if (!EnterTypeAliasDeclaration(node)) { return true; }
+                    if (!visit_type(node->type)) { return false; }
+                    LeaveTypeAliasDeclaration(node);
+                    return true;
                 } else if constexpr (std::is_same_v<T, AccessNamespaceStatement>) {
                     if (!EnterAccessNamespaceStatement(node)) { return true; }
                     LeaveAccessNamespaceStatement(node);
@@ -542,6 +558,10 @@ namespace gallt {
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return visit_variable_declaration(node);
+                } else if constexpr (std::is_same_v<T, ErrorStatement>) {
+                    if (!EnterErrorStatement(node)) { return true; }
+                    LeaveErrorStatement(node);
+                    return true;
                 } else {
                     static_assert(ast_always_false<T>,
                         "unhandled AST TopLevel node type in AstVisitor");
@@ -554,6 +574,10 @@ namespace gallt {
                 if constexpr (std::is_same_v<T, EmptyStatement>) {
                     if (!EnterEmptyStatement(node)) { return true; }
                     LeaveEmptyStatement(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, ErrorStatement>) {
+                    if (!EnterErrorStatement(node)) { return true; }
+                    LeaveErrorStatement(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, Block>) {
                     if (!EnterBlock(node)) { return true; }
@@ -625,6 +649,8 @@ namespace gallt {
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return visit_variable_declaration(node);
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
+                    return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, StructDefinition>) {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, GenericDefinition>) {
@@ -632,6 +658,8 @@ namespace gallt {
                 } else if constexpr (std::is_same_v<T, InstantiationStatement>) {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, NamespaceDefinition>) {
+                    return visit_top_level_typed(node);
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, AccessNamespaceStatement>) {
                     return visit_top_level_typed(node);
@@ -760,6 +788,15 @@ namespace gallt {
                     if (!visit_expressions(node->arguments)) { return false; }
                     LeavePostfixExpression(node);
                     return true;
+                } else if constexpr (std::is_same_v<T, ReflectExpression>) {
+                    if (!EnterReflectExpression(node)) { return true; }
+                    if (node->has_type_target &&
+                        !visit_type(node->target_type)) {
+                        return false;
+                    }
+                    if (!visit_expression(node->target_expression.get())) { return false; }
+                    LeaveReflectExpression(node);
+                    return true;
                 } else if constexpr (std::is_same_v<T, CompileTimePropertyExpression>) {
                     if (!EnterCompileTimePropertyExpression(node)) { return true; }
                     if (!visit_expression(node->receiver.get())) { return false; }
@@ -779,6 +816,10 @@ namespace gallt {
                         return false;
                     }
                     LeavePrimaryExpression(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, ErrorExpression>) {
+                    if (!EnterErrorExpression(node)) { return true; }
+                    LeaveErrorExpression(node);
                     return true;
                 } else {
                     static_assert(ast_always_false<T>,
@@ -1060,6 +1101,8 @@ namespace gallt {
             virtual void LeaveInstantiationStatement(InstantiationStatement*) {}
             virtual bool EnterNamespaceDefinition(NamespaceDefinition*) { return true; }
             virtual void LeaveNamespaceDefinition(NamespaceDefinition*) {}
+            virtual bool EnterTypeAliasDeclaration(TypeAliasDeclaration*) { return true; }
+            virtual void LeaveTypeAliasDeclaration(TypeAliasDeclaration*) {}
             virtual bool EnterAccessNamespaceStatement(AccessNamespaceStatement*) { return true; }
             virtual void LeaveAccessNamespaceStatement(AccessNamespaceStatement*) {}
             virtual bool EnterAdditionNamespaceStatement(AdditionNamespaceStatement*) { return true; }
@@ -1076,6 +1119,8 @@ namespace gallt {
             virtual void LeaveVariableDeclaration(VariableDeclaration*) {}
             virtual bool EnterEmptyStatement(EmptyStatement*) { return true; }
             virtual void LeaveEmptyStatement(EmptyStatement*) {}
+            virtual bool EnterErrorStatement(ErrorStatement*) { return true; }
+            virtual void LeaveErrorStatement(ErrorStatement*) {}
             virtual bool EnterBlock(Block*) { return true; }
             virtual void LeaveBlock(Block*) {}
             virtual bool EnterIfStatement(IfStatement*) { return true; }
@@ -1125,12 +1170,16 @@ namespace gallt {
             virtual void LeaveUnaryExpression(UnaryExpression*) {}
             virtual bool EnterPostfixExpression(PostfixExpression*) { return true; }
             virtual void LeavePostfixExpression(PostfixExpression*) {}
+            virtual bool EnterReflectExpression(ReflectExpression*) { return true; }
+            virtual void LeaveReflectExpression(ReflectExpression*) {}
             virtual bool EnterCompileTimePropertyExpression(
                 CompileTimePropertyExpression*) { return true; }
             virtual void LeaveCompileTimePropertyExpression(
                 CompileTimePropertyExpression*) {}
             virtual bool EnterPrimaryExpression(PrimaryExpression*) { return true; }
             virtual void LeavePrimaryExpression(PrimaryExpression*) {}
+            virtual bool EnterErrorExpression(ErrorExpression*) { return true; }
+            virtual void LeaveErrorExpression(ErrorExpression*) {}
 
             virtual bool EnterExpressionInitializer(ExpressionInitializer*) { return true; }
             virtual void LeaveExpressionInitializer(ExpressionInitializer*) {}
@@ -1232,6 +1281,11 @@ namespace gallt {
                     if (!rewrite_top_levels(node->members)) { return false; }
                     LeaveNamespaceDefinition(node);
                     return true;
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
+                    if (!EnterTypeAliasDeclaration(node)) { return true; }
+                    if (!rewrite_type(node->type)) { return false; }
+                    LeaveTypeAliasDeclaration(node);
+                    return true;
                 } else if constexpr (std::is_same_v<T, AccessNamespaceStatement>) {
                     if (!EnterAccessNamespaceStatement(node)) { return true; }
                     LeaveAccessNamespaceStatement(node);
@@ -1264,6 +1318,10 @@ namespace gallt {
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return rewrite_variable_declaration(node);
+                } else if constexpr (std::is_same_v<T, ErrorStatement>) {
+                    if (!EnterErrorStatement(node)) { return true; }
+                    LeaveErrorStatement(node);
+                    return true;
                 } else {
                     static_assert(ast_always_false<T>,
                         "unhandled AST TopLevel node type in AstRewriter");
@@ -1287,6 +1345,10 @@ namespace gallt {
                 if constexpr (std::is_same_v<T, EmptyStatement>) {
                     if (!EnterEmptyStatement(node)) { return true; }
                     LeaveEmptyStatement(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, ErrorStatement>) {
+                    if (!EnterErrorStatement(node)) { return true; }
+                    LeaveErrorStatement(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, Block>) {
                     if (!EnterBlock(node)) { return true; }
@@ -1358,6 +1420,8 @@ namespace gallt {
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return rewrite_variable_declaration(node);
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
+                    return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, StructDefinition>) {
                     return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, GenericDefinition>) {
@@ -1365,6 +1429,8 @@ namespace gallt {
                 } else if constexpr (std::is_same_v<T, InstantiationStatement>) {
                     return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, NamespaceDefinition>) {
+                    return rewrite_top_level_typed(node);
+                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
                     return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, AccessNamespaceStatement>) {
                     return rewrite_top_level_typed(node);
@@ -1514,6 +1580,15 @@ namespace gallt {
                     if (!rewrite_expressions(node->arguments)) { return false; }
                     LeavePostfixExpression(node);
                     return true;
+                } else if constexpr (std::is_same_v<T, ReflectExpression>) {
+                    if (!EnterReflectExpression(node)) { return true; }
+                    if (node->has_type_target &&
+                        !rewrite_type(node->target_type)) {
+                        return false;
+                    }
+                    if (!rewrite_expression(node->target_expression)) { return false; }
+                    LeaveReflectExpression(node);
+                    return true;
                 } else if constexpr (std::is_same_v<T, CompileTimePropertyExpression>) {
                     if (!EnterCompileTimePropertyExpression(node)) { return true; }
                     if (!rewrite_expression(node->receiver)) { return false; }
@@ -1533,6 +1608,10 @@ namespace gallt {
                         return false;
                     }
                     LeavePrimaryExpression(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, ErrorExpression>) {
+                    if (!EnterErrorExpression(node)) { return true; }
+                    LeaveErrorExpression(node);
                     return true;
                 } else {
                     static_assert(ast_always_false<T>,

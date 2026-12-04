@@ -2,7 +2,7 @@
 // expect output
 // true false 2 -1 | gamma beta alpha | x x | true 5 p q | false false | true 2 | true 2 p | false false | true 2 | false -1 safe
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

@@ -38,7 +38,7 @@ namespace gallt {
                 {"from", TokenType::Keyword_From},
                 {"null", TokenType::Keyword_Null},
                 {"heap", TokenType::Keyword_Heap},
-                {"generics", TokenType::Keyword_Generics},
+                {"generic", TokenType::Keyword_Generic},
                 {"namespace", TokenType::Keyword_Namespace},
                 {"access", TokenType::Keyword_Access},
                 {"addition", TokenType::Keyword_Addition},
@@ -47,6 +47,8 @@ namespace gallt {
                 {"const", TokenType::Keyword_Const},
                 {"cast", TokenType::Keyword_Cast},
                 {"bitcopy", TokenType::Keyword_Bitcopy},
+                {"typealias", TokenType::Keyword_Typealias},
+                {"reflect", TokenType::Keyword_Reflect},
             };
             return table;
         }
@@ -85,7 +87,7 @@ namespace gallt {
         case TokenType::Keyword_From: return "from";
         case TokenType::Keyword_Null: return "null";
         case TokenType::Keyword_Heap: return "heap";
-        case TokenType::Keyword_Generics: return "generics";
+        case TokenType::Keyword_Generic: return "generic";
         case TokenType::Keyword_Namespace: return "namespace";
         case TokenType::Keyword_Access: return "access";
         case TokenType::Keyword_Addition: return "addition";
@@ -94,6 +96,8 @@ namespace gallt {
         case TokenType::Keyword_Const: return "const";
         case TokenType::Keyword_Cast: return "cast";
         case TokenType::Keyword_Bitcopy: return "bitcopy";
+        case TokenType::Keyword_Typealias: return "typealias";
+        case TokenType::Keyword_Reflect: return "reflect";
         case TokenType::Identifier: return "identifier";
         case TokenType::IntegerLiteral: return "integer literal";
         case TokenType::FloatLiteral: return "float literal";
@@ -105,6 +109,7 @@ namespace gallt {
         case TokenType::MinusAssign: return "-=";
         case TokenType::StarAssign: return "*=";
         case TokenType::SlashAssign: return "/=";
+        case TokenType::PercentAssign: return "%=";
         case TokenType::AndAssign: return "&=";
         case TokenType::OrAssign: return "|=";
         case TokenType::XorAssign: return "^=";

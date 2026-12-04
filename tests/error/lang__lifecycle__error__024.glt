@@ -1,0 +1,15 @@
+// lang__lifecycle__error__024.glt
+// expect error ER 0011
+
+struct NeedsFirst {
+    int value
+
+    constructor (int required, int optional = 0) {
+        value = required + optional
+    }
+}
+
+int main() {
+    NeedsFirst instance
+    return 0
+}

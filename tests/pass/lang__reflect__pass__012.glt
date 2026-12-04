@@ -1,0 +1,12 @@
+// lang__reflect__pass__012.glt
+// expect output
+// int[4]
+// 4
+
+const reflect target = reflect<int[4]>
+
+int main() {
+    output(target.typename, "\n")
+    output(target.array_length, "\n")
+    return 0
+}

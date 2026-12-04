@@ -1,0 +1,58 @@
+// integ__generic_reflect__pass__001.glt
+// expect output
+// Envelope:3
+// array<Leaf>
+// pointer<int>
+// array<pointer<int>>
+
+struct Leaf {
+    int value
+}
+
+struct Envelope {
+    Leaf entries[2]
+    int* pointer
+    int* pointer_grid[2]
+}
+
+string shape(reflect target) const {
+    if (builtin::strcompare(target.type_category, "array") == 0) {
+        return "array<" + shape(target.structure.element) + ">"
+    }
+    if (builtin::strcompare(target.type_category, "pointer") == 0) {
+        return "pointer<" + shape(target.structure.pointee) + ">"
+    }
+    return target.typename
+}
+
+generic ShapeReport<T: struct> {
+    string summary() {
+        return T.typename
+    }
+
+    int count() {
+        return reflect<T>.field_count
+    }
+
+    string entries_shape() {
+        return shape(reflect<T>.structure.field["entries"].type)
+    }
+
+    string pointer_shape() {
+        return shape(reflect<T>.structure.field["pointer"].type)
+    }
+
+    string pointer_grid_shape() {
+        return shape(reflect<T>.structure.field["pointer_grid"].type)
+    }
+}
+
+ShapeReport<Envelope>
+
+int main() {
+    output(summary(), ":", count(), "\n")
+    output(entries_shape(), "\n")
+    output(pointer_shape(), "\n")
+    output(pointer_grid_shape(), "\n")
+    return 0
+}

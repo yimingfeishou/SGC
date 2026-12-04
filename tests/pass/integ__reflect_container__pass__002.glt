@@ -1,0 +1,17 @@
+// integ__reflect_container__pass__002.glt
+// expect output
+// sl::dynamic_array_generic<string>.dynamic_array
+
+guide "generic.glt"
+access namespace sl
+
+generic Describe<T> {
+    string name() {
+        return T.typename
+    }
+}
+
+int main() {
+    output(Describe<dynamic_array_generic<string>.dynamic_array>.name(), "\n")
+    return 0
+}

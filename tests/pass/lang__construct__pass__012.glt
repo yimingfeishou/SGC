@@ -2,7 +2,7 @@
 // expect output
 // 4
 
-generics Fixed<T, int N> {
+generic Fixed<T, int N> {
     struct Buf {
         T data[N]
         constructor (T fill) {

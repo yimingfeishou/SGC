@@ -1,0 +1,40 @@
+// lang__reflect_default__pass__010.glt
+// expect output
+// config::selected
+// config::selected
+// config::selected
+
+namespace config {
+    const int selected = 7
+}
+
+access namespace config
+
+generic QualifiedDefault<int N = config::selected> {
+    struct Value {
+        int data[N]
+    }
+}
+
+generic ImportedDefault<int N = selected> {
+    struct Value {
+        int data[N]
+    }
+}
+
+generic ExplicitValue<int N> {
+    struct Value {
+        int data[N]
+    }
+}
+
+QualifiedDefault<>.Value qualifiedDefault
+ImportedDefault<>.Value importedDefault
+ExplicitValue<config::selected>.Value explicitValue
+
+int main() {
+    output(reflect<QualifiedDefault<>.Value>.argument_value[0], "\n")
+    output(reflect<ImportedDefault<>.Value>.argument_value[0], "\n")
+    output(reflect<ExplicitValue<config::selected>.Value>.argument_value[0], "\n")
+    return 0
+}

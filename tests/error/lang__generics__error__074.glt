@@ -1,0 +1,20 @@
+// lang__generics__error__074.glt
+// expect error ER 0072
+
+struct Constructed {
+    int value
+
+    constructor () {
+        value = 0
+    }
+}
+
+generic Bad<Constructed value> {
+    struct Box {
+        int value
+    }
+}
+
+int main() {
+    return 0
+}

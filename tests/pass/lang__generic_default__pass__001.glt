@@ -1,0 +1,18 @@
+// lang__generic_default__pass__001.glt
+// expect output
+// 4
+// 8
+
+generic Holder<T = int> {
+    struct Value {
+        T item
+    }
+}
+
+int main() {
+    Holder<>.Value first = {7}
+    Holder<double>.Value second = {2.5}
+    output(size(first.item), "\n")
+    output(size(second.item))
+    return 0
+}

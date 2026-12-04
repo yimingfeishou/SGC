@@ -1,0 +1,19 @@
+// lang__const_for__pass__002.glt
+// expect output
+// 3
+
+generic LocalLoop<T> {
+    int sum() {
+        int total = 0
+        const for (int i = 0; i < 3; i++) {
+            total = total + i
+        }
+        return total
+    }
+}
+
+int main() {
+    LocalLoop<int>
+    output(sum())
+    return 0
+}

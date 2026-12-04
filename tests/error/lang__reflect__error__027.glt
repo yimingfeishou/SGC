@@ -1,0 +1,9 @@
+// lang__reflect__error__027.glt
+// expect error ER 0169
+
+extern int probe from libucrt (int value)
+
+int main() {
+    output(reflect<&probe>.structure.pointee.structure.parameter[0].name)
+    return 0
+}

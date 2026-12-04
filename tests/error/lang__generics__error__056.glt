@@ -1,10 +1,10 @@
 // lang__generics__error__056.glt
-// expect error ER 0105
+// expect error ER 0104
 
 int f(int x) {
     return x
 }
-generics G<T: int> {
+generic G<T: int> {
     const if (f(1) > 0) {
         int positive() {
             return 1

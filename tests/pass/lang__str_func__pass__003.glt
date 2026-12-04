@@ -7,15 +7,15 @@ int apply(int(string)* fn, string value) {
 }
 
 int main() {
-    int first(string)* = &strlen
-    int second(string)* = strlen
-    int applied = apply(strlen, "hello")
+    int first(string)* = &builtin::strlen
+    int second(string)* = builtin::strlen
+    int applied = apply(builtin::strlen, "hello")
     void write_text(string)* = &output
-    string copy_text(string)* = &strcopy
+    string copy_text(string)* = &builtin::strcopy
     int read_number()* = &input
-    bool exists(string)* = &fileexists
+    bool exists(string)* = &builtin::fileexists
     string copied = copy_text("xyz")
     write_text("A")
-    output(first("abc"), second("abcd"), applied, strlen(copied))
+    output(first("abc"), second("abcd"), applied, builtin::strlen(copied))
     return 0
 }

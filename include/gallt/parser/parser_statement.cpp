@@ -19,12 +19,27 @@ namespace gallt {
             lookahead_type(1) == TokenType::Keyword_If;
     }
 
+    bool Parser::at_const_for_statement() const {
+        return current_.type == TokenType::Keyword_Const &&
+            lookahead_type(1) == TokenType::Keyword_For;
+    }
+
+    bool Parser::at_const_break_statement() const {
+        return current_.type == TokenType::Keyword_Const &&
+            lookahead_type(1) == TokenType::Keyword_Break;
+    }
+
+    bool Parser::at_const_continue_statement() const {
+        return current_.type == TokenType::Keyword_Const &&
+            lookahead_type(1) == TokenType::Keyword_Continue;
+    }
+
     bool Parser::at_const_else_clause() const {
         return current_.type == TokenType::Keyword_Const &&
             lookahead_type(1) == TokenType::Keyword_Else;
     }
 
-    bool Parser::const_if_allowed() const {
+    bool Parser::compile_time_statement_allowed() const {
         return generic_block_depth_ > 0 && emit_content_depth_ == 0;
     }
 
@@ -50,17 +65,21 @@ namespace gallt {
                 std::unique_ptr<Node> item;
                 if (generic_member_context) {
                     if (current_.type == TokenType::Keyword_Emit ||
-                        at_const_if_statement()) {
+                        at_const_if_statement() ||
+                        at_const_for_statement()) {
                         std::unique_ptr<Statement> compile_time_item =
                             parse_generic_compile_time_item();
                         item = std::move(compile_time_item);
+                    } else if (at_const_break_statement() ||
+                        at_const_continue_statement()) {
+                        item = parse_statement();
                     } else {
                         const TokenType item_type = current_.type;
                         const bool top_level_item =
                             item_type == TokenType::Keyword_Guide ||
                             item_type == TokenType::Keyword_Clib ||
                             item_type == TokenType::Keyword_Extern ||
-                            item_type == TokenType::Keyword_Generics ||
+                            item_type == TokenType::Keyword_Generic ||
                             item_type == TokenType::Keyword_Namespace ||
                             item_type == TokenType::Keyword_Access ||
                             item_type == TokenType::Keyword_Addition ||
@@ -91,7 +110,7 @@ namespace gallt {
                     report_error(ErrorCode::EmitBlockNotExpandable,
                         "emit block item is not a valid declaration or statement");
                 }
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
             }
             --emit_content_depth_;
             expect(TokenType::RightBrace, "expected '}' to close emit block");
@@ -145,7 +164,8 @@ namespace gallt {
             current_.type != TokenType::Keyword_If) {
             report_error(ErrorCode::ExpressionSyntaxError,
                 "expected 'cond', 'uncond' or 'if' after '@'");
-            synchronize();
+            synchronize(top_level ? RecoveryContext::TopLevel :
+                RecoveryContext::Block);
             return nullptr;
         }
         std::string directive(current_.lexeme);
@@ -161,7 +181,8 @@ namespace gallt {
             if (current_.type != TokenType::Identifier) {
                 report_error(ErrorCode::ExpressionSyntaxError,
                     "expected condition identifier after '@cond'");
-                synchronize();
+                synchronize(top_level ? RecoveryContext::TopLevel :
+                    RecoveryContext::Block);
                 return nullptr;
             }
             std::string name(current_.lexeme);
@@ -174,7 +195,8 @@ namespace gallt {
                 if (value == nullptr) {
                     report_error(ErrorCode::ExpressionSyntaxError,
                         "expected expression after '@cond' '='");
-                    synchronize();
+                    synchronize(top_level ? RecoveryContext::TopLevel :
+                        RecoveryContext::Block);
                     return nullptr;
                 }
             }
@@ -186,7 +208,8 @@ namespace gallt {
             if (current_.type != TokenType::Identifier) {
                 report_error(ErrorCode::ExpressionSyntaxError,
                     "expected condition identifier after '@uncond'");
-                synchronize();
+                synchronize(top_level ? RecoveryContext::TopLevel :
+                    RecoveryContext::Block);
                 return nullptr;
             }
             std::string name(current_.lexeme);
@@ -201,7 +224,8 @@ namespace gallt {
         }
         report_error(ErrorCode::ExpressionSyntaxError,
             "expected 'cond', 'uncond' or 'if' after '@'");
-        synchronize();
+        synchronize(top_level ? RecoveryContext::TopLevel :
+            RecoveryContext::Block);
         return nullptr;
     }
 
@@ -210,7 +234,8 @@ namespace gallt {
         SourceLocation loc = current_location();
         auto condition = parse_condition_expression();
         if (condition == nullptr) {
-            synchronize();
+            synchronize(top_level ? RecoveryContext::TopLevel :
+                RecoveryContext::Block);
             return nullptr;
         }
         skip_newlines();
@@ -258,7 +283,8 @@ namespace gallt {
                 lookahead(1).lexeme != "endif") {
                 report_error(ErrorCode::MissingBraces,
                     "@if block form must be closed by @endif");
-                synchronize();
+                synchronize(top_level ? RecoveryContext::TopLevel :
+                    RecoveryContext::Block);
                 return nullptr;
             }
             advance();
@@ -291,7 +317,7 @@ namespace gallt {
                 }
                 std::unique_ptr<TopLevel> item = parse_top_level();
                 if (item == nullptr) {
-                    synchronize();
+                    synchronize(RecoveryContext::TopLevel);
                     continue;
                 }
                 block->items.push_back(std::move(item));
@@ -313,7 +339,7 @@ namespace gallt {
                 }
                 std::unique_ptr<Statement> item = parse_statement();
                 if (item == nullptr) {
-                    synchronize();
+                    synchronize(RecoveryContext::Block);
                     continue;
                 }
                 block->statements.push_back(std::move(item));
@@ -355,16 +381,22 @@ namespace gallt {
                 break;
             }
             if (in_error_recovery_) {
-                synchronize();
+                synchronize(RecoveryContext::TopLevel);
                 continue;
             }
+            const std::size_t start = mark();
+            const SourceLocation start_loc = current_location();
             auto item = parse_top_level();
             if (item != nullptr) {
                 block->items.push_back(std::move(item));
-            } else if (!in_error_recovery_) {
-                report_error(ErrorCode::ExpressionSyntaxError,
-                    "failed to parse declaration in block");
-                synchronize();
+            } else {
+                if (!in_error_recovery_) {
+                    report_error(ErrorCode::ExpressionSyntaxError,
+                        "failed to parse declaration in block");
+                }
+                synchronize(RecoveryContext::TopLevel);
+                ensure_progress(start);
+                block->items.push_back(make_error_statement(start_loc));
             }
         }
         if (!expect(TokenType::RightBrace, "expected '}' to close block")) {
@@ -372,68 +404,6 @@ namespace gallt {
         }
         skip_newlines();
         return block;
-    }
-
-    bool Parser::emit_item_starts_with_function_definition() const {
-        auto is_type_keyword = [](TokenType t) {
-            return is_type_start_keyword(t);
-        };
-
-        std::size_t i = 0;
-        TokenType tt = lookahead_type(i);
-        if (tt != TokenType::Identifier && !is_type_keyword(tt)) { return false; }
-
-        if (lookahead_type(i + 1) == TokenType::Less) {
-            int depth = 0;
-            std::size_t j = i + 1;
-            for (;; ++j) {
-                TokenType t = lookahead_type(j);
-                if (t == TokenType::Less) { ++depth; continue; }
-                if (t == TokenType::Greater) {
-                    --depth;
-                    if (depth == 0) { ++j; break; }
-                    continue;
-                }
-                if (t == TokenType::EndOfFile || t == TokenType::Newline ||
-                    t == TokenType::Semicolon) {
-                    return false;
-                }
-            }
-            i = j;
-        } else {
-            ++i;
-            while (lookahead_type(i) == TokenType::ColonColon &&
-                lookahead_type(i + 1) == TokenType::Identifier) {
-                i += 2;
-            }
-        }
-
-        for (;;) {
-            TokenType t = lookahead_type(i);
-            if (t == TokenType::Star) { ++i; continue; }
-            if (t == TokenType::LeftBracket) {
-                ++i;
-                int depth = 1;
-                while (depth > 0) {
-                    TokenType inner = lookahead_type(i);
-                    if (inner == TokenType::EndOfFile || inner == TokenType::Newline ||
-                        inner == TokenType::Semicolon) {
-                        return false;
-                    }
-                    if (inner == TokenType::LeftBracket) {
-                        ++depth;
-                    } else if (inner == TokenType::RightBracket) {
-                        --depth;
-                    }
-                    ++i;
-                }
-                continue;
-            }
-            break;
-        }
-
-        if (lookahead_type(i) != TokenType::Identifier) { return false; }
-        return lookahead_type(i + 1) == TokenType::LeftParen;
     }
 
 }

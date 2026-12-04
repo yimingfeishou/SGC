@@ -1,0 +1,7 @@
+// lang__reflect__error__028.glt
+// expect error ER 0158
+
+int main() {
+    output(reflect<void(string text)*>.parameter_name[0])
+    return 0
+}

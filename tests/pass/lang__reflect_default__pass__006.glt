@@ -1,0 +1,16 @@
+// lang__reflect_default__pass__006.glt
+// expect output
+// 3
+
+generic DefaultBox<T = int, int N = 3> {
+    struct Value {
+        T data[N]
+    }
+}
+
+DefaultBox<int>.Value value
+
+int main() {
+    output(reflect<DefaultBox<int>.Value>.argument_value[1], "\n")
+    return 0
+}

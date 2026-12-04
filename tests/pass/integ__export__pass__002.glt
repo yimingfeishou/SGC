@@ -24,7 +24,7 @@ export void greet(string name) {
 }
 
 export string join(string first, string second) {
-    return strconcat(first, second)
+    return builtin::strconcat(first, second)
 }
 
 int helper(int value) {

@@ -1,0 +1,49 @@
+// lang__typealias__pass__007.glt
+// expect output
+// 7 6 9 11 3 4
+
+generic Box<T> {
+    struct Box {
+        T value
+    }
+}
+
+generic Box<string> {
+    struct Box {
+        string value
+        int length
+    }
+}
+
+generic FixedArray<T, int N> {
+    struct FixedArray {
+        T data[N]
+    }
+}
+
+namespace lib {
+    generic Pair<T, U> {
+        struct Pair {
+            T first
+            U second
+        }
+    }
+}
+
+typealias Box<int> = IntBox
+typealias const Box<int> = ConstIntBox
+typealias Box<string> = StringBox
+typealias FixedArray<int, 1 + 2> = Int3
+typealias lib::Pair<int, string> = IntStringPair
+
+int main() {
+    IntBox number = {7}
+    Int3 values = {{1, 2, 3}}
+    IntStringPair pair = {9, "x"}
+    StringBox text = {"abc", 3}
+    ConstIntBox constant = {4}
+    typealias Box<int> = LocalIntBox
+    LocalIntBox local = {11}
+    output(number.value, " ", values.data[0] + values.data[1] + values.data[2], " ", pair.first, " ", local.value, " ", text.length, " ", constant.value)
+    return 0
+}

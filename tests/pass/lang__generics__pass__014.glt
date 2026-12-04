@@ -2,7 +2,7 @@
 // expect output
 // 7
 
-generics Ops<T> {
+generic Ops<T> {
     T pick(T a) {
         return a
     }
@@ -11,6 +11,6 @@ generics Ops<T> {
     }
 }
 int main() {
-    output(Ops<int>::pick(3, 4))
+    output(Ops<int>.pick(3, 4))
     return 0
 }

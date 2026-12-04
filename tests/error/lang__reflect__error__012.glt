@@ -1,0 +1,8 @@
+// lang__reflect__error__012.glt
+// expect error ER 0160
+
+int main() {
+    int* pointer = null
+    output(pointer.typename)
+    return 0
+}

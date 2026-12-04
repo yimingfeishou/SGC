@@ -1,0 +1,23 @@
+// lang__generics__error__078.glt
+// expect error ER 0009
+
+generic ConstValue<T> {
+    const if (is_ready()) {
+        int value() {
+            return 7
+        }
+    } const else {
+        int value() {
+            return 0
+        }
+    }
+
+    bool is_ready() const {
+        return true
+    }
+}
+
+int main() {
+    output(ConstValue<int>.value(), "\n")
+    return 0
+}

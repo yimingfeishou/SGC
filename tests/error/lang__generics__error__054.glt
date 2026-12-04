@@ -1,7 +1,7 @@
 // lang__generics__error__054.glt
-// expect error ER 0105
+// expect error ER 0104
 
-generics G<T: int> {
+generic G<T: int> {
     const if (T.size == 4) {
         int positive() {
             return 1

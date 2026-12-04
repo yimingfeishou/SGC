@@ -53,7 +53,7 @@ namespace gallt {
         Token make_bool_token(SourceLocation loc, bool value);
         void transform_expression(std::unique_ptr<AST::Expression>& expr);
         void transform_initializer(std::unique_ptr<AST::Initializer>& init);
-        void transform_is_defined_call(AST::PostfixExpression* postfix);
+        void transform_is_defined_call(std::unique_ptr<AST::Expression>& expr);
         void resolve_condition_references(AST::Expression* expr);
         void sanitize_condition_references(std::unique_ptr<AST::Expression>& expr);
         std::unique_ptr<AST::Expression> make_integer_literal(SourceLocation loc,

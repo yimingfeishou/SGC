@@ -1,0 +1,28 @@
+// lang__reflect__pass__009.glt
+// expect output
+// Count
+// int
+// int
+// 2
+// int
+// 3
+
+typealias int = Count
+
+generic ArrayBox<T, int N> {
+    struct Storage {
+        T data[N]
+    }
+}
+
+ArrayBox<int, 3>.Storage values = {{1, 2, 3}}
+
+int main() {
+    output(reflect<Count>.typename, "\n")
+    output(reflect<Count>.type_category, "\n")
+    output(reflect<Count>.alias_target, "\n")
+    output(reflect<ArrayBox<int, 3>.Storage>.argument_count, "\n")
+    output(reflect<ArrayBox<int, 3>.Storage>.argument_type[0], "\n")
+    output(reflect<ArrayBox<int, 3>.Storage>.argument_value[1], "\n")
+    return 0
+}

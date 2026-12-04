@@ -1,0 +1,21 @@
+// lang__operator__error__012.glt
+// expect error ER 0121
+
+struct Value {
+    int value
+}
+
+int operator + (Value left, Value right) {
+    return left.value + right.value
+}
+
+int operator + (Value left, Value right) const {
+    return left.value + right.value
+}
+
+int main() {
+    Value left = {1}
+    Value right = {2}
+    output(left + right, "\n")
+    return 0
+}

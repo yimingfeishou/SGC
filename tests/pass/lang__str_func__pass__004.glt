@@ -2,7 +2,7 @@
 // expect output
 // 5 3 5 3 6 17 6 4 6 5 8 23
 
-generics BlockSource<T: int> {
+generic BlockSource<T: int> {
     emit {
         struct BlockStruct {
             T value
@@ -38,7 +38,7 @@ generics BlockSource<T: int> {
     }
 }
 
-generics StringSource<T: int> {
+generic StringSource<T: int> {
     emit "struct StringStruct {\n"
     emit "    T value\n"
     emit "}\n"

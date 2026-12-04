@@ -1,0 +1,24 @@
+// lang__reflect_pack__pass__009.glt
+// expect output
+// 2
+// string
+// string
+// "alpha"
+// "beta"
+
+generic Names<string... Rest> {
+    struct Value {
+        int marker
+    }
+}
+
+Names<"alpha", "beta">.Value value = {0}
+
+int main() {
+    output(reflect<Names<"alpha", "beta">.Value>.argument_count, "\n")
+    output(reflect<Names<"alpha", "beta">.Value>.structure.argument[0].type.typename, "\n")
+    output(reflect<Names<"alpha", "beta">.Value>.structure.argument[1].type.typename, "\n")
+    output(reflect<Names<"alpha", "beta">.Value>.argument_value[0], "\n")
+    output(reflect<Names<"alpha", "beta">.Value>.argument_value[1], "\n")
+    return 0
+}

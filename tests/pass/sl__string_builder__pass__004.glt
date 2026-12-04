@@ -1,0 +1,26 @@
+// sl__string_builder__pass__004.glt
+// expect output
+// 0 16
+// true 20 0123456789abcdef2345
+// 16
+
+guide "string_builder.glt"
+access namespace sl
+
+int main() {
+    string_builder builder = string_builder(1024)
+    builder_append_string(&builder, "0123456789abcdef")
+    builder_truncate(&builder, 0)
+    output(builder_length(&builder), " ", builder_capacity(&builder), "\n")
+
+    builder_append_string(&builder, "0123456789abcdef")
+    string_view whole = string_view(builder_c_str(&builder), builder_length(&builder))
+    string_view part = string_view_substr(whole, 2, 4)
+    bool appended = builder_append_view(&builder, part)
+    string text
+    builder_to_string(&builder, &text)
+    output(appended, " ", builder_length(&builder), " ", text, "\n")
+    builder_clear(&builder)
+    output(builder_capacity(&builder))
+    return 0
+}

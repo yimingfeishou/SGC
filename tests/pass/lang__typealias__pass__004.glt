@@ -1,0 +1,13 @@
+// lang__typealias__pass__004.glt
+// expect output
+// 12
+
+typealias int = first
+typealias first = second
+
+second value = 12
+
+int main() {
+    output(value)
+    return 0
+}

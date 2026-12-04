@@ -1,5 +1,5 @@
 // lang__varargs__error__005.glt
-// expect error ER 0138
+// expect error ER 0137
 
 struct Holder {
     int value

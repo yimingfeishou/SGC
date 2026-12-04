@@ -2,7 +2,7 @@
 // expect output
 // 5123711
 
-generics EmitMembers<T> {
+generic EmitMembers<T> {
     emit {
         struct Pair {
             T left

@@ -1,5 +1,5 @@
 // lang__addition__error__002.glt
-// expect error ER 0107
+// expect error ER 0106
 
 namespace ns {
     int i = 1

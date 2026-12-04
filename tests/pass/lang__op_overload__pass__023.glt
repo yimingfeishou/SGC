@@ -1,0 +1,22 @@
+// lang__op_overload__pass__023.glt
+// expect output
+// 2 2
+
+struct Counter {
+    int value
+}
+
+void operator %= (Counter* counter, int amount) {
+    counter->value %= amount
+}
+
+int main() {
+    Counter first = {17}
+    first %= 5
+
+    Counter second = {20}
+    second %= 6
+
+    output(first.value, " ", second.value)
+    return 0
+}

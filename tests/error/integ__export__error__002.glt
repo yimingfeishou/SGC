@@ -1,5 +1,5 @@
 // integ__export__error__002.glt
-// expect error ER 0123
+// expect error ER 0122
 
 struct Holder {
     export int value

@@ -2,7 +2,7 @@
 // expect output
 // 3
 
-generics Store<T> {
+generic Store<T> {
     struct whil {
         T value
     }

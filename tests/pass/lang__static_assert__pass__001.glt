@@ -1,0 +1,22 @@
+// lang__static_assert__pass__001.glt
+// expect output
+// 7 3
+
+bool always_true() const {
+    return true
+}
+
+int positive(int value) const {
+    static_assert(value > 0, "positive value")
+    return value
+}
+
+const int folded = positive(3)
+
+int main() {
+    static_assert(true)
+    static_assert(size(int) == 4, "int size")
+    static_assert(always_true() && 4 >= 4)
+    output(7, " ", folded)
+    return 0
+}

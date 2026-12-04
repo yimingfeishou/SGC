@@ -1,7 +1,7 @@
 // lang__generics__error__035.glt
-// expect error ER 0019
+// expect error ER 0074
 
-generics Calc<T, expr Op(T, T) -> T> {
+generic Calc<T, expr Op(T, T) -> T> {
     T run(T a, T b) {
         return Op(a, b)
     }

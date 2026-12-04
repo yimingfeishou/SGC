@@ -1,0 +1,27 @@
+// lang__if__pass__016.glt
+// expect output
+// true false true
+
+@cond ENABLED = 1
+@uncond DISABLED
+
+int main() {
+    @if (is_defined("ENABLED") && !is_defined("DISABLED")) {
+        output("true ")
+    } @else {
+        output("false ")
+    }
+
+    @if (is_defined("DISABLED") == false) {
+        output("false ")
+    } @else {
+        output("true ")
+    }
+
+    @if (is_defined("ENABLED") == true) {
+        output("true")
+    } @else {
+        output("false")
+    }
+    return 0
+}

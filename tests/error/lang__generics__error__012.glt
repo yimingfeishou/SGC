@@ -1,5 +1,5 @@
 // lang__generics__error__012.glt
-// expect error ER 0137
+// expect error ER 0136
 
 void bad(int... rest) {
     output(rest.typename)

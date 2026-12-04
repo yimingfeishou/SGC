@@ -1,0 +1,20 @@
+// lang__emit_generic__pass__002.glt
+// expect output
+// 9
+
+generic DefineBlock<T> {
+    emit {
+        generic InnerBlock<U> {
+            U identity(U value) {
+                return value
+            }
+        }
+    }
+}
+
+DefineBlock<int>
+
+int main() {
+    output(InnerBlock<int>.identity(9), "\n")
+    return 0
+}

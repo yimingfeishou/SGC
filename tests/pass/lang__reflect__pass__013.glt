@@ -1,0 +1,23 @@
+// lang__reflect__pass__013.glt
+// expect output
+// left 2
+
+struct Pair {
+    int left
+    string right
+}
+
+generic Describe<T: struct> {
+    string field_name() {
+        return reflect<T>.field_name[0]
+    }
+
+    int field_count() {
+        return reflect<T>.field_count
+    }
+}
+
+int main() {
+    output(Describe<Pair>.field_name(), " ", Describe<Pair>.field_count(), "\n")
+    return 0
+}

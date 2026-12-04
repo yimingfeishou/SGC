@@ -2,19 +2,19 @@
 // expect output
 // 0 0
 
-guide "generics.glt"
+guide "generic.glt"
 
-generics Inner<U, string tag> {
+generic Inner<U, string tag> {
     int probe() { return 0 }
 }
 
-generics Outer<T, string member> {
+generic Outer<T, string member> {
     int go() {
         return Inner<T, member>.probe()
     }
 }
 
-generics Test<T: struct> {
+generic Test<T: struct> {
     emit "luint test_offset(T* p) {\n"
     emit "    return sl::offset_generic<T, \"x\">.offset(p)\n"
     emit "}\n"

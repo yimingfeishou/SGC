@@ -1,0 +1,27 @@
+// lang__operator__pass__013.glt
+// expect output
+// 4
+
+struct Countdown {
+    int value
+}
+
+int operator - (Countdown input) const {
+    if (input.value <= 0) {
+        return 0
+    }
+    Countdown next = {input.value - 1}
+    return 1 + (-next)
+}
+
+int countdown(int value) const {
+    Countdown start = {value}
+    return -start
+}
+
+const int total = countdown(4)
+
+int main() {
+    output(total, "\n")
+    return 0
+}

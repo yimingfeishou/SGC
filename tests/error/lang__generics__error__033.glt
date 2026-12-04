@@ -1,7 +1,7 @@
 // lang__generics__error__033.glt
 // expect error ER 0001
 
-generics Buffer<T, int N> {
+generic Buffer<T, int N> {
     struct Buffer {
         T data[N]
     }

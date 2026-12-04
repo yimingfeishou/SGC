@@ -1,0 +1,34 @@
+// lang__reflect__pass__034.glt
+// expect output
+// sl::wrapper<sl::Item>.Box
+// sl::Item
+// sl::Item
+// sl::Item
+// sl::wrapper<sl::Item>.Box
+// sl::Item
+
+namespace sl {
+    generic wrapper<T> {
+        struct Box {
+            T value
+        }
+    }
+
+    struct Item {
+        int value
+    }
+}
+
+access namespace sl
+
+wrapper<Item>.Box box = {{1}}
+
+int main() {
+    output(reflect<wrapper<Item>.Box>.typename, "\n")
+    output(reflect<Item>.typename, "\n")
+    output(reflect<wrapper<Item>.Box>.argument_type[0], "\n")
+    output(reflect<wrapper<Item>.Box>.field_type[0], "\n")
+    output(reflect<sl::wrapper<sl::Item>.Box>.typename, "\n")
+    output(reflect<sl::Item>.typename, "\n")
+    return 0
+}

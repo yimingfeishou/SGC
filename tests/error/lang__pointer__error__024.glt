@@ -1,0 +1,17 @@
+// lang__pointer__error__024.glt
+// expect error ER 0012
+
+struct Value {
+    int value
+}
+
+void mutate(Value* value) {
+    value->value = 1
+}
+
+const Value source = {1}
+
+int main() {
+    mutate(&source)
+    return 0
+}

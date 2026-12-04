@@ -1,0 +1,25 @@
+// lang__lifecycle__pass__044.glt
+// expect output 3 3 3 7
+
+struct Pair {
+    int first
+    int second
+
+    constructor (int left = 1, int right = 2) {
+        first = left
+        second = right
+    }
+}
+
+int main() {
+    Pair implicit
+    Pair explicit_call = Pair()
+    Pair empty_braces = {}
+    Pair partial = {5}
+
+    output(implicit.first + implicit.second, " ")
+    output(explicit_call.first + explicit_call.second, " ")
+    output(empty_braces.first + empty_braces.second, " ")
+    output(partial.first + partial.second)
+    return 0
+}

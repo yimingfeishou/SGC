@@ -2,7 +2,7 @@
 // expect output
 // 42 7 true true true
 
-generics Project<T...> {
+generic Project<T...> {
     T[0] first(T[0] value) {
         return value
     }

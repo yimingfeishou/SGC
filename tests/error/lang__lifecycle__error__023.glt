@@ -1,0 +1,17 @@
+// lang__lifecycle__error__023.glt
+// expect error ER 0151
+
+struct Value {
+    int value
+
+    constructor (int input) {
+        output("construct\n")
+        value = input
+    }
+}
+
+const Value constant = {7}
+
+int main() {
+    return constant.value
+}

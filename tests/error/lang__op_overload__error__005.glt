@@ -1,5 +1,5 @@
 // lang__op_overload__error__005.glt
-// expect error ER 0113
+// expect error ER 0112
 
 int operator + (int a, int b) {
     return a + b

@@ -2,7 +2,7 @@
 // expect output
 // 1
 
-generics G<T: int> {
+generic G<T: int> {
     const if (true) {
         emit {
             int positive() {

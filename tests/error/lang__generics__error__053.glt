@@ -1,10 +1,10 @@
 // lang__generics__error__053.glt
-// expect error ER 0144
+// expect error ER 0143
 
 int square(int x) const {
     return x * x
 }
-generics G<T> {
+generic G<T> {
     int run(int n) {
         return square(n)
     }

@@ -71,8 +71,15 @@ namespace gallt {
             AST::Type cond_type = check_expression(if_stmt->condition.get());
 
             if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                report_error(if_stmt->condition->location, ErrorCode::ConditionNotBoolean,
-                    "if condition must be boolean type, got '" + cond_type.to_string() + "'");
+                if (cond_type.kind == TypeKind::Reflect) {
+                    report_error(if_stmt->condition->location,
+                        ErrorCode::ReflectRuntimeContext,
+                        "reflect value cannot be used in a runtime context");
+                } else {
+                    report_error(if_stmt->condition->location,
+                        ErrorCode::ConditionNotBoolean,
+                        "if condition must be boolean type, got '" + cond_type.to_string() + "'");
+                }
             }
         }
 
@@ -96,8 +103,15 @@ namespace gallt {
             AST::Type cond_type = check_expression(for_stmt->condition.get());
 
             if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                report_error(for_stmt->condition->location, ErrorCode::ConditionNotBoolean,
-                    "for condition must be boolean type, got '" + cond_type.to_string() + "'");
+                if (cond_type.kind == TypeKind::Reflect) {
+                    report_error(for_stmt->condition->location,
+                        ErrorCode::ReflectRuntimeContext,
+                        "reflect value cannot be used in a runtime context");
+                } else {
+                    report_error(for_stmt->condition->location,
+                        ErrorCode::ConditionNotBoolean,
+                        "for condition must be boolean type, got '" + cond_type.to_string() + "'");
+                }
             }
         }
 
@@ -120,8 +134,15 @@ namespace gallt {
             AST::Type cond_type = check_expression(while_stmt->condition.get());
 
             if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                report_error(while_stmt->condition->location, ErrorCode::ConditionNotBoolean,
-                    "while condition must be boolean type, got '" + cond_type.to_string() + "'");
+                if (cond_type.kind == TypeKind::Reflect) {
+                    report_error(while_stmt->condition->location,
+                        ErrorCode::ReflectRuntimeContext,
+                        "reflect value cannot be used in a runtime context");
+                } else {
+                    report_error(while_stmt->condition->location,
+                        ErrorCode::ConditionNotBoolean,
+                        "while condition must be boolean type, got '" + cond_type.to_string() + "'");
+                }
             }
         }
 
@@ -135,12 +156,24 @@ namespace gallt {
     }
 
     void TypeChecker::check_break_statement(AST::BreakStatement* break_stmt) {
+        if (break_stmt->is_compile_time) {
+            report_error_template(break_stmt->location,
+                ErrorCode::CompileTimeConditionOutsideGenericBlock, {});
+            return;
+        }
+
         if (loop_depth_ == 0) {
             report_error_template(break_stmt->location, ErrorCode::BreakOutsideLoop, {});
         }
     }
 
     void TypeChecker::check_continue_statement(AST::ContinueStatement* continue_stmt) {
+        if (continue_stmt->is_compile_time) {
+            report_error_template(continue_stmt->location,
+                ErrorCode::CompileTimeConditionOutsideGenericBlock, {});
+            return;
+        }
+
         if (loop_depth_ == 0) {
             report_error_template(continue_stmt->location, ErrorCode::BreakOutsideLoop,
                 {});
@@ -303,6 +336,13 @@ namespace gallt {
             expected_type_ = saved_expected;
 
             if (actual.is_error()) {
+                return;
+            }
+            if (actual.kind == TypeKind::Reflect &&
+                expected.kind != TypeKind::Reflect) {
+                report_error(return_stmt->location,
+                    ErrorCode::ReflectRuntimeContext,
+                    "reflect value cannot be used in a runtime context");
                 return;
             }
 

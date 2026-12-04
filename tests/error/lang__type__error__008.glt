@@ -1,0 +1,13 @@
+// lang__type__error__008.glt
+// expect error ER 0158
+
+generic UnknownProperty<T> {
+    int value() {
+        const if (T.is_missing == true) return 1
+        const else return 0
+    }
+}
+
+int main() {
+    return UnknownProperty<int>.value()
+}

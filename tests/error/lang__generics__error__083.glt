@@ -1,0 +1,13 @@
+// lang__generics__error__083.glt
+// expect error ER 0101
+
+generic Bad<int N> {
+    emit "int value() {\n"
+    emit "    return ", N.is_integer, "\n"
+    emit "}"
+}
+
+int main() {
+    Bad<1>
+    return value()
+}

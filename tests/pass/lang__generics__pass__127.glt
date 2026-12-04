@@ -1,0 +1,36 @@
+// lang__generics__pass__127.glt
+// expect output
+// true false true true true true true true 0 9 4 11 7 -1 0
+
+const int four_constant = 4
+
+generic Flag<bool B> {
+    bool result() {
+        return B
+    }
+}
+
+generic Value<int N> {
+    int result() {
+        return N
+    }
+}
+
+int main() {
+    output(Flag<size(int) == 4>.result(), " ")
+    output(Flag<size(int) != 4>.result(), " ")
+    output(Flag<size(int) > 3>.result(), " ")
+    output(Flag<size(int) < 5>.result(), " ")
+    output(Flag<size(int) >= 4>.result(), " ")
+    output(Flag<size(int) <= 4>.result(), " ")
+    output(Flag<true && !false>.result(), " ")
+    output(Flag<false || true>.result(), " ")
+    output(Value<size(int) > four_constant>.result(), " ")
+    output(Value<(1 << 3) | 1>.result(), " ")
+    output(Value<16 >> 2>.result(), " ")
+    output(Value<(7 & 3) | (8 ^ 1)>.result(), " ")
+    output(Value<size(int) > 3 ? 7 : 0>.result(), " ")
+    output(Value<~0>.result(), " ")
+    output(Value<cast<int>(null)>.result())
+    return 0
+}

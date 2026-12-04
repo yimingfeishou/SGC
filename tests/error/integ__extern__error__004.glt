@@ -1,5 +1,5 @@
 // integ__extern__error__004.glt
-// expect error ER 0019
+// expect error ER 0074
 
 extern int printf(string from "c" ...)
 

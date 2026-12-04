@@ -2,6 +2,7 @@
 #include "../parser/ast_visitor.hpp"
 #include "type_checker_detail.hpp"
 #include "../semantic/constant_folding.hpp"
+#include "../common/literal.hpp"
 #include <cstdio>
 #include <sstream>
 #include <string>
@@ -14,58 +15,8 @@ namespace gallt {
 
     namespace {
 
-        std::string escape_string_literal(const std::string& text) {
-            std::string out;
-            out.reserve(text.size() + 2);
-            out.push_back('"');
-
-            for (unsigned char byte : text) {
-                switch (byte) {
-                case '\\': out += "\\\\"; break;
-                case '"': out += "\\\""; break;
-                case '\n': out += "\\n"; break;
-                case '\t': out += "\\t"; break;
-                case '\r': out += "\\r"; break;
-                default:
-                    if (byte < 0x20 || byte == 0x7F) {
-                        char buffer[8];
-                        std::snprintf(buffer, sizeof(buffer), "\\x%02x", byte);
-                        out += buffer;
-                    } else {
-                        out.push_back(static_cast<char>(byte));
-                    }
-                    break;
-                }
-            }
-
-            out.push_back('"');
-            return out;
-        }
-
-        std::string escape_char_literal(unsigned char byte) {
-            switch (byte) {
-            case '\\': return "'\\\\'";
-            case '\'': return "'\\''";
-            case '\n': return "'\\n'";
-            case '\t': return "'\\t'";
-            case '\r': return "'\\r'";
-            default: break;
-            }
-
-            if (byte < 0x20 || byte == 0x7F) {
-                char buffer[8];
-                std::snprintf(buffer, sizeof(buffer), "'\\x%02x'", byte);
-                return std::string(buffer);
-            }
-
-            return std::string("'") + static_cast<char>(byte) + "'";
-        }
-
         std::string format_float_literal(double value, const AST::Type& type) {
-            std::ostringstream format;
-            format.precision(17);
-            format << value;
-            std::string text = format.str();
+            std::string text = AST::Type::format_source_double(value);
 
             if (text.find('.') == std::string::npos &&
                 text.find('e') == std::string::npos &&
@@ -100,6 +51,12 @@ namespace gallt {
             return resolve_constexpr_function(name, arguments);
         };
 
+        host.resolve_operator = [this](const AST::Expression* expression) {
+            auto found = resolved_operators_.find(expression);
+            return found != resolved_operators_.end()
+                ? found->second : nullptr;
+        };
+
         host.layout_of_type = [this](const AST::Type& type, std::size_t& size,
             std::size_t& align) {
             return type_layout(type, size, align);
@@ -113,6 +70,29 @@ namespace gallt {
         host.lookup_struct = [this](const std::string& name)
             -> const AST::StructDefinition* {
             return get_struct_definition(name);
+        };
+
+        host.resolve_reflect_type = [this](
+            const AST::ReflectExpression* expression,
+            AST::Type& type) {
+            return reflection_operand_type(expression, type);
+        };
+
+        host.reflection_error = [this](
+            const ReflectionEvaluation& result,
+            SourceLocation location) {
+            report_reflection_error(result, location, nullptr);
+        };
+
+        host.static_assertion_failed = [this](
+            SourceLocation location, const std::string& message) {
+            if (message.empty()) {
+                report_error(location, ErrorCode::StaticAssertionFailed,
+                    "static assertion failed");
+            } else {
+                report_error_template(location,
+                    ErrorCode::StaticAssertionFailed, { message });
+            }
         };
 
         constexpr_interpreter_.set_host(std::move(host));
@@ -134,6 +114,7 @@ namespace gallt {
         case TypeKind::Bool:
         case TypeKind::String:
         case TypeKind::Void:
+        case TypeKind::Reflect:
             return true;
         case TypeKind::Array:
             if (!type.array_size.has_value() || type.element_type == nullptr) {
@@ -338,6 +319,16 @@ namespace gallt {
     void TypeChecker::validate_constexpr_expression(const AST::Expression* expr) {
         if (expr == nullptr) { return; }
 
+        auto resolved_operator = resolved_operators_.find(expr);
+        if (resolved_operator != resolved_operators_.end() &&
+            !resolved_operator->second->is_constexpr_function) {
+            report_constexpr_operation(expr,
+                std::string("operator") +
+                    resolved_operator->second->overloaded_operator,
+                false);
+            return;
+        }
+
         if (auto* primary = dynamic_cast<const PrimaryExpression*>(expr)) {
             switch (primary->kind) {
             case PrimaryExpression::Kind::Literal:
@@ -493,6 +484,10 @@ namespace gallt {
             return;
         }
 
+        if (dynamic_cast<const ReflectExpression*>(expr) != nullptr) {
+            return;
+        }
+
         report_constexpr_operation(expr, "expression", false);
     }
 
@@ -514,23 +509,26 @@ namespace gallt {
 
         if (name == "size" || name == "align") { return; }
 
-        if (is_string_builtin_name(name)) {
-            static const char* const kSideEffectBuiltins[] = {
-                "strmove", "strsetchar", "strread", "strwrite",
-                "strwritefile",
-            };
+        if (name == "static_assert") { return; }
 
-            for (const char* builtin : kSideEffectBuiltins) {
-                if (name == builtin) {
-                    report_constexpr_operation(call, name, true);
-                    return;
-                }
+        const builtin_catalog::BuiltinFunctionInfo* builtin =
+            builtin_catalog::find_internal_function(name);
+        const std::string builtin_name =
+            builtin != nullptr ? std::string(builtin->name) : std::string();
+
+        if (builtin != nullptr &&
+            builtin->family == builtin_catalog::BuiltinFamily::String) {
+            if (builtin_catalog::has_side_effect(builtin_name)) {
+                report_constexpr_operation(call, name, true);
+                return;
             }
 
             return;
         }
 
-        if (is_file_builtin_name(name) || name == "output" || name == "erroutput" ||
+        if ((builtin != nullptr &&
+                builtin->family == builtin_catalog::BuiltinFamily::File) ||
+            name == "output" || name == "erroutput" ||
             name == "input" || name == "free" || name == "heap") {
             report_constexpr_operation(call, name, true);
             return;
@@ -546,7 +544,10 @@ namespace gallt {
 
         if (constexpr_interpreter_.evaluate(expr, out)) { return true; }
 
-        if (constexpr_interpreter_.failure() == ConstexprFailure::LimitExceeded &&
+        if (constexpr_interpreter_.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+        } else if (constexpr_interpreter_.failure() ==
+            ConstexprFailure::LimitExceeded &&
             diag_.error_count() == errors_before) {
             report_error_template(expr != nullptr ? expr->location
                                                   : SourceLocation(),
@@ -564,7 +565,10 @@ namespace gallt {
 
         if (constexpr_interpreter_.call(function, arguments, out)) { return true; }
 
-        if (constexpr_interpreter_.failure() == ConstexprFailure::LimitExceeded &&
+        if (constexpr_interpreter_.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+        } else if (constexpr_interpreter_.failure() ==
+            ConstexprFailure::LimitExceeded &&
             diag_.error_count() == errors_before) {
             report_error_template(function != nullptr ? function->location
                                                       : SourceLocation(),
@@ -584,7 +588,10 @@ namespace gallt {
             return true;
         }
 
-        if (constexpr_interpreter_.failure() == ConstexprFailure::LimitExceeded &&
+        if (constexpr_interpreter_.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+        } else if (constexpr_interpreter_.failure() ==
+            ConstexprFailure::LimitExceeded &&
             diag_.error_count() == errors_before) {
             report_error_template(init != nullptr ? init->location
                                                   : SourceLocation(),
@@ -712,7 +719,18 @@ namespace gallt {
 
         if (auto* expression = dynamic_cast<ExpressionInitializer*>(
             decl->initializer.get())) {
-            if (auto* call = dynamic_cast<PostfixExpression*>(expression->expr.get())) {
+            auto reflected_value =
+                reflection_values_.find(expression->expr.get());
+            auto reflected_property =
+                reflection_properties_.find(expression->expr.get());
+            if (reflected_value != reflection_values_.end()) {
+                value = ConstexprValue::make_reflect(
+                    reflected_value->second);
+            } else if (reflected_property !=
+                reflection_properties_.end()) {
+                value = reflected_property->second;
+            } else if (auto* call = dynamic_cast<PostfixExpression*>(
+                expression->expr.get())) {
                 auto found = constexpr_calls_.find(call);
                 if (found != constexpr_calls_.end()) {
                     value = found->second;
@@ -810,6 +828,22 @@ namespace gallt {
             }
         }
 
+        if (name.empty()) {
+            auto* member =
+                dynamic_cast<const PostfixExpression*>(call->base.get());
+            if (member != nullptr &&
+                member->op == PostfixExpression::Operator::Dot &&
+                !member->member_name.empty()) {
+                auto receiver = expression_types_.find(member->base.get());
+                if (dynamic_cast<const ReflectExpression*>(
+                    member->base.get()) != nullptr ||
+                    (receiver != expression_types_.end() &&
+                        receiver->second.kind == TypeKind::Reflect)) {
+                    name = member->member_name;
+                }
+            }
+        }
+
         if (name.empty()) { return false; }
 
         if (std::vector<Symbol>* set = sym_table_.lookup_overloads(name)) {
@@ -826,6 +860,84 @@ namespace gallt {
         return symbol != nullptr && symbol->kind == SymbolKind::Function &&
             is_declared_function(symbol->function_node) &&
             symbol->function_node->is_constexpr_function;
+    }
+
+    AST::Type TypeChecker::check_static_assert_call(
+        AST::PostfixExpression* expr) {
+        const std::size_t argument_count = expr->arguments.size();
+        if (argument_count != 1 && argument_count != 2) {
+            report_error(expr->location,
+                ErrorCode::FunctionArgCountMismatch,
+                "static_assert expects one or two arguments");
+            for (auto& argument : expr->arguments) {
+                check_expression(argument.get());
+            }
+            return AST::Type::make_error();
+        }
+
+        const std::vector<AST::Type> expected_types = {
+            AST::Type::make_bool(),
+            AST::Type::make_string(),
+        };
+        std::vector<ConstexprValue> values;
+        values.reserve(argument_count);
+        bool valid = true;
+        bool deferred = false;
+
+        for (std::size_t i = 0; i < argument_count; ++i) {
+            AST::Expression* argument = expr->arguments[i].get();
+            const AST::Type argument_type = check_expression(argument);
+            if (argument_type.is_error()) {
+                valid = false;
+                continue;
+            }
+            if (!can_implicit_convert(argument_type, expected_types[i])) {
+                report_error(argument->location,
+                    ErrorCode::FunctionArgTypeMismatch,
+                    "static_assert argument " + std::to_string(i + 1) +
+                    " expects '" + expected_types[i].to_string() +
+                    "', got '" + argument_type.to_string() + "'");
+                valid = false;
+                continue;
+            }
+            if (!is_compile_time_constant_expression(argument)) {
+                report_error_template(argument->location,
+                    ErrorCode::ConstexprArgumentNotConstant,
+                    { "static_assert", std::to_string(i + 1) });
+                valid = false;
+                continue;
+            }
+
+            ConstexprValue value;
+            if (!evaluate_constexpr_expression(argument, value)) {
+                deferred = true;
+                continue;
+            }
+            values.push_back(std::move(value));
+        }
+
+        if (!valid) {
+            return AST::Type::make_error();
+        }
+        if (deferred) {
+            return AST::Type::make_void();
+        }
+
+        if (values[0].as_bool()) {
+            return AST::Type::make_void();
+        }
+
+        const std::string message =
+            values.size() > 1 ? values[1].string_value : std::string();
+        if (message.empty()) {
+            report_error(expr->location,
+                ErrorCode::StaticAssertionFailed,
+                "static assertion failed");
+        } else {
+            report_error_template(expr->location,
+                ErrorCode::StaticAssertionFailed, { message });
+        }
+        return AST::Type::make_error();
     }
 
     std::unique_ptr<AST::Expression> TypeChecker::make_constexpr_literal(
@@ -847,8 +959,8 @@ namespace gallt {
         case TypeKind::Uchar:
             literal = std::make_unique<PrimaryExpression>(loc, Token(
                 TokenType::CharLiteral, loc,
-                pool(escape_char_literal(static_cast<unsigned char>(
-                    value.int_value)))));
+                pool(literal::escape_char_literal(
+                    static_cast<unsigned char>(value.int_value)))));
             break;
         case TypeKind::Int:
         case TypeKind::Lint:
@@ -873,7 +985,8 @@ namespace gallt {
             break;
         }
         case TypeKind::String: {
-            std::string text = escape_string_literal(value.string_value);
+            std::string text =
+                literal::escape_string_literal(value.string_value);
             literal = std::make_unique<PrimaryExpression>(loc, Token(
                 TokenType::StringLiteral, loc, pool(std::move(text))));
             break;
@@ -938,6 +1051,16 @@ namespace gallt {
 
     void TypeChecker::fold_expression(std::unique_ptr<AST::Expression>& holder) {
         if (holder == nullptr) { return; }
+
+        auto reflected = reflection_properties_.find(holder.get());
+        if (reflected != reflection_properties_.end()) {
+            auto literal = make_constexpr_literal(
+                holder->location, reflected->second);
+            if (literal != nullptr) {
+                holder = std::move(literal);
+            }
+            return;
+        }
 
         fold_expression_tree(holder.get());
 
@@ -1110,8 +1233,6 @@ namespace gallt {
         }
 
         bool EnterFunctionDefinition(FunctionDefinition* node) override {
-            if (node->is_constexpr_function) { return false; }
-
             for (std::unique_ptr<Expression>& value : node->param_defaults) {
                 owner_.fold_expression(value);
             }
@@ -1224,7 +1345,9 @@ namespace gallt {
     }
 
     void TypeChecker::apply_constexpr_folding(AST::Program& program) {
-        if (constexpr_calls_.empty()) { return; }
+        if (constexpr_calls_.empty() && reflection_properties_.empty()) {
+            return;
+        }
 
         for (auto& top : program.top_levels) {
             fold_top_level(top.get());

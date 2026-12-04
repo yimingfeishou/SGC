@@ -1,0 +1,24 @@
+// lang__reflect__pass__033.glt
+// expect output
+// 10
+
+struct Source {
+    int matrix[3][4]
+    int(int)* callbacks[2][3]
+    int(int)* * function_pointer_pointers[2]
+    int* pointers[2][3]
+}
+
+generic BuildMirror<T: struct> {
+    emit "struct Snapshot {\n"
+    emit reflect<T>.fields
+    emit "\n}\n"
+}
+
+BuildMirror<Source>
+
+int main() {
+    Snapshot value = {{{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10, 11, 12}}}
+    output(value.matrix[2][1], "\n")
+    return 0
+}

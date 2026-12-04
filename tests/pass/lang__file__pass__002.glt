@@ -2,7 +2,7 @@
 // expect output
 
 int main() {
-    file* fp = fileopen("./missing.txt", "r")
-    fileseek(fp, 0, 5)
+    file* fp = builtin::fileopen("./missing.txt", "r")
+    builtin::fileseek(fp, 0, 5)
     return 0
 }

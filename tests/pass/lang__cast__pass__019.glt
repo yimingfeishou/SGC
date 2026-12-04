@@ -42,6 +42,6 @@ int main() {
 
     output(*restored, " ", *copied_pointer, " ", top_level, " ", *cast<int*>(object_pointer))
     output(" ", zero, " ", null_pointer == null, " ", function_pointer(6))
-    output(" ", strlen(empty), " ", side_effect_calls)
+    output(" ", builtin::strlen(empty), " ", side_effect_calls)
     return 0
 }

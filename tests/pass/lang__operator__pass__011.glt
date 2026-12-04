@@ -1,0 +1,29 @@
+// lang__operator__pass__011.glt
+// expect output
+// 5 6
+
+struct Value {
+    int value
+}
+
+int operator + (Value left, Value right) {
+    return left.value + right.value
+}
+
+int operator + (Value left, int right) const {
+    return left.value + right
+}
+
+int compile_sum(int value) const {
+    Value item = {value}
+    return item + 2
+}
+
+const int total = compile_sum(3)
+
+int main() {
+    Value left = {2}
+    Value right = {4}
+    output(total, " ", left + right, "\n")
+    return 0
+}

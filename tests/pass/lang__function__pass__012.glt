@@ -8,7 +8,7 @@ int main() {
     output('\101')
     output('\x41')
     output('\0' == 0)
-    output("\n", strlen("\x41\x42"), " ", strlen("\x414"), " ", strlen("\1024"))
+    output("\n", builtin::strlen("\x41\x42"), " ", builtin::strlen("\x414"), " ", builtin::strlen("\1024"))
     output("\n[", "A\102C", "][", "X\x43", "]")
     return 0
 }

@@ -1,7 +1,7 @@
 // lang__string__error__005.glt
-// expect error ER 0143
+// expect error ER 0142
 
-generics Bad<T> {
+generic Bad<T> {
     emit "@uncond BRANCH\n"
 }
 

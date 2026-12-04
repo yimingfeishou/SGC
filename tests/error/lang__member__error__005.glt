@@ -1,5 +1,5 @@
 // lang__member__error__005.glt
-// expect error ER 0089
+// expect error ER 0088
 
 struct Ambiguous {
     int value

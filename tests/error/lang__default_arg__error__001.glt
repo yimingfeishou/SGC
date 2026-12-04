@@ -1,5 +1,5 @@
 // lang__default_arg__error__001.glt
-// expect error ER 0117
+// expect error ER 0116
 
 struct Vec2 {
     int x

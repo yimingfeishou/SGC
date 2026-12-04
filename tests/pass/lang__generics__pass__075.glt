@@ -5,7 +5,7 @@
 // [_20]
 // [ ]
 
-generics StringIdentity<string Value> {
+generic StringIdentity<string Value> {
     void print() {
         output("[", Value, "]\n")
     }

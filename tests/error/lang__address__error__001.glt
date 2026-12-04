@@ -1,5 +1,5 @@
 // lang__address__error__001.glt
-// expect error ER 0108
+// expect error ER 0107
 
 const int k = 10
 int main() {

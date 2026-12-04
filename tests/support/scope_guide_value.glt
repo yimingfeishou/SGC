@@ -1,0 +1,3 @@
+addition namespace imported {
+    const int Shared = 2
+}

@@ -3,6 +3,7 @@
 
 #include "../common/diagnostics.hpp"
 #include "../parser/ast.hpp"
+#include "generic_expander_internal.hpp"
 #include "namespace_lowering.hpp"
 #include "constexpr_function.hpp"
 #include <cstdint>
@@ -26,6 +27,9 @@ namespace gallt {
                 std::nullopt);
 
         bool expand(AST::Program* program);
+        bool resource_budget_exhausted() const {
+            return constexpr_resource_budget_exhausted_;
+        }
 
         bool stack_probe_triggered() const { return stack_probe_triggered_; }
 
@@ -34,63 +38,38 @@ namespace gallt {
         }
 
     private:
-        struct GenericEntry {
-            AST::GenericDefinition* primary = nullptr;
-            std::vector<AST::GenericDefinition*> specializations;
-        };
-
-        struct ConstantValue {
-            long long int_value = 0;
-            double float_value = 0.0;
-            bool is_float = false;
-            bool is_string = false;
-            std::string string_value;
-        };
-
-        struct Substitution {
-            std::unordered_map<std::string, AST::Type> types;
-            std::unordered_map<std::string, ConstantValue> constants;
-            std::unordered_map<std::string, AST::Type> constant_types;
-            std::unordered_map<std::string, std::string> members;
-            std::unordered_map<std::string, std::vector<AST::Type>> type_packs;
-            std::unordered_map<std::string, std::vector<ConstantValue>> const_packs;
-            std::unordered_map<std::string, AST::Type> const_pack_element;
-            std::unordered_map<std::string, std::vector<std::string>>
-                fixed_pack_members;
-            std::unordered_set<std::string> locals;
-            AST::GenericRef instance;
-        };
-
-        struct ShortBinding {
-            std::string target;
-            bool is_type = false;
-            std::string instance;
-            bool ambiguous = false;
-        };
-
-        struct DeferredInstantiation {
-            AST::GenericRef reference;
-            std::string parent_target;
-            std::size_t depth = 0;
-        };
-
-        struct DeferredInstantiationFrame {
-            std::vector<DeferredInstantiation> tasks;
-            std::size_t next = 0;
-        };
+        using GenericEntry = generic_expander_internal::GenericEntry;
+        using ConstantValue = generic_expander_internal::ConstantValue;
+        using Substitution = generic_expander_internal::Substitution;
+        using BoolPropertyCall =
+            generic_expander_internal::BoolPropertyCall;
+        using ShortBinding = generic_expander_internal::ShortBinding;
+        using DeferredInstantiation =
+            generic_expander_internal::DeferredInstantiation;
+        using DeferredInstantiationFrame =
+            generic_expander_internal::DeferredInstantiationFrame;
+        using CompileTimeFlow =
+            generic_expander_internal::CompileTimeFlow;
 
         DiagnosticEngine& diag_;
         NamespaceLowering& namespaces_;
         AST::Program* program_ = nullptr;
 
-        std::unordered_map<std::string, GenericEntry> generics_;
+        std::unordered_map<std::string, GenericEntry> generic_definitions_;
+        std::vector<std::unique_ptr<AST::GenericDefinition>>
+            generated_generic_definitions_;
         std::unordered_map<std::string, AST::StructDefinition*> struct_defs_;
+        std::unordered_map<std::string, AST::VariableDeclaration*>
+            variable_defs_;
         std::unordered_map<std::string, std::vector<AST::FunctionDefinition*>>
             func_defs_;
+        std::unordered_map<std::string, std::vector<AST::FunctionDefinition*>>
+            operator_defs_;
         std::unordered_map<std::string, AST::ExternDeclaration*> extern_defs_;
         std::unordered_map<std::string, AST::StructDefinition*> instantiated_structs_;
         std::size_t instantiation_depth_limit_ = kDefaultInstantiationDepth;
         std::size_t instantiation_depth_ = 0;
+        std::size_t materialized_constant_counter_ = 0;
         std::size_t constexpr_max_steps_ =
             ConstexprInterpreter::kDefaultMaxSteps;
         std::uint64_t constexpr_max_integer_exponent_ =
@@ -99,7 +78,6 @@ namespace gallt {
         bool stack_probe_triggered_ = false;
         const AST::FunctionDefinition* current_function_ = nullptr;
         std::unordered_set<std::string> instantiated_members_;
-        std::unordered_set<std::string> instantiated_blocks_;
         std::unordered_set<std::string> processed_compile_time_instances_;
         std::unordered_map<std::string, std::vector<std::unique_ptr<AST::TopLevel>>>
             instance_emit_members_;
@@ -122,15 +100,17 @@ namespace gallt {
         std::vector<std::unique_ptr<AST::TopLevel>>* output_ = nullptr;
         std::deque<std::string> lexeme_pool_;
         std::deque<std::string> emit_source_pool_;
-        std::unordered_map<std::string, std::string> instantiated_kind_signatures_;
+        std::unordered_map<std::string, std::string> materialized_constants_;
         std::unordered_map<std::string, ConstexprValue> constant_member_values_;
+        std::unordered_set<const AST::GenericPatternArg*>
+            deferred_constant_patterns_;
         std::vector<DeferredInstantiation> deferred_instantiations_;
         std::vector<DeferredInstantiationFrame> deferred_instantiation_frames_;
         std::unordered_set<std::string> queued_deferred_instantiations_;
         std::vector<std::string> instantiation_parent_targets_;
         bool draining_deferred_instantiations_ = false;
-
         bool had_error_ = false;
+        bool constexpr_resource_budget_exhausted_ = false;
 
         std::unordered_set<const AST::Node*> poisoned_;
 
@@ -186,7 +166,9 @@ namespace gallt {
         class ExpressionExpander;
         class ExpansionRewriter;
 
-        void collect_generics();
+        void collect_generic_definitions();
+        bool register_generated_generic_definition(
+            std::unique_ptr<AST::GenericDefinition> definition);
         void collect_declarations();
         void expand_top_level(AST::TopLevel* node);
         void expand_statement(AST::Statement* stmt);
@@ -194,7 +176,9 @@ namespace gallt {
         void expand_initializer(AST::Initializer* init);
 
         std::optional<std::string> ensure_instantiation(const AST::GenericRef& ref,
-            bool whole_block);
+            bool whole_block, AST::GenericRef* resolved_ref = nullptr);
+        std::string instance_identity(const AST::GenericRef& ref,
+            const AST::GenericDefinition* definition) const;
         bool defer_instantiation_dependency(const AST::GenericRef& ref);
         void drain_deferred_instantiations(bool force = false);
         void resolve_type(AST::Type& type, SourceLocation loc = SourceLocation{});
@@ -230,8 +214,6 @@ namespace gallt {
             const Substitution& sub,
             std::vector<std::unique_ptr<AST::Statement>>& out);
 
-        std::vector<AST::GenericPatternArg> parameters_as_free_patterns(
-            AST::GenericDefinition* def) const;
         bool duplicate_pattern_signature(const GenericEntry& entry,
             AST::GenericDefinition* def) const;
         struct MatchResult {
@@ -239,28 +221,33 @@ namespace gallt {
             Substitution substitution;
         };
         MatchResult match_specialization(AST::GenericDefinition* def,
+            const AST::GenericDefinition* primary,
             const AST::GenericRef& ref);
-        enum class PatternOrder { Better, Equal, Worse, Incomparable };
-        PatternOrder compare_pattern(const AST::GenericPatternArg& a,
-            const AST::GenericPatternArg& b) const;
-        PatternOrder compare_pattern_type(const AST::Type& a, const AST::Type& b) const;
-        bool at_least_as_specialized(AST::GenericDefinition* a,
-            AST::GenericDefinition* b) const;
-        bool more_specialized(AST::GenericDefinition* a, AST::GenericDefinition* b) const;
-        std::string pattern_signature(const AST::GenericPatternArg& pattern) const;
-
         bool constraint_satisfied(const AST::GenericConstraint& constraint,
             const AST::Type& arg);
+        bool non_type_parameter_type_allowed(const AST::Type& type) const;
 
         bool resolve_constant_argument(const AST::GenericArgument& arg,
-            const Substitution* sub, ConstantValue& out);
+            const Substitution* sub, const AST::Type* target,
+            ConstantValue& out);
         bool name_is_known_type(const std::string& name, const Substitution& sub) const;
+        const ShortBinding* lookup_short_binding(const std::string& name) const;
+        bool resolve_short_constant_argument(AST::GenericArgument& arg,
+            SourceLocation loc);
+        bool resolve_pattern_constant(
+            const AST::GenericParameter& parameter,
+            AST::GenericPatternArg& pattern);
+        void record_constant_variable(AST::VariableDeclaration* variable,
+            const std::string& name, const Substitution& sub);
+        void finalize_deferred_constant_patterns();
+        bool prepare_generic_reference(AST::GenericRef& reference,
+            const Substitution& sub, SourceLocation loc);
         bool substitute_generic_argument(AST::GenericArgument& arg,
             const Substitution& sub);
         bool is_pack_name(const Substitution& sub, const std::string& name) const;
         static bool pack_identifier_name(const AST::Expression* expr,
             std::string& out);
-        static ConstantValue pack_element_zero(const AST::Type& type);
+        ConstantValue pack_element_zero(const AST::Type& type);
         std::unique_ptr<AST::Expression> make_bool_literal(SourceLocation loc,
             bool value);
         std::unique_ptr<AST::Expression> rewrite_pack_expression(
@@ -273,19 +260,40 @@ namespace gallt {
             ConstantValue& out);
         bool evaluate_constant_with_members(const AST::Expression* expr,
             const Substitution& sub, ConstantValue& out);
+        bool record_compile_time_local_constant(
+            const AST::VariableDeclaration* declaration,
+            Substitution& sub);
+        bool initialize_compile_time_loop(
+            const AST::Statement* init, Substitution& sub);
+        bool apply_compile_time_loop_step(
+            const AST::Expression* step, Substitution& sub);
+        std::unique_ptr<AST::Statement> clone_compile_time_for(
+            const AST::ForStatement* statement, const Substitution& sub);
         bool resolve_type_layout(const std::string& type_name, std::size_t& size,
             std::size_t& align, const Substitution& sub) const;
         bool layout_of_composite_type(const AST::Type& type, std::size_t& size,
             std::size_t& align, const Substitution& sub) const;
         std::unique_ptr<AST::Expression> make_typed_constant_literal(SourceLocation loc,
             const ConstantValue& value, const AST::Type& type);
+        std::unique_ptr<AST::Expression> make_constant_expression(SourceLocation loc,
+            const ConstantValue& value);
+        std::unique_ptr<AST::Initializer> make_constant_initializer(SourceLocation loc,
+            const ConstantValue& value, const AST::Type& type);
+        std::string materialize_constant(SourceLocation loc,
+            const ConstantValue& value);
+        bool convert_constant(ConstantValue& value, const AST::Type& target);
+        static ConstantValue constant_from_constexpr(
+            const ConstexprValue& value);
+        static ConstexprValue constant_to_constexpr(
+            const ConstantValue& value);
+        ConstantValue zero_constant(const AST::Type& type);
 
         void push_scope();
         void pop_scope();
         void declare_name(const std::string& name);
         bool name_declared_in_current_scope(const std::string& name) const;
         void register_short_name(const std::string& name, const ShortBinding& binding,
-            const std::string& owning_generic, SourceLocation loc);
+            SourceLocation loc);
 
         void report(SourceLocation loc, ErrorCode code, const std::vector<std::string>& values);
         void report(SourceLocation loc, ErrorCode code, const std::string& message);
@@ -307,8 +315,17 @@ namespace gallt {
             std::vector<std::unique_ptr<AST::TopLevel>>& owner);
         bool materialize_emit_extern(const AST::ExternDeclaration* external,
             const Substitution& sub);
+        bool emit_text_is_complete(const std::string& text) const;
         bool eval_emit_piece(const AST::Expression* expr, const Substitution& sub,
             std::string& out);
+        bool emit_constant_expression_text(const AST::Expression* expr,
+            const Substitution& sub, std::string& out);
+        bool emit_constant_value_text(SourceLocation loc,
+            const ConstantValue& value, std::string& out);
+        bool emit_pack_element_text(const AST::PostfixExpression* expr,
+            const Substitution& sub, std::string& out);
+        bool resolve_constant_subvalue(const AST::Expression* expr,
+            const Substitution& sub, ConstantValue& out);
         bool eval_constexpr_call(const AST::PostfixExpression* call,
             const Substitution& sub, std::string& out);
         bool evaluate_constexpr_call(const AST::PostfixExpression* call,
@@ -318,6 +335,8 @@ namespace gallt {
         bool constexpr_argument_value(const AST::Expression* expr,
             const Substitution& sub, const AST::Type& parameter_type,
             ConstexprValue& out);
+        bool constexpr_reflect_value(const AST::Expression* expr,
+            const Substitution& sub, ConstexprValue& out);
         bool constexpr_string_value(const AST::Expression* expr,
             const Substitution& sub, std::string& out);
         bool constexpr_numeric_value(const AST::Expression* expr,
@@ -326,6 +345,13 @@ namespace gallt {
             const std::string& name,
             const std::vector<ConstexprValue>& arguments) const;
         void register_function_definition(AST::FunctionDefinition* function);
+        void register_operator_definition(AST::FunctionDefinition* function);
+        const AST::FunctionDefinition* resolve_compile_time_operator(
+            const AST::Expression* expression,
+            const std::vector<ConstexprValue>& arguments) const;
+        bool compile_time_operator_may_match_prefix(
+            const AST::Expression* expression,
+            const std::vector<ConstexprValue>& arguments) const;
         ConstexprInterpreter make_constexpr_interpreter(
             const Substitution& sub) const;
         bool eval_compile_time_condition(const AST::Expression* expr, const Substitution& sub,
@@ -335,20 +361,32 @@ namespace gallt {
         bool eval_bool_property(const AST::Expression* receiver, const std::string& property,
             const std::vector<const AST::Expression*>& args, const Substitution& sub,
             bool& out);
+        bool prepare_bool_property(const AST::Expression* receiver,
+            const std::string& property,
+            const std::vector<const AST::Expression*>& args,
+            const Substitution& sub, BoolPropertyCall& out);
+        bool evaluate_bool_property(const BoolPropertyCall& call,
+            bool& out) const;
+        bool is_bool_property_name(const std::string& property) const;
         bool property_receiver_type(const AST::Expression* receiver,
             const Substitution& sub, AST::Type& out, std::string& name);
+        const AST::StructDefinition* lookup_struct_definition(
+            const AST::Type& type) const;
         bool eval_size_align_property(const std::string& parameter, const std::string& property,
             const Substitution& sub, long long& out);
         bool param_type_of(const std::string& name, const Substitution& sub, AST::Type& out) const;
-        bool property_argument_type(const std::string& text, const Substitution& sub,
-            AST::Type& out) const;
-        bool base_type_of(const std::string& name, const Substitution& sub,
-            AST::Type& out) const;
-        bool property_convertible(const AST::Type& from, const AST::Type& to) const;
-        bool decode_string_literal(std::string_view lexeme, std::string& out) const;
-        std::string expression_text(const AST::Expression* expr) const;
+        bool property_argument_type(const AST::Expression* expression,
+            const Substitution& sub, AST::Type& out);
         std::unique_ptr<AST::Expression> rewrite_property_expression(
             const AST::PostfixExpression* expr, const Substitution& sub);
+        std::unique_ptr<AST::Expression> rewrite_reflection_property(
+            const AST::PostfixExpression* expr, const Substitution& sub);
+        bool evaluate_reflection_state(
+            const AST::Expression* expression, const Substitution& sub,
+            ReflectionEvaluation& out);
+        AST::ReflectTargetKind reflect_target_kind(
+            const AST::ReflectExpression& reflection,
+            const Substitution& sub) const;
 
         void add_top_level(std::unique_ptr<AST::TopLevel> node);
 

@@ -1,0 +1,19 @@
+// lang__typealias__pass__001.glt
+// expect output
+// 10 20 30
+
+typealias int = myint
+typealias const int = cint
+typealias int* = myintptr
+
+int read(int* value) {
+    return *value
+}
+
+int main() {
+    myint a = 10
+    cint b = 20
+    myintptr pointer = &a
+    output(a, " ", b, " ", read(pointer) * 3)
+    return 0
+}

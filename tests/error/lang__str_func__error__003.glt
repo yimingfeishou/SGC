@@ -2,6 +2,6 @@
 // expect error ER 0011
 
 int main() {
-    int n = strlen()
+    int n = builtin::strlen()
     return n
 }

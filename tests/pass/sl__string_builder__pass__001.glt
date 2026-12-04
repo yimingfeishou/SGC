@@ -1,0 +1,38 @@
+// sl__string_builder__pass__001.glt
+// expect output
+// 0 4 true
+// true true 18 64 abcdefghijklmnoxxx
+// 5 abcde false
+// abab false
+// hello 5
+
+guide "string_builder.glt"
+access namespace sl
+
+int main() {
+    string_builder builder = string_builder(4)
+    output(builder_length(&builder), " ", builder_capacity(&builder), " ", builder_empty(&builder), "\n")
+    output(builder_append_string(&builder, "abcdefghijklmno"), " ")
+    output(builder_append_repeat(&builder, 'x', 3), " ")
+    string text
+    builder_to_string(&builder, &text)
+    output(builder_length(&builder), " ", builder_capacity(&builder), " ", text, "\n")
+
+    builder_truncate(&builder, 5)
+    builder_to_string(&builder, &text)
+    output(builder_length(&builder), " ", text, " ", builder_failed(&builder), "\n")
+
+    builder_clear(&builder)
+    builder_append_string(&builder, "ab")
+    builder_append_builder(&builder, &builder)
+    builder_to_string(&builder, &text)
+    output(text, " ", builder_failed(&builder), "\n")
+
+    builder_clear(&builder)
+    string hello = "hello"
+    string_view view = string_view(&hello)
+    builder_append_view(&builder, view)
+    builder_to_string(&builder, &text)
+    output(text, " ", builder_length(&builder))
+    return 0
+}

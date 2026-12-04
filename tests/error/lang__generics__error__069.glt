@@ -3,14 +3,14 @@
 
 int Box = 2
 
-generics Box<T> {
+generic Box<T> {
     int value = 1
 }
 
 namespace N {
     int Item = 7
 
-    generics Item<T> {
+    generic Item<T> {
         int value = 1
     }
 }

@@ -1,13 +1,13 @@
 // sl__generics__error__002.glt
-// expect error ER 0069
+// expect error ER 0068
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
-generics probe_generic<T: int | lint | uint | luint | float | double | char | uchar | bool | string> {
+generic probe_generic<T: int | lint | uint | luint | float | double | char | uchar | bool | string> {
     bool __value_equals(T a, T b) {
         const if (T.is_string == true) {
-            return strcompare(a, b) == 0
+            return builtin::strcompare(a, b) == 0
         } const else {
             return a == b
         }

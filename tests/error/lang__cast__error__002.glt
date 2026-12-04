@@ -1,5 +1,5 @@
 // lang__cast__error__002.glt
-// expect error ER 0119
+// expect error ER 0118
 
 struct MyInt {
     int v

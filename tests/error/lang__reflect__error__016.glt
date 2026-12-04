@@ -1,0 +1,11 @@
+// lang__reflect__error__016.glt
+// expect error ER 0159
+
+string first_name(reflect target) const {
+    return target.structure.field[0].name
+}
+
+int main() {
+    output(first_name(reflect<int>))
+    return 0
+}

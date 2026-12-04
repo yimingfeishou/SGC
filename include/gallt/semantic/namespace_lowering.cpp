@@ -1,8 +1,11 @@
 #include "namespace_lowering.hpp"
+#include "generic_pattern.hpp"
 #include "../parser/ast_visitor.hpp"
+#include "builtin_catalog.hpp"
 #include "diagnosed_registry.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <utility>
 
 using namespace gallt::AST;
@@ -17,6 +20,9 @@ namespace gallt {
             if (auto* gd = dynamic_cast<GenericDefinition*>(node)) { return gd->name; }
             if (auto* ed = dynamic_cast<ExternDeclaration*>(node)) { return ed->name; }
             if (auto* nd = dynamic_cast<NamespaceDefinition*>(node)) { return nd->name; }
+            if (auto* ta = dynamic_cast<TypeAliasDeclaration*>(node)) {
+                return ta->name;
+            }
             return std::string();
         }
 
@@ -29,6 +35,9 @@ namespace gallt {
             if (dynamic_cast<GenericDefinition*>(node) != nullptr) { return "generic"; }
             if (dynamic_cast<NamespaceDefinition*>(node) != nullptr) { return "namespace"; }
             if (dynamic_cast<ExternDeclaration*>(node) != nullptr) { return "extern function"; }
+            if (auto* ta = dynamic_cast<TypeAliasDeclaration*>(node)) {
+                return ta->type.to_string();
+            }
             return "expression";
         }
 
@@ -38,6 +47,9 @@ namespace gallt {
             if (dynamic_cast<FunctionDefinition*>(node) != nullptr) { return "function"; }
             if (dynamic_cast<VariableDeclaration*>(node) != nullptr) { return "variable"; }
             if (dynamic_cast<ExternDeclaration*>(node) != nullptr) { return "extern"; }
+            if (dynamic_cast<TypeAliasDeclaration*>(node) != nullptr) {
+                return "typealias";
+            }
             return "unknown";
         }
 
@@ -97,6 +109,19 @@ namespace gallt {
 
             return true;
         }
+
+        bool same_function_signature(const TopLevel* first,
+            const TopLevel* second) {
+            const auto* first_function =
+                dynamic_cast<const FunctionDefinition*>(first);
+            const auto* second_function =
+                dynamic_cast<const FunctionDefinition*>(second);
+            if (first_function == nullptr || second_function == nullptr) {
+                return false;
+            }
+            return first_function->parameters == second_function->parameters &&
+                first_function->is_variadic == second_function->is_variadic;
+        }
     }
 
     NamespaceLowering::NamespaceLowering(DiagnosticEngine& diag) : diag_(diag) {}
@@ -150,8 +175,8 @@ namespace gallt {
     }
 
     void NamespaceLowering::declare_namespace_member(const std::string& prefix,
-        const std::string& name, const std::string& kind, bool addition,
-        SourceLocation loc) {
+        const std::string& name, const std::string& kind, const TopLevel* node,
+        bool addition, SourceLocation loc) {
         NamespaceInfo& info = namespaces_[prefix];
         auto found = info.members.find(name);
 
@@ -165,13 +190,18 @@ namespace gallt {
             if (addition && !overloadable) {
                 report(loc, ErrorCode::AdditionNamespaceMemberConflict, std::vector<std::string>{ name });
             }
+            if (overloadable) {
+                info.member_declarations[name].push_back(node);
+            }
             return;
         }
 
         info.members[name] = internal_name(join_path(prefix, name));
+        source_names_[info.members[name]] = join_path(prefix, name);
         info.member_kinds[name] = kind;
         info.member_orders[name] = next_declaration_order_++;
         info.member_from_addition[name] = addition;
+        info.member_declarations[name].push_back(node);
     }
 
     void NamespaceLowering::collect_members(
@@ -180,6 +210,13 @@ namespace gallt {
         (void)loc;
 
         for (const auto& node : nodes) {
+            if (auto* sd = dynamic_cast<StructDefinition*>(node.get())) {
+                known_struct_names_.insert(sd->name);
+                if (!prefix.empty()) {
+                    known_struct_names_.insert(join_path(prefix, sd->name));
+                }
+            }
+
             if (auto* nd = dynamic_cast<NamespaceDefinition*>(node.get())) {
                 std::string full = join_path(prefix, nd->name);
                 if (namespaces_.count(full) != 0) {
@@ -188,6 +225,7 @@ namespace gallt {
                 }
 
                 namespaces_[full].location = nd->location;
+                source_names_[internal_name(full)] = full;
                 if (!prefix.empty()) {
                     namespaces_[prefix].child_namespaces.insert(nd->name);
                     namespaces_[prefix].child_orders[nd->name] =
@@ -220,8 +258,25 @@ namespace gallt {
             if (prefix.empty()) { continue; }
             std::string name = declaration_name(node.get());
             if (name.empty()) { continue; }
-            declare_namespace_member(prefix, name, declaration_kind(node.get()), addition,
-                node->location);
+            declare_namespace_member(prefix, name, declaration_kind(node.get()),
+                node.get(), addition, node->location);
+        }
+    }
+
+    void NamespaceLowering::register_builtin_namespace() {
+        const std::string prefix(builtin_catalog::kNamespaceName);
+        NamespaceInfo& info = namespaces_[prefix];
+
+        for (const builtin_catalog::BuiltinFunctionInfo& function :
+            builtin_catalog::kBuiltinFunctions) {
+            const std::string name(function.name);
+            const std::string source_name = join_path(prefix, name);
+            const std::string internal = internal_name(source_name);
+            info.members[name] = internal;
+            info.member_kinds[name] = "function";
+            info.member_orders[name] = next_declaration_order_++;
+            info.member_from_addition[name] = false;
+            source_names_[internal] = source_name;
         }
     }
 
@@ -231,16 +286,215 @@ namespace gallt {
         if (!scopes_.empty()) { scopes_.pop_back(); }
     }
 
+    void NamespaceLowering::declare_type_alias(
+        TypeAliasDeclaration* declaration) {
+        if (declaration == nullptr) { return; }
+        if (scopes_.empty()) { push_scope(); }
+
+        Scope& scope = scopes_.back();
+        auto existing_kind = scope.declared_kinds.find(declaration->name);
+        auto existing_alias = scope.type_aliases.find(declaration->name);
+
+        if ((existing_kind != scope.declared_kinds.end() &&
+                existing_kind->second != "typealias") ||
+            (existing_alias != scope.type_aliases.end() &&
+                existing_alias->second != declaration)) {
+            report(declaration->location, ErrorCode::RedefinedIdentifier,
+                std::vector<std::string>{ declaration->name });
+            return;
+        }
+
+        scope.type_aliases[declaration->name] = declaration;
+        scope.declared[declaration->name] = declaration->type.to_string();
+        scope.declared_kinds[declaration->name] = "typealias";
+        scope.declared_declarations[declaration->name].push_back(declaration);
+
+        if (!namespace_prefix_.empty()) {
+            const std::string source_name =
+                join_path(namespace_prefix_, declaration->name);
+            const std::string internal =
+                internal_name(source_name);
+            internal_type_aliases_[internal] = declaration;
+            source_names_[internal] = source_name;
+        }
+    }
+
+    void NamespaceLowering::register_type_aliases(
+        const std::vector<std::unique_ptr<TopLevel>>& nodes) {
+        std::vector<TypeAliasDeclaration*> aliases;
+        std::unordered_set<std::string> declaration_names;
+
+        for (const auto& node : nodes) {
+            if (dynamic_cast<TypeAliasDeclaration*>(node.get()) != nullptr) {
+                continue;
+            }
+
+            std::string name = declaration_name(node.get());
+            if (!name.empty()) {
+                declaration_names.insert(std::move(name));
+            }
+        }
+
+        for (const auto& node : nodes) {
+            if (auto* alias =
+                dynamic_cast<TypeAliasDeclaration*>(node.get())) {
+                if (declaration_names.count(alias->name) != 0) {
+                    report(alias->location, ErrorCode::RedefinedIdentifier,
+                        std::vector<std::string>{ alias->name });
+                    continue;
+                }
+
+                declare_type_alias(alias);
+                aliases.push_back(alias);
+            }
+        }
+
+        for (TypeAliasDeclaration* alias : aliases) {
+            rewrite_type(alias->type);
+        }
+    }
+
+    void NamespaceLowering::register_statement_aliases(
+        const std::vector<std::unique_ptr<Statement>>& statements) {
+        std::vector<TypeAliasDeclaration*> aliases;
+        std::unordered_set<std::string> declaration_names;
+
+        for (const auto& statement : statements) {
+            auto* top_level = dynamic_cast<TopLevel*>(statement.get());
+            if (top_level == nullptr ||
+                dynamic_cast<TypeAliasDeclaration*>(statement.get()) != nullptr) {
+                continue;
+            }
+
+            std::string name = declaration_name(top_level);
+            if (!name.empty()) {
+                declaration_names.insert(std::move(name));
+            }
+        }
+
+        for (const auto& statement : statements) {
+            auto* alias =
+                dynamic_cast<TypeAliasDeclaration*>(statement.get());
+            if (alias == nullptr) {
+                continue;
+            }
+
+            if (declaration_names.count(alias->name) != 0) {
+                report(alias->location, ErrorCode::RedefinedIdentifier,
+                    std::vector<std::string>{ alias->name });
+                continue;
+            }
+
+            declare_type_alias(alias);
+            aliases.push_back(alias);
+        }
+
+        for (TypeAliasDeclaration* alias : aliases) {
+            rewrite_type(alias->type);
+        }
+    }
+
+    TypeAliasDeclaration* NamespaceLowering::lookup_type_alias(
+        const std::string& name) const {
+        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+            auto found = it->type_aliases.find(name);
+            if (found != it->type_aliases.end()) {
+                return found->second;
+            }
+
+            if (it->declared.count(name) != 0) {
+                return nullptr;
+            }
+        }
+
+        return nullptr;
+    }
+
+    std::optional<Type> NamespaceLowering::resolve_type_alias(
+        const std::string& name) {
+        TypeAliasDeclaration* declaration = lookup_type_alias(name);
+
+        if (declaration == nullptr && !scopes_.empty()) {
+            if (auto target = lookup_alias(name)) {
+                auto found = internal_type_aliases_.find(*target);
+                if (found != internal_type_aliases_.end()) {
+                    declaration = found->second;
+                }
+            }
+        }
+
+        if (declaration == nullptr) {
+            auto found = internal_type_aliases_.find(name);
+            if (found != internal_type_aliases_.end()) {
+                declaration = found->second;
+            }
+        }
+
+        if (declaration == nullptr && name.find("::") != std::string::npos) {
+            auto target = resolve_qualified(
+                split_qualified(name), type_location_hint_, true);
+            if (target.has_value()) {
+                auto found = internal_type_aliases_.find(*target);
+                if (found != internal_type_aliases_.end()) {
+                    declaration = found->second;
+                }
+            }
+        }
+
+        if (declaration == nullptr) {
+            return std::nullopt;
+        }
+
+        if (!type_aliases_in_progress_.insert(declaration).second) {
+            report(declaration->location, ErrorCode::RedefinedIdentifier,
+                std::vector<std::string>{ declaration->name });
+            return std::nullopt;
+        }
+
+        Type target = declaration->type;
+        rewrite_type(target);
+        type_aliases_in_progress_.erase(declaration);
+        return target;
+    }
+
     void NamespaceLowering::declare_name(const std::string& name,
-        const std::string& type_text) {
+        const std::string& type_text, const std::string& kind,
+        const TopLevel* node) {
         if (scopes_.empty()) { push_scope(); }
         scopes_.back().declared[name] = type_text;
+        scopes_.back().declared_kinds[name] = kind;
+        if (node != nullptr) {
+            scopes_.back().declared_declarations[name].push_back(node);
+        }
     }
 
     bool NamespaceLowering::declared_in_current_scope(const std::string& name) const {
         if (scopes_.empty()) { return false; }
         return scopes_.back().declared.count(name) != 0 ||
             scopes_.back().aliases.count(name) != 0;
+    }
+
+    std::vector<std::string> NamespaceLowering::access_names(
+        const AST::AccessNamespaceStatement* node) const {
+        std::vector<std::string> names;
+        if (node == nullptr || node->resolved_namespace.empty()) {
+            return names;
+        }
+
+        auto found = namespaces_.find(node->resolved_namespace);
+        if (found == namespaces_.end()) {
+            return names;
+        }
+
+        for (const auto& member : found->second.members) {
+            if (member.first.rfind("__glt_op_", 0) != 0) {
+                names.push_back(member.first);
+            }
+        }
+        names.insert(names.end(),
+            found->second.child_namespaces.begin(),
+            found->second.child_namespaces.end());
+        return names;
     }
 
     std::optional<std::string> NamespaceLowering::declared_type_of(
@@ -254,10 +508,93 @@ namespace gallt {
         return std::nullopt;
     }
 
+    bool NamespaceLowering::access_name_can_merge(const std::string& name,
+        const std::string& member_kind,
+        const std::vector<const AST::TopLevel*>& member_declarations) const {
+        if (scopes_.empty()) { return false; }
+        const Scope& scope = scopes_.back();
+        auto kind = scope.declared_kinds.find(name);
+        auto declarations = scope.declared_declarations.find(name);
+        if (kind == scope.declared_kinds.end() ||
+            declarations == scope.declared_declarations.end() ||
+            declarations->second.empty() || member_declarations.empty()) {
+            return false;
+        }
+        if (kind->second != member_kind) { return false; }
+
+        if (member_kind == "function") {
+            for (const TopLevel* current : declarations->second) {
+                if (dynamic_cast<const FunctionDefinition*>(current) == nullptr) {
+                    return false;
+                }
+                for (const TopLevel* member : member_declarations) {
+                    if (dynamic_cast<const FunctionDefinition*>(member) == nullptr ||
+                        same_function_signature(current, member)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        if (member_kind != "generic") { return false; }
+        for (const TopLevel* current : declarations->second) {
+            const auto* current_generic =
+                dynamic_cast<const GenericDefinition*>(current);
+            if (current_generic == nullptr) { return false; }
+            auto known_type = [&](std::string_view candidate) {
+                return known_struct_names_.count(
+                    std::string(candidate)) != 0;
+            };
+            const std::vector<GenericPatternArg> current_patterns =
+                generic_pattern::parameters_as_free_patterns(
+                    *current_generic);
+            for (const TopLevel* member : member_declarations) {
+                const auto* member_generic =
+                    dynamic_cast<const GenericDefinition*>(member);
+                if (member_generic == nullptr) { return false; }
+                const std::vector<GenericPatternArg> member_patterns =
+                    generic_pattern::parameters_as_free_patterns(
+                        *member_generic);
+                if (current_patterns.size() != member_patterns.size()) {
+                    return false;
+                }
+                const bool first_at_least =
+                    generic_pattern::at_least_as_specialized(
+                        current_patterns, member_patterns, known_type);
+                const bool second_at_least =
+                    generic_pattern::at_least_as_specialized(
+                        member_patterns, current_patterns, known_type);
+                if (!first_at_least && !second_at_least) { return false; }
+                bool strictly_more_specialized = first_at_least != second_at_least;
+                if (!strictly_more_specialized) {
+                    for (std::size_t i = 0; i < current_patterns.size(); ++i) {
+                        if (generic_pattern::compare_pattern(
+                                current_patterns[i],
+                                member_patterns[i], known_type) !=
+                            generic_pattern::PatternOrder::Equal) {
+                            strictly_more_specialized = true;
+                            break;
+                        }
+                    }
+                }
+                if (!strictly_more_specialized) { return false; }
+            }
+        }
+        return true;
+    }
+
     std::optional<std::string> NamespaceLowering::lookup_alias(
         const std::string& name) const {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
-            if (it->declared.count(name) != 0) { return std::nullopt; }
+            if (it->declared.count(name) != 0) {
+                if (it->merged_generic_names.count(name) == 0) {
+                    return std::nullopt;
+                }
+                auto merged = it->aliases.find(name);
+                return merged == it->aliases.end()
+                    ? std::nullopt : std::optional<std::string>(merged->second);
+            }
             auto found = it->aliases.find(name);
 
             if (found != it->aliases.end()) { return found->second; }
@@ -266,9 +603,45 @@ namespace gallt {
         return std::nullopt;
     }
 
+    void NamespaceLowering::merge_access_generic(const std::string& name,
+        const std::string& target) {
+        if (scopes_.empty()) { return; }
+        Scope& scope = scopes_.back();
+        scope.merged_generic_names.insert(name);
+        scope.aliases[name] = target;
+        auto declarations = scope.declared_declarations.find(name);
+        if (declarations == scope.declared_declarations.end()) { return; }
+        for (const TopLevel* declaration : declarations->second) {
+            auto* generic = const_cast<GenericDefinition*>(
+                dynamic_cast<const GenericDefinition*>(declaration));
+            if (generic != nullptr) {
+                generic->name = target;
+            }
+        }
+    }
+
     std::optional<std::string> NamespaceLowering::rewrite_identifier(
         const std::string& name) const {
         return lookup_alias(name);
+    }
+
+    std::optional<std::string> NamespaceLowering::source_name_for_internal(
+        const std::string& internal) const {
+        auto found = source_names_.find(internal);
+        if (found == source_names_.end()) {
+            return std::nullopt;
+        }
+        return found->second;
+    }
+
+    std::optional<std::string> NamespaceLowering::source_name_for_reference(
+        const std::string& reference) const {
+        if (auto target = lookup_alias(reference)) {
+            if (auto source = source_name_for_internal(*target)) {
+                return source;
+            }
+        }
+        return source_name_for_internal(internal_name(reference));
     }
 
     void NamespaceLowering::enter_namespace_scope(const std::string& full_name) {
@@ -489,11 +862,16 @@ namespace gallt {
                 return;
             }
 
-            ref.display_name = source_generic;
+            auto source = source_name_for_internal(member->second);
+            ref.display_name = source.has_value()
+                ? *source : source_generic;
             ref.generic_name = member->second;
             ref.namespace_path.clear();
         } else if (auto target = lookup_alias(ref.generic_name)) {
             if (namespaces_.count(*target) == 0) {
+                if (auto source = source_name_for_internal(*target)) {
+                    ref.display_name = *source;
+                }
                 ref.generic_name = *target;
             }
         }
@@ -505,17 +883,41 @@ namespace gallt {
     }
 
     void NamespaceLowering::rewrite_type(AST::Type& type) {
+        if (type.kind == TypeKind::Struct && !type.generic_ref &&
+            !type.struct_name.empty()) {
+            if (auto alias = resolve_type_alias(type.struct_name)) {
+                const std::string alias_name =
+                    source_name_for_reference(type.struct_name)
+                    .value_or(type.struct_name);
+                const bool is_const = type.is_const;
+                type = *alias;
+                type.alias_name =
+                    (is_const ? "const " : "") + alias_name;
+                type.alias_target = std::make_shared<Type>(*alias);
+                type.is_const = type.is_const || is_const;
+                return;
+            }
+        }
+
         if (type.generic_ref) {
             rewrite_generic_ref(*type.generic_ref);
         } else if (type.kind == TypeKind::Struct && !type.struct_name.empty()) {
             if (is_plain_qualified_identifier(type.struct_name)) {
                 std::vector<std::string> path = split_qualified(type.struct_name);
                 if (auto resolved = resolve_qualified(path, type_location_hint_, false)) {
+                    if (auto source = source_name_for_internal(*resolved)) {
+                        type.source_name = *source;
+                    }
                     type.struct_name = *resolved;
                 }
             } else if (is_plain_identifier(type.struct_name)) {
                 if (auto target = lookup_alias(type.struct_name)) {
-                    if (namespaces_.count(*target) == 0) { type.struct_name = *target; }
+                    if (namespaces_.count(*target) == 0) {
+                        if (auto source = source_name_for_internal(*target)) {
+                            type.source_name = *source;
+                        }
+                        type.struct_name = *target;
+                    }
                 }
             }
         }
@@ -531,6 +933,10 @@ namespace gallt {
         auto* primary = dynamic_cast<PrimaryExpression*>(expr);
         if (primary == nullptr) { return std::nullopt; }
         loc = primary->location;
+
+        if (primary->is_layout_type) {
+            return std::nullopt;
+        }
 
         if (primary->kind == PrimaryExpression::Kind::NamespaceQualified) {
             const std::size_t errors_before = diag_.error_count();
@@ -574,7 +980,12 @@ namespace gallt {
     void NamespaceLowering::rewrite_expression_impl(std::unique_ptr<Expression>& holder) {
         SourceLocation loc;
         if (auto replacement = expression_replacement(holder.get(), loc)) {
-            holder = std::make_unique<PrimaryExpression>(loc, *replacement);
+            auto source = source_name_for_internal(*replacement);
+            auto replaced = std::make_unique<PrimaryExpression>(loc, *replacement);
+            if (source.has_value()) {
+                replaced->source_identifier = *source;
+            }
+            holder = std::move(replaced);
             return;
         }
 
@@ -597,7 +1008,12 @@ namespace gallt {
     void NamespaceLowering::rewrite_shared_expression_impl(std::shared_ptr<Expression>& holder) {
         SourceLocation loc;
         if (auto replacement = expression_replacement(holder.get(), loc)) {
-            holder = std::make_shared<PrimaryExpression>(loc, *replacement);
+            auto source = source_name_for_internal(*replacement);
+            auto replaced = std::make_shared<PrimaryExpression>(loc, *replacement);
+            if (source.has_value()) {
+                replaced->source_identifier = *source;
+            }
+            holder = std::move(replaced);
             return;
         }
 
@@ -612,6 +1028,11 @@ namespace gallt {
 
     protected:
         bool EnterPrimaryExpression(PrimaryExpression* node) override {
+            if (node->is_layout_type) {
+                owner_.rewrite_type(node->layout_type);
+                return false;
+            }
+
             switch (node->kind) {
             case PrimaryExpression::Kind::QualifiedName:
                 if (node->generic_ref) {
@@ -649,6 +1070,16 @@ namespace gallt {
                 owner_.rewrite_expression(arg);
             }
 
+            return false;
+        }
+
+        bool EnterReflectExpression(ReflectExpression* node) override {
+            if (node->has_type_target) {
+                owner_.rewrite_type(node->target_type);
+            }
+            if (node->target_expression != nullptr) {
+                owner_.rewrite_expression(node->target_expression);
+            }
             return false;
         }
 
@@ -762,6 +1193,7 @@ namespace gallt {
 
         bool EnterBlock(Block* node) override {
             owner_.push_scope();
+            owner_.register_statement_aliases(node->statements);
 
             for (std::unique_ptr<Statement>& child : node->statements) {
                 if (auto* vd = dynamic_cast<VariableDeclaration*>(child.get())) {
@@ -775,7 +1207,9 @@ namespace gallt {
             }
 
             for (std::unique_ptr<Statement>& child : node->statements) {
-                owner_.rewrite_statement(child.get());
+                if (dynamic_cast<TypeAliasDeclaration*>(child.get()) == nullptr) {
+                    owner_.rewrite_statement(child.get());
+                }
             }
 
             owner_.pop_scope();
@@ -907,6 +1341,7 @@ namespace gallt {
             for (SwitchCaseStatement::Clause& clause : node->clauses) {
                 owner_.rewrite_expression(clause.condition);
                 owner_.push_scope();
+                owner_.register_statement_aliases(clause.statements);
 
                 for (std::unique_ptr<Statement>& child : clause.statements) {
                     if (auto* vd = dynamic_cast<VariableDeclaration*>(child.get())) {
@@ -920,7 +1355,9 @@ namespace gallt {
                 }
 
                 for (std::unique_ptr<Statement>& child : clause.statements) {
-                    owner_.rewrite_statement(child.get());
+                    if (dynamic_cast<TypeAliasDeclaration*>(child.get()) == nullptr) {
+                        owner_.rewrite_statement(child.get());
+                    }
                 }
 
                 owner_.pop_scope();
@@ -966,6 +1403,10 @@ namespace gallt {
 
             for (const GenericParameter& param : node->parameters) {
                 owner_.declare_name(param.name, "generic parameter");
+            }
+
+            for (GenericParameter& param : node->parameters) {
+                owner_.rewrite_shared_expression(param.default_value);
             }
 
             for (std::unique_ptr<TopLevel>& member : node->members) {
@@ -1111,10 +1552,25 @@ namespace gallt {
             for (const auto& kv : info.members) {
                 auto member_order = info.member_orders.find(kv.first);
                 auto member_addition = info.member_from_addition.find(kv.first);
+                auto member_declarations =
+                    info.member_declarations.find(kv.first);
+                bool guided_addition = false;
+                if (member_declarations != info.member_declarations.end()) {
+                    for (const TopLevel* declaration :
+                        member_declarations->second) {
+                        if (declaration != nullptr &&
+                            declaration->location.filename !=
+                                node->location.filename) {
+                            guided_addition = true;
+                            break;
+                        }
+                    }
+                }
                 if (member_order != info.member_orders.end() &&
                     member_addition != info.member_from_addition.end() &&
                     member_addition->second &&
-                    member_order->second > visible_through) {
+                    member_order->second > visible_through &&
+                    !guided_addition) {
                     continue;
                 }
 
@@ -1123,8 +1579,26 @@ namespace gallt {
                 }
 
                 if (scopes_.back().declared.count(kv.first) != 0) {
-                    report(node->location, ErrorCode::AccessNamespaceNameConflict,
-                        std::vector<std::string>{ kv.first });
+                    auto kind = info.member_kinds.find(kv.first);
+                    auto declarations = info.member_declarations.find(kv.first);
+                    const bool can_merge = kind != info.member_kinds.end() &&
+                        declarations != info.member_declarations.end() &&
+                        access_name_can_merge(kv.first, kind->second,
+                            declarations->second);
+                    if (!can_merge) {
+                        report(node->location, ErrorCode::AccessNamespaceNameConflict,
+                            std::vector<std::string>{ kv.first });
+                    } else if (kind->second == "generic") {
+                        auto existing_alias = scopes_.back().aliases.find(kv.first);
+                        if (existing_alias != scopes_.back().aliases.end() &&
+                            existing_alias->second != kv.second) {
+                            report(node->location,
+                                ErrorCode::AccessNamespaceNameConflict,
+                                std::vector<std::string>{ kv.first });
+                        } else {
+                            merge_access_generic(kv.first, kv.second);
+                        }
+                    }
                     continue;
                 }
 
@@ -1195,10 +1669,26 @@ namespace gallt {
                             info->second.member_orders.find(path.back());
                         auto member_addition =
                             info->second.member_from_addition.find(path.back());
+                        auto member_declarations =
+                            info->second.member_declarations.find(path.back());
+                        bool guided_addition = false;
+                        if (member_declarations !=
+                            info->second.member_declarations.end()) {
+                            for (const TopLevel* declaration :
+                                member_declarations->second) {
+                                if (declaration != nullptr &&
+                                    declaration->location.filename !=
+                                        node->location.filename) {
+                                    guided_addition = true;
+                                    break;
+                                }
+                            }
+                        }
                         if (member_order != info->second.member_orders.end() &&
                             member_addition != info->second.member_from_addition.end() &&
                             member_addition->second &&
-                            member_order->second > visible_through) {
+                            member_order->second > visible_through &&
+                            !guided_addition) {
                             report(node->location,
                                 ErrorCode::AccessNamespaceTargetInvalid,
                                 std::vector<std::string>{ join_parts(path) });
@@ -1206,9 +1696,30 @@ namespace gallt {
                         }
 
                         if (scopes_.back().declared.count(path.back()) != 0) {
-                            report(node->location,
-                                ErrorCode::AccessNamespaceNameConflict,
-                                std::vector<std::string>{ path.back() });
+                            auto kind = info->second.member_kinds.find(path.back());
+                            auto declarations =
+                                info->second.member_declarations.find(path.back());
+                            const bool can_merge =
+                                kind != info->second.member_kinds.end() &&
+                                declarations != info->second.member_declarations.end() &&
+                                access_name_can_merge(path.back(), kind->second,
+                                    declarations->second);
+                            if (!can_merge) {
+                                report(node->location,
+                                    ErrorCode::AccessNamespaceNameConflict,
+                                    std::vector<std::string>{ path.back() });
+                            } else if (kind->second == "generic") {
+                                auto existing_alias =
+                                    scopes_.back().aliases.find(path.back());
+                                if (existing_alias != scopes_.back().aliases.end() &&
+                                    existing_alias->second != member->second) {
+                                    report(node->location,
+                                        ErrorCode::AccessNamespaceNameConflict,
+                                        std::vector<std::string>{ path.back() });
+                                } else {
+                                    merge_access_generic(path.back(), member->second);
+                                }
+                            }
                             return;
                         }
 
@@ -1258,7 +1769,16 @@ namespace gallt {
         std::vector<std::unique_ptr<TopLevel>>& out, bool in_namespace_body) {
         (void)in_namespace_body;
 
+        if (in_namespace_body) {
+            register_type_aliases(nodes);
+        }
+
         for (auto& node : nodes) {
+            if (dynamic_cast<TypeAliasDeclaration*>(node.get()) != nullptr) {
+                out.push_back(std::move(node));
+                continue;
+            }
+
             if (auto* nd = dynamic_cast<NamespaceDefinition*>(node.get())) {
                 lower_namespace_body(nd, out);
                 continue;
@@ -1273,6 +1793,17 @@ namespace gallt {
                 handle_access_namespace(ac);
                 out.push_back(std::move(node));
                 continue;
+            }
+
+            if (!in_namespace_body) {
+                auto* generic = dynamic_cast<GenericDefinition*>(node.get());
+                if (generic != nullptr && !scopes_.empty()) {
+                    auto merged = scopes_.back().aliases.find(generic->name);
+                    if (merged != scopes_.back().aliases.end() &&
+                        scopes_.back().merged_generic_names.count(generic->name) != 0) {
+                        generic->name = merged->second;
+                    }
+                }
             }
 
             if (in_namespace_body && !namespace_prefix_.empty()) {
@@ -1317,20 +1848,30 @@ namespace gallt {
         poisoned_.clear();
         defer_unresolved_ = true;
         namespaces_.clear();
+        source_names_.clear();
+        known_struct_names_.clear();
         scopes_.clear();
         namespace_prefix_.clear();
         next_declaration_order_ = 0;
         access_orders_.clear();
 
+        register_builtin_namespace();
         collect_members(program->top_levels, "", false, SourceLocation{});
 
         push_scope();
 
         for (auto& node : program->top_levels) {
+            if (dynamic_cast<TypeAliasDeclaration*>(node.get()) != nullptr) {
+                continue;
+            }
+
             std::string name = declaration_name(node.get());
             if (name.empty()) { continue; }
-            declare_name(name, declaration_type_text(node.get()));
+            declare_name(name, declaration_type_text(node.get()),
+                declaration_kind(node.get()), node.get());
         }
+
+        register_type_aliases(program->top_levels);
 
         std::vector<std::unique_ptr<TopLevel>> out;
         out.reserve(program->top_levels.size());
@@ -1369,7 +1910,8 @@ namespace gallt {
 
             if (name.empty()) { continue; }
 
-            declare_name(name, declaration_type_text(node.get()));
+            declare_name(name, declaration_type_text(node.get()),
+                declaration_kind(node.get()), node.get());
         }
 
         std::vector<std::unique_ptr<TopLevel>> out;

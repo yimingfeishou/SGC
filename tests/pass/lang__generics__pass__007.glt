@@ -9,7 +9,7 @@ int record(int value) {
     return value
 }
 
-generics Captured<T> {
+generic Captured<T> {
     T value = record(4)
 }
 

@@ -1,0 +1,23 @@
+// lang__emit_generic__pass__007.glt
+// expect output
+// 2 1
+
+generic DefineSpecialized<T> {
+    emit "generic Created<U> {\n"
+    emit "    int get() {\n"
+    emit "        return 1\n"
+    emit "    }\n"
+    emit "}\n"
+    emit "generic Created<int> {\n"
+    emit "    int get() {\n"
+    emit "        return 2\n"
+    emit "    }\n"
+    emit "}\n"
+}
+
+DefineSpecialized<int>
+
+int main() {
+    output(Created<int>.get(), " ", Created<double>.get(), "\n")
+    return 0
+}

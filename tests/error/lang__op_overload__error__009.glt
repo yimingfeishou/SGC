@@ -1,5 +1,5 @@
 // lang__op_overload__error__009.glt
-// expect error ER 0120
+// expect error ER 0119
 
 struct Vec2 {
     int x

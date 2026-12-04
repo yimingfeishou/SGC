@@ -2,7 +2,7 @@
 // expect error ER 0051
 
 int main() {
-    file* fp = fileopen("./missing.txt", "w")
-    int n = filewrite(fp, 5)
+    file* fp = builtin::fileopen("./missing.txt", "w")
+    int n = builtin::filewrite(fp, 5)
     return 0
 }

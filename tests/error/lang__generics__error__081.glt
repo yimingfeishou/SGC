@@ -1,0 +1,25 @@
+// lang__generics__error__081.glt
+// expect error ER 0066
+
+generic Inner<U> {
+    struct Storage {
+        U value
+    }
+}
+
+generic Outer<int K> {
+    int probe() {
+        Inner<K>.Storage value
+        return 0
+    }
+}
+
+struct K {
+    int value
+}
+
+Outer<3> outer
+
+int main() {
+    return 0
+}

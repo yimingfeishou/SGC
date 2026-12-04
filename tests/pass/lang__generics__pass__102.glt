@@ -1,0 +1,18 @@
+// lang__generics__pass__102.glt
+// expect output
+// 7
+
+generic ConstValue<T> {
+    int seven() const {
+        return 7
+    }
+
+    emit "int generated() {\n"
+    emit "    return ", seven(), "\n"
+    emit "}\n"
+}
+
+int main() {
+    output(ConstValue<int>.generated(), "\n")
+    return 0
+}

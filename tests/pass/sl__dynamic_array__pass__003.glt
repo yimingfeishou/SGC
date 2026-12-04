@@ -2,7 +2,7 @@
 // expect output
 // 2 alpha beta | gamma beta | beta 1 | zeta gamma | gamma | 4 [delta][] | 1 gamma | gamma | 1 gamma | 0 true | omega  end
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

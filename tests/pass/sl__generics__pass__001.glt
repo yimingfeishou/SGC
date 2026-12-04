@@ -2,7 +2,7 @@
 // expect output
 // 1 2 3 4 5 
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int cmp_int(int a, int b) {

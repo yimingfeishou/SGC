@@ -1,11 +1,11 @@
 // lang__generics__pass__080.glt
 // expect output
 
-generics Source<T> {
+generic Source<T> {
     T value
 }
 
-generics Bad<T> {
+generic Bad<T> {
     emit {
         T selected() {
             return Source<int>.value

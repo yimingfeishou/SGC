@@ -2,7 +2,7 @@
 // expect output
 // total 285 len 10 cap 16 | after erase 9 contains5 false | cleared true
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

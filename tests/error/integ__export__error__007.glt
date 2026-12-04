@@ -1,5 +1,5 @@
 // integ__export__error__007.glt
-// expect error ER 0126
+// expect error ER 0019
 
 export int add$one(int a) {
     return a + 1

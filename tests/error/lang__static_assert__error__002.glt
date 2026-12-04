@@ -1,0 +1,7 @@
+// lang__static_assert__error__002.glt
+// expect error ER 0170
+
+int main() {
+    static_assert(false, "build contract failed")
+    return 0
+}

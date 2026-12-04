@@ -1,5 +1,5 @@
 // lang__index_op__error__001.glt
-// expect error ER 0115
+// expect error ER 0114
 
 struct IntPtr {
     int* p

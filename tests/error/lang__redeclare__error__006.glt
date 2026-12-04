@@ -1,5 +1,5 @@
 // lang__redeclare__error__006.glt
-// expect error ER 0081
+// expect error ER 0080
 
 struct Two {
     int value

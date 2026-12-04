@@ -3,6 +3,7 @@
 
 #include "symbol_table.hpp"
 #include "constexpr_function.hpp"
+#include "reflection.hpp"
 #include "../common/diagnostics.hpp"
 #include "../parser/ast.hpp"
 #include <cstdint>
@@ -32,7 +33,9 @@ namespace gallt {
 
         void apply_constexpr_folding(AST::Program& program);
 
-        bool has_errors() const { return diag_.has_errors(); }
+        bool has_errors() const {
+            return diag_.has_errors() || constexpr_resource_budget_exhausted_;
+        }
 
         SymbolTable& get_symbol_table() { return sym_table_; }
 
@@ -187,6 +190,7 @@ namespace gallt {
             const std::string& func_name);
         AST::Type check_string_builtin_call(AST::PostfixExpression* expr,
             const std::string& func_name);
+        AST::Type check_static_assert_call(AST::PostfixExpression* expr);
 
         bool can_implicit_convert(const AST::Type& from, const AST::Type& to);
 
@@ -247,6 +251,7 @@ namespace gallt {
             const std::vector<AST::Type>& arg_types, const std::vector<bool>& arg_is_null,
             SourceLocation loc);
         bool type_layout(const AST::Type& type, std::size_t& size, std::size_t& align) const;
+        bool can_query_layout_type(const AST::Type& type) const;
         bool type_is_copyable(const AST::Type& type) const;
         bool type_is_movable(const AST::Type& type) const;
         bool type_is_copy_constructible(const AST::Type& type) const;
@@ -280,15 +285,39 @@ namespace gallt {
         bool is_constant_integer_expression(AST::Expression* expr, size_t* out_value = nullptr);
 
         ConstexprInterpreter constexpr_interpreter_;
+        bool constexpr_resource_budget_exhausted_ = false;
         std::unordered_map<const AST::PostfixExpression*, ConstexprValue>
             constexpr_calls_;
+        std::unordered_map<const AST::Expression*, ConstexprValue>
+            reflection_properties_;
+        std::unordered_map<const AST::Expression*, AST::Type>
+            reflection_values_;
         std::vector<std::unordered_map<std::string, ConstexprValue>>
             constexpr_values_;
         std::deque<std::string> constexpr_lexemes_;
         const AST::FunctionDefinition* constexpr_owner_ = nullptr;
         int constexpr_owner_depth_ = 0;
+        std::unordered_set<const AST::VariableDeclaration*>
+            constexpr_local_declarations_;
 
         void configure_constexpr_host();
+        std::optional<AST::ReflectTargetKind> reflection_target_kind(
+            const AST::ReflectExpression* reflection) const;
+        bool reflection_operand_type(const AST::Expression* receiver,
+            AST::Type& out);
+        bool evaluate_reflection_expression(
+            const AST::Expression* expression,
+            ReflectionEvaluation& out);
+        ReflectionIndexValue evaluate_reflection_index(
+            AST::Expression* expression,
+            ReflectionPropertyError& error);
+        AST::Type check_reflection_postfix(
+            AST::PostfixExpression* expr, bool& handled);
+        const AST::StructDefinition* reflection_struct(
+            const AST::Type& type) const;
+        void report_reflection_error(
+            const ReflectionEvaluation& result,
+            SourceLocation loc, const AST::Expression* index);
         bool constexpr_type_is_compilable(const AST::Type& type,
             std::string& offender_type, std::string& offender_member);
         void validate_constexpr_types(AST::FunctionDefinition* node);
@@ -327,7 +356,6 @@ namespace gallt {
         };
 
         std::vector<std::unordered_map<std::string, ConstValue>> const_values_;
-        int layout_depth_ = 0;
         void enter_scope();
         void exit_scope();
         void record_const_value(const std::string& name, AST::Expression* initializer,
@@ -336,11 +364,15 @@ namespace gallt {
         std::optional<long long> evaluate_signed_const_integer_expression(
             AST::Expression* expr);
         void check_const_declaration(AST::VariableDeclaration* decl);
-        bool is_compile_time_constant_expression(AST::Expression* expr);
+        bool is_compile_time_constant_expression(AST::Expression* expr,
+            bool allow_object_address = false);
         bool expression_has_side_effect(const AST::Expression* expr);
         bool initializer_has_side_effect(const AST::Initializer* init);
         bool initializer_has_implicit_side_effect(
             const AST::VariableDeclaration* decl);
+        bool function_has_observable_side_effect(
+            const AST::FunctionDefinition* function,
+            const AST::StructDefinition* owner);
         bool call_has_side_effect(const AST::PostfixExpression* call);
         bool is_constexpr_call_expression(const AST::PostfixExpression* call);
         static std::string expression_display_name(const AST::Expression* expr);

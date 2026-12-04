@@ -1,5 +1,5 @@
 // lang__struct__error__011.glt
-// expect error ER 0109
+// expect error ER 0108
 
 struct Point {
     int x

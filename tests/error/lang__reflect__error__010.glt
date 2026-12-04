@@ -1,0 +1,7 @@
+// lang__reflect__error__010.glt
+// expect error ER 0166
+
+int main() {
+    reflect target = reflect<int>
+    return 0
+}

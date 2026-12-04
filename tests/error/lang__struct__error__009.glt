@@ -1,5 +1,5 @@
 // lang__struct__error__009.glt
-// expect error ER 0090
+// expect error ER 0089
 
 int main() {
     int* p = construct int()

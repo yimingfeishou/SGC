@@ -4,11 +4,11 @@
 
 int main() {
     string mode = "r"
-    file* fp = fileopen("./sgc_missing_file.txt", mode)
+    file* fp = builtin::fileopen("./sgc_missing_file.txt", mode)
     if (fp == null) {
         output("null")
     } else {
-        fileclose(fp)
+        builtin::fileclose(fp)
     }
     return 0
 }

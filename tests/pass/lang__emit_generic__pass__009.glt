@@ -1,0 +1,16 @@
+// lang__emit_generic__pass__009.glt
+// expect output
+// 7
+
+generic Generated<T> {
+    emit "export T identity(T value) {\n"
+    emit "    return value\n"
+    emit "}\n"
+}
+
+access Generated<int>.identity
+
+int main() {
+    output(identity(7))
+    return 0
+}

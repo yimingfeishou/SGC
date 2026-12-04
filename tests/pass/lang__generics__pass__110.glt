@@ -1,0 +1,28 @@
+// lang__generics__pass__110.glt
+// expect output
+// 1 2 3
+
+generic FileTag<T: file> {
+    int tag() {
+        return 1
+    }
+}
+
+generic AnyTag<T: any> {
+    int tag() {
+        return 2
+    }
+}
+
+generic ReflectTag<T> {
+    int tag() {
+        return 3
+    }
+}
+
+int main() {
+    output(FileTag<file>.tag(), " ")
+    output(AnyTag<int>.tag(), " ")
+    output(ReflectTag<reflect>.tag())
+    return 0
+}

@@ -1,5 +1,5 @@
 // lang__varargs__error__004.glt
-// expect error ER 0133
+// expect error ER 0132
 
 void bad(int... rest) {
     output(rest.length)

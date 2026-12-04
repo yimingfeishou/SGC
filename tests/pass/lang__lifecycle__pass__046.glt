@@ -1,0 +1,24 @@
+// lang__lifecycle__pass__046.glt
+// expect output 2 5
+
+int calls = 0
+
+int next_value() {
+    calls = calls + 1
+    return 5
+}
+
+struct WithDefaultExpression {
+    int value
+
+    constructor (int initial = next_value()) {
+        value = initial
+    }
+}
+
+int main() {
+    WithDefaultExpression first
+    WithDefaultExpression second
+    output(calls, " ", second.value)
+    return 0
+}

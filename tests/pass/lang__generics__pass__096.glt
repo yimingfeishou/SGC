@@ -1,0 +1,24 @@
+// lang__generics__pass__096.glt
+// expect output
+// 1 0
+
+generic Select<T> {
+    int tag() {
+        return 0
+    }
+}
+
+generic Select<T: struct> {
+    int tag() {
+        return 1
+    }
+}
+
+struct Value {
+    int field
+}
+
+int main() {
+    output(Select<Value>.tag(), " ", Select<int>.tag())
+    return 0
+}

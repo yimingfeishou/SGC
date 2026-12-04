@@ -4,7 +4,7 @@
 // 1:2.5
 // 1:7
 
-generics Tuple<T...> {
+generic Tuple<T...> {
     void show(T... args) {
         const if (T.length > 0) {
             output(args[0])
@@ -16,7 +16,7 @@ generics Tuple<T...> {
     }
 }
 
-generics Solo<T...> {
+generic Solo<T...> {
     void one(T... args) {
         output(args.length, ":", args.first, "\n")
     }

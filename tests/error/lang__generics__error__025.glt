@@ -1,12 +1,12 @@
 // lang__generics__error__025.glt
-// expect error ER 0069
+// expect error ER 0068
 
-generics First<T> {
+generic First<T> {
     struct Item {
         T value
     }
 }
-generics Second<T> {
+generic Second<T> {
     struct Item {
         T value
     }

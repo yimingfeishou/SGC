@@ -1,0 +1,7 @@
+// lang__namespace__error__014.glt
+// expect error ER 0009
+
+int main() {
+    output(strlen("abc"), "\n")
+    return 0
+}

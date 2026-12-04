@@ -1,0 +1,7 @@
+// lang__reflect__error__020.glt
+// expect error ER 0166
+
+int main() {
+    const reflect target = bitcopy<reflect>(reflect<int>)
+    return 0
+}

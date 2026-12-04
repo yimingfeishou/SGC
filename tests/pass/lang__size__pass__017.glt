@@ -1,0 +1,27 @@
+// lang__size__pass__017.glt
+// expect output
+// 8 12 8 4
+
+generic Layout<T> {
+    int pointer_size() {
+        return size(const T*)
+    }
+
+    int array_size() {
+        return size(T[3])
+    }
+
+    int pointer_align() {
+        return align(const T*)
+    }
+
+    int array_align() {
+        return align(T[3])
+    }
+}
+
+int main() {
+    Layout<int>
+    output(pointer_size(), " ", array_size(), " ", pointer_align(), " ", array_align())
+    return 0
+}

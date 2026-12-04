@@ -2,12 +2,12 @@
 // expect output
 // 0
 
-generics Box<T> {
+generic Box<T> {
     struct Box {
         T value
     }
 }
-generics Box<int> {
+generic Box<int> {
     struct Box {
         int value
     }

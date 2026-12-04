@@ -1,0 +1,19 @@
+// lang__operator__pass__010.glt
+// expect output
+// 2 2 2
+
+int reduce(int value, int divisor) const {
+    value %= divisor
+    return value
+}
+
+int main() {
+    int signed_value = 17
+    signed_value %= 5
+
+    uint unsigned_value = 20u
+    unsigned_value %= 6u
+
+    output(signed_value, " ", unsigned_value, " ", reduce(23, 7))
+    return 0
+}

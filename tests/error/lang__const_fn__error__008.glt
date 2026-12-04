@@ -1,0 +1,13 @@
+// lang__const_fn__error__008.glt
+// expect exit nonzero
+
+int huge(int value) const {
+    return value ** 1000
+}
+
+const int kValue = huge(2)
+
+int main() {
+    output(kValue, "\n")
+    return 0
+}

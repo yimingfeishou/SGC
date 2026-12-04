@@ -1,0 +1,13 @@
+// lang__align__pass__003.glt
+// expect output
+// 4 8 4 8
+
+struct QualifiedLayout {
+    char small
+    double wide
+}
+
+int main() {
+    output(align(const int), " ", align(int*), " ", align(const int[4]), " ", align(const QualifiedLayout))
+    return 0
+}

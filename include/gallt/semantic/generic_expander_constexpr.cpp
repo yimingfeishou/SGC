@@ -1,5 +1,6 @@
 #include "generic_expander.hpp"
 #include "generic_expander_detail.hpp"
+#include "builtin_catalog.hpp"
 #include "constant_folding.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -35,34 +36,6 @@ namespace gallt {
             return ConstexprValue::make_integer(int_value, type);
         }
 
-        int constexpr_arithmetic_position(const AST::Type& type) {
-            switch (type.kind) {
-            case AST::TypeKind::Char:
-            case AST::TypeKind::Bool:
-                return 0;
-            case AST::TypeKind::Uchar:
-                return 1;
-            case AST::TypeKind::Sint:
-                return 2;
-            case AST::TypeKind::Suint:
-                return 3;
-            case AST::TypeKind::Int:
-                return 4;
-            case AST::TypeKind::Uint:
-                return 5;
-            case AST::TypeKind::Lint:
-                return 6;
-            case AST::TypeKind::Luint:
-                return 7;
-            case AST::TypeKind::Float:
-                return 8;
-            case AST::TypeKind::Double:
-                return 9;
-            default:
-                return -1;
-            }
-        }
-
         int constexpr_conversion_rank(const AST::Type& from,
             const AST::Type& to) {
             AST::Type source = from;
@@ -73,9 +46,11 @@ namespace gallt {
             if (source == target) { return 0; }
 
             const int source_position =
-                constexpr_arithmetic_position(source);
+                source.is_arithmetic()
+                ? source.promotion_rank() : -1;
             const int target_position =
-                constexpr_arithmetic_position(target);
+                target.is_arithmetic()
+                ? target.promotion_rank() : -1;
 
             if (target.kind == AST::TypeKind::String &&
                 source_position >= 0) {
@@ -102,6 +77,144 @@ namespace gallt {
             if (distance == 0) { distance = 1; }
             return (integral_promotion || floating_promotion ? 100 : 200) +
                 distance;
+        }
+
+        std::string compile_time_operator_key(
+            const AST::FunctionDefinition* function) {
+            if (function == nullptr || !function->is_operator) {
+                return std::string();
+            }
+
+            if (!function->is_conversion_operator) {
+                return function->overloaded_operator;
+            }
+
+            AST::Type target = function->conversion_target_type;
+            target.is_const = false;
+            return target.to_string();
+        }
+
+        std::string compile_time_operator_symbol(const AST::Expression* expr) {
+            if (auto* comparison =
+                dynamic_cast<const AST::ComparisonExpression*>(expr)) {
+                switch (comparison->op) {
+                case AST::ComparisonExpression::Operator::Equal:
+                    return "==";
+                case AST::ComparisonExpression::Operator::NotEqual:
+                    return "!=";
+                case AST::ComparisonExpression::Operator::Greater:
+                    return ">";
+                case AST::ComparisonExpression::Operator::Less:
+                    return "<";
+                case AST::ComparisonExpression::Operator::GreaterEqual:
+                    return ">=";
+                case AST::ComparisonExpression::Operator::LessEqual:
+                    return "<=";
+                }
+            } else if (auto* additive =
+                dynamic_cast<const AST::AdditiveExpression*>(expr)) {
+                return additive->op == AST::AdditiveExpression::Operator::Plus
+                    ? "+" : "-";
+            } else if (auto* multiplicative =
+                dynamic_cast<const AST::MultiplicativeExpression*>(expr)) {
+                switch (multiplicative->op) {
+                case AST::MultiplicativeExpression::Operator::Multiply:
+                    return "*";
+                case AST::MultiplicativeExpression::Operator::Divide:
+                    return "/";
+                case AST::MultiplicativeExpression::Operator::Remainder:
+                    return "%";
+                }
+            } else if (auto* bitwise =
+                dynamic_cast<const AST::BitwiseExpression*>(expr)) {
+                switch (bitwise->op) {
+                case AST::BitwiseExpression::Operator::And:
+                    return "&";
+                case AST::BitwiseExpression::Operator::Xor:
+                    return "^";
+                case AST::BitwiseExpression::Operator::Or:
+                    return "|";
+                }
+            } else if (auto* shift =
+                dynamic_cast<const AST::ShiftExpression*>(expr)) {
+                return shift->op == AST::ShiftExpression::Operator::Left
+                    ? "<<" : ">>";
+            } else if (dynamic_cast<const AST::ConditionalExpression*>(expr)) {
+                return "?:";
+            } else if (dynamic_cast<const AST::PowerExpression*>(expr)) {
+                return "**";
+            } else if (dynamic_cast<const AST::LogicalAndExpression*>(expr)) {
+                return "&&";
+            } else if (dynamic_cast<const AST::LogicalOrExpression*>(expr)) {
+                return "||";
+            } else if (auto* unary =
+                dynamic_cast<const AST::UnaryExpression*>(expr)) {
+                switch (unary->op) {
+                case AST::UnaryExpression::Operator::LogicalNot:
+                    return "!";
+                case AST::UnaryExpression::Operator::UnaryMinus:
+                    return "-";
+                case AST::UnaryExpression::Operator::UnaryPlus:
+                    return "+";
+                case AST::UnaryExpression::Operator::AddressOf:
+                    return "&";
+                case AST::UnaryExpression::Operator::Dereference:
+                    return "*";
+                case AST::UnaryExpression::Operator::Increment:
+                    return "++";
+                case AST::UnaryExpression::Operator::Decrement:
+                    return "--";
+                case AST::UnaryExpression::Operator::BitwiseNot:
+                    return "~";
+                }
+            } else if (auto* postfix =
+                dynamic_cast<const AST::PostfixExpression*>(expr)) {
+                switch (postfix->op) {
+                case AST::PostfixExpression::Operator::Increment:
+                    return "++";
+                case AST::PostfixExpression::Operator::Decrement:
+                    return "--";
+                case AST::PostfixExpression::Operator::Subscript:
+                    return "[]";
+                case AST::PostfixExpression::Operator::Cast:
+                    if (!postfix->is_bitcopy) {
+                        AST::Type target = postfix->cast_type;
+                        target.is_const = false;
+                        return target.to_string();
+                    }
+                    break;
+                default:
+                    break;
+                }
+            } else if (auto* assignment =
+                dynamic_cast<const AST::AssignmentExpression*>(expr)) {
+                switch (assignment->op) {
+                case AST::AssignmentExpression::Operator::PlusAssign:
+                    return "+=";
+                case AST::AssignmentExpression::Operator::MinusAssign:
+                    return "-=";
+                case AST::AssignmentExpression::Operator::StarAssign:
+                    return "*=";
+                case AST::AssignmentExpression::Operator::SlashAssign:
+                    return "/=";
+                case AST::AssignmentExpression::Operator::PercentAssign:
+                    return "%=";
+                case AST::AssignmentExpression::Operator::AndAssign:
+                    return "&=";
+                case AST::AssignmentExpression::Operator::OrAssign:
+                    return "|=";
+                case AST::AssignmentExpression::Operator::XorAssign:
+                    return "^=";
+                case AST::AssignmentExpression::Operator::ShiftLeftAssign:
+                    return "<<=";
+                case AST::AssignmentExpression::Operator::ShiftRightAssign:
+                    return ">>=";
+                case AST::AssignmentExpression::Operator::Assign:
+                    break;
+                }
+            }
+
+            return std::string();
         }
 
     }
@@ -200,6 +313,131 @@ namespace gallt {
         return viable[static_cast<std::size_t>(best)].function;
     }
 
+    void GenericExpander::register_operator_definition(
+        AST::FunctionDefinition* function) {
+        const std::string key = compile_time_operator_key(function);
+        if (key.empty()) { return; }
+
+        std::vector<AST::FunctionDefinition*>& candidates =
+            operator_defs_[key];
+        if (std::find(candidates.begin(), candidates.end(), function) ==
+            candidates.end()) {
+            candidates.push_back(function);
+        }
+    }
+
+    const AST::FunctionDefinition* GenericExpander::resolve_compile_time_operator(
+        const AST::Expression* expression,
+        const std::vector<ConstexprValue>& arguments) const {
+        const std::string symbol = compile_time_operator_symbol(expression);
+        auto found = operator_defs_.find(symbol);
+        if (found == operator_defs_.end()) {
+            return nullptr;
+        }
+
+        struct Candidate {
+            const AST::FunctionDefinition* function = nullptr;
+            std::vector<int> ranks;
+        };
+        std::vector<Candidate> viable;
+
+        for (const AST::FunctionDefinition* function : found->second) {
+            if (function == nullptr || !function->is_constexpr_function ||
+                function->is_variadic ||
+                function->parameters.size() != arguments.size()) {
+                continue;
+            }
+
+            Candidate candidate;
+            candidate.function = function;
+            bool candidate_viable = true;
+
+            for (std::size_t i = 0; i < arguments.size(); ++i) {
+                const int rank = constexpr_conversion_rank(
+                    arguments[i].type, function->parameters[i]);
+                if (rank < 0) {
+                    candidate_viable = false;
+                    break;
+                }
+                candidate.ranks.push_back(rank);
+            }
+
+            if (candidate_viable) {
+                viable.push_back(std::move(candidate));
+            }
+        }
+
+        int best = -1;
+        bool ambiguous = false;
+
+        for (std::size_t i = 0; i < viable.size(); ++i) {
+            bool is_best = true;
+
+            for (std::size_t j = 0; j < viable.size(); ++j) {
+                if (i == j) { continue; }
+
+                bool better = false;
+                bool worse = false;
+                const std::vector<int>& left = viable[i].ranks;
+                const std::vector<int>& right = viable[j].ranks;
+
+                for (std::size_t k = 0; k < left.size(); ++k) {
+                    if (left[k] < right[k]) { better = true; }
+                    if (left[k] > right[k]) { worse = true; }
+                }
+
+                if (!better || worse) {
+                    is_best = false;
+                    break;
+                }
+            }
+
+            if (is_best) {
+                if (best != -1) {
+                    ambiguous = true;
+                } else {
+                    best = static_cast<int>(i);
+                }
+            }
+        }
+
+        if (ambiguous || best < 0) { return nullptr; }
+        return viable[static_cast<std::size_t>(best)].function;
+    }
+
+    bool GenericExpander::compile_time_operator_may_match_prefix(
+        const AST::Expression* expression,
+        const std::vector<ConstexprValue>& arguments) const {
+        const std::string symbol = compile_time_operator_symbol(expression);
+        auto found = operator_defs_.find(symbol);
+        if (found == operator_defs_.end()) {
+            return false;
+        }
+
+        for (const AST::FunctionDefinition* function : found->second) {
+            if (function == nullptr || !function->is_constexpr_function ||
+                function->is_variadic ||
+                function->parameters.size() < arguments.size()) {
+                continue;
+            }
+
+            bool matches = true;
+            for (std::size_t i = 0; i < arguments.size(); ++i) {
+                if (constexpr_conversion_rank(
+                    arguments[i].type, function->parameters[i]) < 0) {
+                    matches = false;
+                    break;
+                }
+            }
+
+            if (matches) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     ConstexprInterpreter GenericExpander::make_constexpr_interpreter(
         const Substitution& sub) const {
         ConstexprInterpreter::Host host;
@@ -227,6 +465,18 @@ namespace gallt {
         host.resolve_function = [this](const std::string& name,
             const std::vector<ConstexprValue>& arguments) {
             return find_constexpr_function(name, arguments);
+        };
+
+        host.resolve_operator_overload = [this](
+            const AST::Expression* expression,
+            const std::vector<ConstexprValue>& arguments) {
+            return resolve_compile_time_operator(expression, arguments);
+        };
+
+        host.operator_may_match_prefix = [this](
+            const AST::Expression* expression,
+            const std::vector<ConstexprValue>& arguments) {
+            return compile_time_operator_may_match_prefix(expression, arguments);
         };
 
         host.layout_of_type = [this, &sub](const AST::Type& type,
@@ -259,7 +509,8 @@ namespace gallt {
         if (auto* primary = dynamic_cast<const PrimaryExpression*>(expr)) {
             if (primary->kind == PrimaryExpression::Kind::Literal &&
                 primary->literal_token.type == TokenType::StringLiteral) {
-                return decode_string_literal(primary->literal_token.lexeme, out);
+                return literal::decode_escaped_bytes(
+                    primary->literal_token.lexeme, '"', false, out);
             }
 
             if (primary->kind == PrimaryExpression::Kind::Identifier) {
@@ -305,6 +556,17 @@ namespace gallt {
                     }
                 }
             }
+
+            ConstantValue reflected;
+            std::unique_ptr<Expression> rewritten =
+                rewrite_reflection_property(postfix, sub);
+            if (rewritten != nullptr &&
+                evaluate_constant_with_members(
+                    rewritten.get(), sub, reflected) &&
+                reflected.is_string) {
+                out = reflected.string_value;
+                return true;
+            }
         }
 
         if (auto* additive = dynamic_cast<const AdditiveExpression*>(expr)) {
@@ -338,13 +600,56 @@ namespace gallt {
             }
         }
 
+        ConstexprValue interpreted;
+        if (evaluate_constexpr_with_substitution(expr, sub, interpreted) &&
+            interpreted.type.kind == TypeKind::String) {
+            out = interpreted.string_value;
+            return true;
+        }
+
         return false;
     }
 
     bool GenericExpander::constexpr_numeric_value(const AST::Expression* expr,
         const Substitution& sub, ConstantValue& out) {
         if (!evaluate_constant_with_members(expr, sub, out)) { return false; }
-        if (out.is_string) { return false; }
+        if (out.is_string || out.type.kind == TypeKind::Reflect) {
+            return false;
+        }
+        return true;
+    }
+
+    bool GenericExpander::constexpr_reflect_value(const AST::Expression* expr,
+        const Substitution& sub, ConstexprValue& out) {
+        const bool evaluated =
+            evaluate_constexpr_with_substitution(expr, sub, out);
+        if (evaluated &&
+            out.type.kind == TypeKind::Reflect &&
+            out.reflected_type != nullptr) {
+            return true;
+        }
+
+        auto* primary = dynamic_cast<const PrimaryExpression*>(expr);
+        if (primary == nullptr ||
+            primary->kind != PrimaryExpression::Kind::Identifier) {
+            return false;
+        }
+
+        std::string name = primary->identifier;
+        auto constant = sub.constants.find(name);
+        if (constant != sub.constants.end() &&
+            constant->second.is_symbol) {
+            name = constant->second.symbol;
+        }
+
+        auto member = constant_member_values_.find(name);
+        if (member == constant_member_values_.end() ||
+            member->second.type.kind != TypeKind::Reflect ||
+            member->second.reflected_type == nullptr) {
+            return false;
+        }
+
+        out = member->second;
         return true;
     }
 
@@ -356,7 +661,11 @@ namespace gallt {
 
         ConstexprValue raw;
 
-        if (target.kind == TypeKind::String) {
+        if (target.kind == TypeKind::Reflect) {
+            if (!constexpr_reflect_value(expr, sub, raw)) {
+                return false;
+            }
+        } else if (target.kind == TypeKind::String) {
             std::string text;
             if (!constexpr_string_value(expr, sub, text)) {
                 std::string piece;
@@ -366,7 +675,9 @@ namespace gallt {
             raw = ConstexprValue::make_string(std::move(text));
         } else if (target.kind == TypeKind::Array ||
             target.kind == TypeKind::Struct) {
-            return false;
+            if (!evaluate_constexpr_with_substitution(expr, sub, raw)) {
+                return false;
+            }
         } else {
             ConstantValue numeric;
             if (!constexpr_numeric_value(expr, sub, numeric)) { return false; }
@@ -401,6 +712,33 @@ namespace gallt {
         if (auto* primary = dynamic_cast<const PrimaryExpression*>(call->base.get())) {
             if (primary->kind == PrimaryExpression::Kind::Identifier) {
                 name = primary->identifier;
+                auto symbol = sub.constants.find(name);
+                if (symbol != sub.constants.end() &&
+                    symbol->second.is_symbol &&
+                    symbol->second.symbol_is_function) {
+                    name = symbol->second.symbol;
+                } else if (sub.members.count(name) != 0) {
+                    GenericRef dependency = sub.instance;
+                    dependency.member = name;
+                    dependency.location = call->location;
+                    auto target = ensure_instantiation(dependency, false);
+                    if (!target.has_value()) {
+                        return false;
+                    }
+                    name = *target;
+                }
+            } else if (primary->kind == PrimaryExpression::Kind::QualifiedName &&
+                primary->generic_ref) {
+                GenericRef reference = *primary->generic_ref;
+                if (!prepare_generic_reference(
+                    reference, sub, call->location)) {
+                    return false;
+                }
+                auto target = ensure_instantiation(reference, false);
+                if (!target.has_value()) {
+                    return false;
+                }
+                name = *target;
             }
         }
 
@@ -412,56 +750,73 @@ namespace gallt {
         for (const auto& argument : call->arguments) {
             ConstexprValue value;
             std::string text;
-            if (constexpr_string_value(argument.get(), sub, text)) {
-                value = ConstexprValue::make_string(std::move(text));
-            } else {
-                ConstantValue numeric;
-                if (!constexpr_numeric_value(argument.get(), sub, numeric)) {
-                    return false;
-                }
-                if (numeric.is_string) { return false; }
+            if (!constexpr_reflect_value(argument.get(), sub, value)) {
+                if (constexpr_string_value(argument.get(), sub, text)) {
+                    value = ConstexprValue::make_string(std::move(text));
+                } else {
+                    ConstantValue numeric;
+                    if (!constexpr_numeric_value(argument.get(), sub, numeric)) {
+                        return false;
+                    }
+                    if (numeric.is_string) { return false; }
 
-                AST::Type type = numeric.is_float
-                    ? AST::Type::make_double() : AST::Type::make_int();
+                    AST::Type type = numeric.is_float
+                        ? AST::Type::make_double() : AST::Type::make_int();
 
-                if (auto* primary = dynamic_cast<const PrimaryExpression*>(
-                    argument.get())) {
-                    if (primary->kind == PrimaryExpression::Kind::Literal) {
-                        switch (primary->literal_token.type) {
-                        case TokenType::IntegerLiteral:
-                            type = AST::Type::integer_literal_type(
-                                primary->literal_token.lexeme);
-                            break;
-                        case TokenType::FloatLiteral:
-                            type = AST::Type::float_literal_type(
-                                primary->literal_token.lexeme);
-                            break;
-                        case TokenType::CharLiteral:
-                            type = AST::Type::make_char();
-                            break;
-                        case TokenType::BoolLiteral:
-                            type = AST::Type::make_bool();
-                            break;
-                        default:
-                            break;
-                        }
-                    } else if (primary->kind ==
-                        PrimaryExpression::Kind::Identifier) {
-                        auto declared =
-                            sub.constant_types.find(primary->identifier);
-                        if (declared != sub.constant_types.end()) {
-                            type = declared->second;
+                    if (auto* primary = dynamic_cast<const PrimaryExpression*>(
+                        argument.get())) {
+                        if (primary->kind == PrimaryExpression::Kind::Literal) {
+                            switch (primary->literal_token.type) {
+                            case TokenType::IntegerLiteral:
+                                type = AST::Type::integer_literal_type(
+                                    primary->literal_token.lexeme);
+                                break;
+                            case TokenType::FloatLiteral:
+                                type = AST::Type::float_literal_type(
+                                    primary->literal_token.lexeme);
+                                break;
+                            case TokenType::CharLiteral:
+                                type = AST::Type::make_char();
+                                break;
+                            case TokenType::BoolLiteral:
+                                type = AST::Type::make_bool();
+                                break;
+                            default:
+                                break;
+                            }
+                        } else if (primary->kind ==
+                            PrimaryExpression::Kind::Identifier) {
+                            auto declared =
+                                sub.constant_types.find(primary->identifier);
+                            if (declared != sub.constant_types.end()) {
+                                type = declared->second;
+                            }
                         }
                     }
-                }
 
-                value = numeric.is_float
-                    ? ConstexprValue::make_floating(
-                        numeric.float_value, type)
-                    : ConstexprValue::make_integer(
-                        numeric.int_value, type);
+                    value = numeric.is_float
+                        ? ConstexprValue::make_floating(
+                            numeric.float_value, type)
+                        : ConstexprValue::make_integer(
+                            numeric.int_value, type);
+                }
             }
             arguments.push_back(std::move(value));
+        }
+
+        const builtin_catalog::BuiltinFunctionInfo* builtin =
+            builtin_catalog::find_internal_function(name);
+        if (builtin != nullptr &&
+            builtin_catalog::is_constexpr_callable(builtin->name)) {
+            ConstexprInterpreter interpreter =
+                make_constexpr_interpreter(sub);
+            const bool evaluated =
+                interpreter.call_builtin(name, arguments, out);
+            if (!evaluated && interpreter.resource_budget_exhausted()) {
+                constexpr_resource_budget_exhausted_ = true;
+                had_error_ = true;
+            }
+            return evaluated;
         }
 
         const AST::FunctionDefinition* function =
@@ -493,7 +848,14 @@ namespace gallt {
         }
 
         ConstexprInterpreter interpreter = make_constexpr_interpreter(sub);
-        return interpreter.call(function, arguments, out);
+        const bool evaluated = interpreter.call(function, arguments, out);
+
+        if (!evaluated && interpreter.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+            had_error_ = true;
+        }
+
+        return evaluated;
     }
 
     bool GenericExpander::evaluate_constexpr_with_substitution(
@@ -504,7 +866,14 @@ namespace gallt {
         drain_deferred_instantiations(true);
         if (rewritten == nullptr) { return false; }
         ConstexprInterpreter interpreter = make_constexpr_interpreter(sub);
-        return interpreter.evaluate(rewritten.get(), out);
+        const bool evaluated = interpreter.evaluate(rewritten.get(), out);
+
+        if (!evaluated && interpreter.resource_budget_exhausted()) {
+            constexpr_resource_budget_exhausted_ = true;
+            had_error_ = true;
+        }
+
+        return evaluated;
     }
 
     bool GenericExpander::evaluate_constant_with_members(
@@ -546,7 +915,12 @@ namespace gallt {
         bool is_float = false;
         if (!evaluate_constant_expression(rewritten.get(), int_value,
             float_value, is_float, context)) {
-            return false;
+            ConstexprValue interpreted;
+            if (!evaluate_constexpr_with_substitution(expr, sub, interpreted)) {
+                return false;
+            }
+            out = constant_from_constexpr(interpreted);
+            return true;
         }
 
         out.int_value = int_value;
@@ -574,8 +948,7 @@ namespace gallt {
             return true;
         case TypeKind::Float:
         case TypeKind::Double: {
-            out += generic_expander_detail::format_float_literal(
-                value.float_value);
+            out += AST::Type::format_source_double(value.float_value);
             return true;
         }
         case TypeKind::Int:

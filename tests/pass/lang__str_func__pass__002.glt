@@ -7,7 +7,7 @@ string make(string value) {
 }
 
 int take(string text) {
-    return strlen(text)
+    return builtin::strlen(text)
 }
 
 string mutate(string text) {
@@ -26,6 +26,6 @@ int main() {
     output(b, " ")
     string c = "move-me"
     output(take(move(c)), " ")
-    output(strlen(c))
+    output(builtin::strlen(c))
     return 0
 }

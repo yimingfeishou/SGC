@@ -1,0 +1,17 @@
+// compiler__parser__error__010.glt
+// expect error ER 0074
+
+namespace outer
+{
+    int value = 1
+}
+
+struct Holder
+{
+    int member
+}
+
+int main()
+{
+    return 0
+}

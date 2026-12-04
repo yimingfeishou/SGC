@@ -2,6 +2,6 @@
 // expect error ER 0055
 
 int main() {
-    file* fp = fileopen(7, "r")
+    file* fp = builtin::fileopen(7, "r")
     return 0
 }

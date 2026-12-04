@@ -1,0 +1,31 @@
+// lang__generics__pass__093.glt
+// expect output
+// 5 2 abc
+
+struct Bundle {
+    int values[3]
+    string name
+}
+
+const Bundle data = {{1, 2, 3}, "abc"}
+
+generic AggregateValue<Bundle B> {
+    emit "int second_value() {\n"
+    emit "    return ", B.values[1], "\n"
+    emit "}\n"
+
+    emit "int last_value() {\n"
+    emit "    return ", B.values[2], "\n"
+    emit "}\n"
+
+    emit "string name_value() {\n"
+    emit "    return \"", B.name, "\"\n"
+    emit "}\n"
+}
+
+int main() {
+    output(AggregateValue<data>.second_value() + AggregateValue<data>.last_value(), " ")
+    output(AggregateValue<data>.second_value(), " ")
+    output(AggregateValue<data>.name_value())
+    return 0
+}

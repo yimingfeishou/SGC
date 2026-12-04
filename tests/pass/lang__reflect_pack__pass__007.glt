@@ -1,0 +1,16 @@
+// lang__reflect_pack__pass__007.glt
+// expect output
+// int
+
+generic DefaultThenPack<T = int, Rest...> {
+    struct Value {
+        T marker
+    }
+}
+
+DefaultThenPack<>.Value value = {1}
+
+int main() {
+    output(reflect<DefaultThenPack<>.Value>.argument_type[0], "\n")
+    return 0
+}

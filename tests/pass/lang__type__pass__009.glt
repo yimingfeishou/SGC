@@ -1,0 +1,19 @@
+// lang__type__pass__009.glt
+// expect output
+// 0 1 1 0 1
+
+generic ConstProperty<T> {
+    int value() {
+        const if (T.is_const == true) return 1
+        const else return 0
+    }
+}
+
+int main() {
+    output(ConstProperty<int>.value(), " ")
+    output(ConstProperty<const int>.value(), " ")
+    output(ConstProperty<int* const>.value(), " ")
+    output(ConstProperty<const int*>.value(), " ")
+    output(ConstProperty<const string>.value())
+    return 0
+}

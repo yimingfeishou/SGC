@@ -2,7 +2,7 @@
 // expect output
 // 123
 
-generics Emiter<T: string, T N> {
+generic Emiter<T: string, T N> {
     emit T.typename + " printer() {\n"
     emit "    return \"" + N + "\"\n"
     emit "}"

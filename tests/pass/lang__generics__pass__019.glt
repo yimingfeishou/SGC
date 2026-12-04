@@ -2,7 +2,7 @@
 // expect output
 // truetruetruefalsefalse
 
-generics ConvertProbe<T> {
+generic ConvertProbe<T> {
     bool to_int() {
         return T.is_convertible<int>
     }

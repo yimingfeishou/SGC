@@ -33,7 +33,7 @@ namespace app {
     }
 }
 
-generics Store<in> {
+generic Store<in> {
     struct Slot {
         in value
     }

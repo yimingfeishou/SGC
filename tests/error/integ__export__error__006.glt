@@ -1,5 +1,5 @@
 // integ__export__error__006.glt
-// expect error ER 0125
+// expect error ER 0124
 
 export int main() {
     return 0

@@ -2,7 +2,7 @@
 // expect output
 // 32
 
-generics FixedArray<T, int N> {
+generic FixedArray<T, int N> {
     struct FixedArray {
         T data[N]
     }

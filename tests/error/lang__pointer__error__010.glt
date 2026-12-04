@@ -2,7 +2,7 @@
 // expect error ER 0053
 
 int main() {
-    file* fp = fileopen("./missing.txt", "r")
-    int n = fileread(fp, 7, 4)
+    file* fp = builtin::fileopen("./missing.txt", "r")
+    int n = builtin::fileread(fp, 7, 4)
     return 0
 }

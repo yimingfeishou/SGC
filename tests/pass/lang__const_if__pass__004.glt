@@ -1,0 +1,17 @@
+// lang__const_if__pass__004.glt
+// expect output
+// 9
+
+generic LazyCondition<T> {
+    const if (false && T.is_integer + 1) {
+        emit "int lazy_value() {\n    return 0\n}\n"
+    } const else {
+        emit "int lazy_value() {\n    return 9\n}\n"
+    }
+}
+
+int main() {
+    LazyCondition<int>
+    output(lazy_value())
+    return 0
+}

@@ -6,31 +6,31 @@ double identity(double value) const {
     return value
 }
 
-generics FloatTag<double Value> {
+generic FloatTag<double Value> {
     string get() {
         return "base"
     }
 }
 
-generics FloatTag<1.2345671> {
+generic FloatTag<1.2345671> {
     string get() {
         return "first"
     }
 }
 
-generics FloatTag<1.2345672> {
+generic FloatTag<1.2345672> {
     string get() {
         return "second"
     }
 }
 
-generics EmitValue<double Value> {
+generic EmitValue<double Value> {
     emit "double emitted_value() {\n"
     emit "    return ", Value, "\n"
     emit "}\n"
 }
 
-generics EmitCall<double Value> {
+generic EmitCall<double Value> {
     emit "double emitted_call() {\n"
     emit "    return ", identity(Value), "\n"
     emit "}\n"

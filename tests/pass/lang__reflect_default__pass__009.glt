@@ -1,0 +1,25 @@
+// lang__reflect_default__pass__009.glt
+// expect output
+// 1 + 2
+// 4 + 5
+
+generic DefaultValue<int N = 1 + 2> {
+    struct Value {
+        int data[N]
+    }
+}
+
+generic ExplicitValue<int N> {
+    struct Value {
+        int data[N]
+    }
+}
+
+DefaultValue<>.Value defaultValue
+ExplicitValue<4 + 5>.Value explicitValue
+
+int main() {
+    output(reflect<DefaultValue<>.Value>.argument_value[0], "\n")
+    output(reflect<ExplicitValue<4 + 5>.Value>.argument_value[0], "\n")
+    return 0
+}

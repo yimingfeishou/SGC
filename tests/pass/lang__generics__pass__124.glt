@@ -1,0 +1,26 @@
+// lang__generics__pass__124.glt
+// expect output
+// 7
+
+generic Constants<T> {
+    const T N = 3
+}
+
+generic Arr<T, int N> {
+    int chosen() {
+        return 1
+    }
+}
+
+Constants<int>
+
+generic Arr<int, N> {
+    int chosen() {
+        return 7
+    }
+}
+
+int main() {
+    output(Arr<int, 3>.chosen(), "\n")
+    return 0
+}

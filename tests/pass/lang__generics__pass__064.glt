@@ -18,7 +18,7 @@ int pick(bool value) const {
     return 4
 }
 
-generics FixedArray<T, int N> {
+generic FixedArray<T, int N> {
     struct FixedArray {
         T data[N]
     }
@@ -28,7 +28,7 @@ generics FixedArray<T, int N> {
     }
 }
 
-generics EmitPick<T> {
+generic EmitPick<T> {
     emit "int get() { return ", pick(3.14), "; }"
 }
 

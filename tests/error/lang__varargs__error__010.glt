@@ -1,7 +1,7 @@
 // lang__varargs__error__010.glt
-// expect error ER 0019
+// expect error ER 0074
 
-generics Caller<T, expr F(int... rest) -> int> {
+generic Caller<T, expr F(int... rest) -> int> {
     int run() {
         return F(1, 2)
     }

@@ -2,7 +2,7 @@
 // expect output
 // 7 9 2 -2
 
-generics BlockExternal<T: int> {
+generic BlockExternal<T: int> {
     emit {
         access namespace block_external
 
@@ -16,7 +16,7 @@ generics BlockExternal<T: int> {
     }
 }
 
-generics StringExternal<T: lint> {
+generic StringExternal<T: lint> {
     emit "access namespace string_external\n"
     emit "namespace string_external {\n"
     emit "    extern T _abs64 from ucrtbase (T value)\n"
@@ -26,7 +26,7 @@ generics StringExternal<T: lint> {
     emit "}\n"
 }
 
-generics BlockDirect<T: double> {
+generic BlockDirect<T: double> {
     emit {
         extern T fabs from ucrtbase (T value)
 
@@ -36,7 +36,7 @@ generics BlockDirect<T: double> {
     }
 }
 
-generics StringDirect<T: double> {
+generic StringDirect<T: double> {
     emit "extern T floor from ucrtbase (T value)\n"
     emit "int string_floor(T value) {\n"
     emit "    return cast<int>(floor(value))\n"
@@ -44,9 +44,9 @@ generics StringDirect<T: double> {
 }
 
 int main() {
-    output(BlockExternal<int>::block_distance(-7), " ")
-    output(StringExternal<lint>::string_distance(-9), " ")
-    output(BlockDirect<double>::block_absolute(-2.5), " ")
-    output(StringDirect<double>::string_floor(-1.5))
+    output(BlockExternal<int>.block_distance(-7), " ")
+    output(StringExternal<lint>.string_distance(-9), " ")
+    output(BlockDirect<double>.block_absolute(-2.5), " ")
+    output(StringDirect<double>.string_floor(-1.5))
     return 0
 }

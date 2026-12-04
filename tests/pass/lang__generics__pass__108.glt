@@ -1,0 +1,21 @@
+// lang__generics__pass__108.glt
+// expect output
+// 9 3
+
+generic PointerBox<T: pointer> {
+    struct Box {
+        T value
+    }
+}
+
+int increment(int value) {
+    return value + 1
+}
+
+int main() {
+    int value = 9
+    PointerBox<int*>.Box pointer = {&value}
+    PointerBox<int(int)*>.Box function = {&increment}
+    output(*pointer.value, " ", function.value(2))
+    return 0
+}

@@ -6,7 +6,7 @@ struct Point {
     int x
     int y
 }
-generics Kind<T> {
+generic Kind<T> {
     const if (T.is_struct == true) {
         emit {
             int kind() {
@@ -21,7 +21,7 @@ generics Kind<T> {
         }
     }
 }
-generics Same<T, U> {
+generic Same<T, U> {
     const if (T.is_same<U> == true) {
         emit {
             int same() {
@@ -36,7 +36,7 @@ generics Same<T, U> {
         }
     }
 }
-generics Convertible<T, U> {
+generic Convertible<T, U> {
     const if (T.is_convertible<U> == true) {
         emit {
             int convertible() {
@@ -51,7 +51,7 @@ generics Convertible<T, U> {
         }
     }
 }
-generics HasMember<T> {
+generic HasMember<T> {
     const if (T.has_member<"x"> == true) {
         emit {
             int has_x() {

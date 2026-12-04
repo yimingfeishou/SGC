@@ -17,53 +17,19 @@ namespace gallt {
 
     std::string CodeGenerator::builtin_function_reference(
         const std::string& name) {
-        static const std::unordered_map<std::string, std::string> references = {
-            { "output", "@gallt_output_string" },
-            { "erroutput", "@gallt_erroutput_string" },
-            { "free", "@gallt_free_ptr" },
-            { "fileopen", "@gallt_file_open" },
-            { "fileclose", "@gallt_file_close" },
-            { "fileflush", "@gallt_file_flush" },
-            { "fileread", "@gallt_file_read" },
-            { "filewrite", "@gallt_file_write" },
-            { "filewritebytes", "@gallt_file_write_bytes" },
-            { "filegetc", "@gallt_file_getc" },
-            { "fileputc", "@gallt_file_putc" },
-            { "filewriteline", "@gallt_file_writeline" },
-            { "fileseek", "@gallt_file_seek" },
-            { "filetell", "@gallt_file_tell" },
-            { "fileeof", "@gallt_file_eof" },
-            { "fileerror", "@gallt_file_error" },
-            { "fileremove", "@gallt_file_remove" },
-            { "filerename", "@gallt_file_rename" },
-            { "fileexists", "@gallt_file_exists" },
-            { "filesize", "@gallt_file_size" },
-            { "filecopy", "@gallt_file_copy" },
-            { "filemkdir", "@gallt_file_mkdir" },
-            { "fileremovedir", "@gallt_file_removedir" },
-            { "strlen", "@gallt_string_length" },
-            { "strcompare", "@gallt_string_compare" },
-            { "strcontains", "@gallt_string_contains" },
-            { "strfind", "@gallt_string_find" },
-            { "strcharat", "@gallt_string_char_at" },
-            { "strsetchar", "@gallt_string_set_char" },
-            { "strsplitcount", "@gallt_string_split_count" },
-            { "strwrite", "@gallt_string_write" },
-            { "strwritefile", "@gallt_string_write_file" },
-        };
-        static const std::unordered_set<std::string> wrappers = {
-            "input", "filereadline", "strconcat", "strcopy", "strmove",
-            "strsubstr", "strreplace", "strupper", "strlower", "strtrim",
-            "strsplitget", "strread",
-        };
+        const builtin_catalog::BuiltinFunctionInfo* info =
+            builtin_catalog::find_internal_function(name);
+        if (info != nullptr) {
+            const std::string builtin_name(info->name);
+            return info->wrapper
+                ? "@sgc_builtin_" + builtin_name
+                : std::string(info->runtime_symbol);
+        }
 
-        auto direct = references.find(name);
-        if (direct != references.end()) {
-            return direct->second;
-        }
-        if (wrappers.find(name) != wrappers.end()) {
-            return "@sgc_builtin_" + name;
-        }
+        if (name == "output") { return "@gallt_output_string"; }
+        if (name == "erroutput") { return "@gallt_erroutput_string"; }
+        if (name == "free") { return "@gallt_free_ptr"; }
+        if (name == "input") { return "@sgc_builtin_input"; }
         return std::string();
     }
 
@@ -78,14 +44,16 @@ namespace gallt {
 
         for (const auto& top : program_->top_levels) {
             if (auto* e = dynamic_cast<AST::ExternDeclaration*>(top.get())) {
-                if (e->name == name) { return "@" + extern_ir_symbol(e); }
+                if (e->name == name) {
+                    return llvm_identifier_operand('@', extern_ir_symbol(e));
+                }
             }
         }
 
         auto lifecycle = lifecycle_catalog_.find(name);
         if (lifecycle != lifecycle_catalog_.end()) {
             require_lifecycle_functions(lifecycle->second.first);
-            return "@glt_" + name;
+            return llvm_mangled_operand('@', "glt_" + name);
         }
 
         return builtin_function_reference(name);
@@ -210,7 +178,8 @@ namespace gallt {
 
         auto eit = resolved_externs_.find(callee);
         if (eit != resolved_externs_.end() && eit->second != nullptr) {
-            return "@" + extern_ir_symbol(eit->second);
+            return llvm_identifier_operand('@',
+                extern_ir_symbol(eit->second));
         }
 
         return std::string();
@@ -866,51 +835,28 @@ namespace gallt {
         bool resolved = false;
 
         if (auto* prim = dynamic_cast<AST::PrimaryExpression*>(arg)) {
-            if (prim->kind == AST::PrimaryExpression::Kind::Identifier) {
+            if (prim->is_layout_type) {
+                target = prim->layout_type;
+                resolved = true;
+            } else if (prim->kind == AST::PrimaryExpression::Kind::Identifier) {
                 std::string id = prim->identifier;
                 LocalInfo* local = lookup_local(id);
                 if (local != nullptr) {
                     target = local->type;
                     resolved = true;
                 } else {
-                    if (id == "int") {
-                        target = Type::make_int();
-                    } else if (id == "lint") {
-                        target = Type::make_lint();
-                    } else if (id == "sint") {
-                        target = Type::make_sint();
-                    } else if (id == "uint") {
-                        target = Type::make_uint();
-                    } else if (id == "luint") {
-                        target = Type::make_luint();
-                    } else if (id == "suint") {
-                        target = Type::make_suint();
-                    } else if (id == "float") {
-                        target = Type::make_float();
-                    } else if (id == "double") {
-                        target = Type::make_double();
-                    } else if (id == "char") {
-                        target = Type::make_char();
-                    } else if (id == "uchar") {
-                        target = Type::make_uchar();
-                    } else if (id == "bool") {
-                        target = Type::make_bool();
-                    } else if (id == "string") {
-                        target = Type::make_string();
-                    } else if (id == "file") {
-                        target = Type::make_file();
-                    } else if (id == "void") {
-                        target = Type::make_void();
+                    const std::optional<AST::Type> builtin =
+                        AST::Type::from_builtin_name(id);
+                    if (builtin.has_value()) {
+                        target = *builtin;
+                        resolved = true;
                     } else {
                         auto found = struct_by_name_.find(id);
                         if (found != struct_by_name_.end() && found->second != nullptr) {
                             target = Type::make_struct(id);
                             target.resolved_struct = found->second;
+                            resolved = true;
                         }
-                    }
-
-                    if (target.kind != TypeKind::Void || id == "void") {
-                        resolved = true;
                     }
                 }
             }

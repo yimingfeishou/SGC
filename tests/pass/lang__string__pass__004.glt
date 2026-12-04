@@ -3,8 +3,8 @@
 // 32 8 abxy
 
 int main() {
-    string concatenated = cast<string>(strconcat("a", "b"))
+    string concatenated = cast<string>(builtin::strconcat("a", "b"))
     string added = cast<string>("x" + "y")
-    output(size(strconcat("c", "d")), " ", align("p" + "q"), " ", concatenated, added)
+    output(size(builtin::strconcat("c", "d")), " ", align("p" + "q"), " ", concatenated, added)
     return 0
 }

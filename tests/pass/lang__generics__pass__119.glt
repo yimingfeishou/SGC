@@ -1,0 +1,29 @@
+// lang__generics__pass__119.glt
+// expect output
+// MUL
+
+generic Holder<T> {
+    T Value
+}
+
+struct Value {
+    int v
+}
+
+struct Product {
+    int x
+}
+
+int operator * (Product p, int s) {
+    output("MUL")
+    return p.x * s
+}
+
+int main() {
+    Product source = {2}
+    Holder<Product> Value
+    Value = source
+    int scale = 3
+    Value * scale
+    return 0
+}

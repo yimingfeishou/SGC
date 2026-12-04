@@ -1,0 +1,22 @@
+// lang__reflect__pass__025.glt
+// expect output
+// void(string)*
+// pointer
+
+struct Callback {
+    void log(string message)*
+}
+
+string abstract_typename(reflect target) const {
+    return target.structure.field[0].type.typename
+}
+
+string abstract_category(reflect target) const {
+    return target.structure.field[0].type.type_category
+}
+
+int main() {
+    output(abstract_typename(reflect<Callback>), "\n")
+    output(abstract_category(reflect<Callback>), "\n")
+    return 0
+}

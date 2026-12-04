@@ -1,0 +1,29 @@
+// lang__reflect__pass__037.glt
+// expect output
+// int
+// int
+// int
+// int
+// bool
+// int
+
+struct Shadow {
+    int member
+}
+
+namespace values {
+    int selected = 4
+}
+
+int main() {
+    int value = 2
+    int items[2] = {5, 6}
+    int Shadow = 7
+    output(reflect<value * 2>.typename, "\n")
+    output(reflect<value ** 2>.typename, "\n")
+    output(reflect<items[0]>.typename, "\n")
+    output(reflect<values::selected>.typename, "\n")
+    output(reflect<value < 3>.typename, "\n")
+    output(reflect<Shadow>.typename, "\n")
+    return 0
+}

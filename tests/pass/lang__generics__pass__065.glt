@@ -2,13 +2,13 @@
 // expect output
 // 1
 
-generics First<T> {
+generic First<T> {
     int f() {
         return 1
     }
 }
 
-generics Second<T> {
+generic Second<T> {
     int g() {
         First<int>
         return f()

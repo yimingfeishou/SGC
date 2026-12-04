@@ -9,7 +9,7 @@ struct Point {
     int y
 }
 
-generics Kind<T> {
+generic Kind<T> {
     const if (T.is_struct == true && T.has_member<"x"> == true) {
         emit {
             int kind() {
@@ -25,7 +25,7 @@ generics Kind<T> {
     }
 }
 
-generics Named<T> {
+generic Named<T> {
     const if (T.typename == "int") {
         emit {
             int code() {
@@ -41,7 +41,7 @@ generics Named<T> {
     }
 }
 
-generics Same<T, U> {
+generic Same<T, U> {
     const if (T.is_same<U> == true) {
         emit {
             int same() {

@@ -242,16 +242,48 @@ namespace gallt {
     }
 
     AST::Type TypeChecker::function_type_of(const Symbol& symbol) {
+        std::vector<std::vector<std::string>> parameter_declarations =
+            symbol.parameter_name_declarations;
+        if (parameter_declarations.empty()) {
+            parameter_declarations.push_back(symbol.param_names);
+        }
+        if (symbol.is_variadic) {
+            for (std::vector<std::string>& names :
+                parameter_declarations) {
+                if (!names.empty()) {
+                    names.pop_back();
+                }
+            }
+        }
+        auto parameter_origin =
+            std::make_shared<FunctionParameterOrigin>();
+        parameter_origin->function_name = symbol.name;
+        parameter_origin->declarations =
+            std::move(parameter_declarations);
+        parameter_origin->complete_declaration_set =
+            symbol.function_node != nullptr;
+
         if (symbol.is_variadic && !symbol.param_types.empty()) {
             std::vector<AST::Type> fixed(symbol.param_types.begin(),
                 symbol.param_types.end() - 1);
-            return AST::Type::make_function(
+            AST::Type function = AST::Type::make_function(
                 std::make_shared<AST::Type>(symbol.type), fixed, true,
                 std::make_shared<AST::Type>(symbol.param_types.back()));
+            function.parameter_names = symbol.param_names;
+            function.function_parameter_origin =
+                std::move(parameter_origin);
+            if (!function.parameter_names.empty()) {
+                function.parameter_names.pop_back();
+            }
+            return function;
         }
 
-        return AST::Type::make_function(
+        AST::Type function = AST::Type::make_function(
             std::make_shared<AST::Type>(symbol.type), symbol.param_types);
+        function.parameter_names = symbol.param_names;
+        function.function_parameter_origin =
+            std::move(parameter_origin);
+        return function;
     }
 
     bool TypeChecker::report_expansion_against_fixed_signature(

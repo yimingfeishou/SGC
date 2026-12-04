@@ -26,6 +26,24 @@ namespace {
         if (value == 0) { return std::nullopt; }
         return value;
     }
+
+    std::optional<std::uint64_t> parse_nonnegative_size(const std::string& text) {
+        if (text.empty()) { return std::nullopt; }
+
+        std::uint64_t value = 0;
+
+        for (char c : text) {
+            if (c < '0' || c > '9') { return std::nullopt; }
+
+            const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
+
+            if (value > (UINT64_MAX - digit) / 10) { return std::nullopt; }
+
+            value = value * 10 + digit;
+        }
+
+        return value;
+    }
 }
 
     OutputKind classify_output_path(const std::string& path) {
@@ -58,7 +76,7 @@ namespace {
         for (int i = 1; i < argc; ++i) {
             std::wstring arg = argv[i];
 
-            if (arg == L"--help" || arg == L"-H" || arg == L"/?") {
+            if (arg == L"--help" || arg == L"-h" || arg == L"/?") {
                 out.mode = CommandMode::Help;
                 continue;
             }
@@ -68,28 +86,28 @@ namespace {
                 continue;
             }
 
-            if (arg == L"--license" || arg == L"-L") {
+            if (arg == L"--license") {
                 out.mode = CommandMode::License;
                 continue;
             }
 
-            if (arg == L"--quiet" || arg == L"-Q") {
+            if (arg == L"--quiet" || arg == L"-q") {
                 out.quiet = true;
                 continue;
             }
 
-            if (arg == L"--compile" || arg == L"-C") {
+            if (arg == L"--compile" || arg == L"-c") {
                 out.mode = CommandMode::Compile;
                 continue;
             }
 
-            if (arg == L"--debug") {
+            if (arg == L"--debug" || arg == L"-d") {
                 out.debug_mode = true;
                 out.debug_mode_explicit = true;
                 continue;
             }
 
-            if (arg == L"--release") {
+            if (arg == L"--release" || arg == L"-r") {
                 out.release_mode = true;
                 out.release_mode_explicit = true;
                 continue;
@@ -108,15 +126,15 @@ namespace {
                 return &value;
             };
 
-            if (arg == L"--input" || arg == L"-I") {
+            if (arg == L"--input" || arg == L"-i") {
                 std::string* v = require_value(L"--input");
                 if (!v) { return false; }
                 out.input = *v;
-            } else if (arg == L"--output" || arg == L"-O") {
+            } else if (arg == L"--output" || arg == L"-o") {
                 std::string* v = require_value(L"--output");
                 if (!v) { return false; }
                 out.output = *v;
-            } else if (arg == L"--optimization-level" || arg == L"-OL") {
+            } else if (arg == L"--optimization-level" || arg == L"-O") {
                 std::string* v = require_value(L"--optimization-level");
                 if (!v) { return false; }
 
@@ -129,7 +147,7 @@ namespace {
 
                 out.optimization_level = static_cast<int>((*v)[0] - '0');
                 out.optimization_level_explicit = true;
-            } else if (arg == L"--debug-symbols" || arg == L"-DS") {
+            } else if (arg == L"--debug-symbols" || arg == L"-g") {
                 std::string* v = require_value(L"--debug-symbols");
                 if (!v) { return false; }
 
@@ -142,11 +160,11 @@ namespace {
 
                 out.debug_symbols_level = static_cast<int>((*v)[0] - '0');
                 out.debug_symbols_explicit = true;
-            } else if (arg == L"--no-runtime" || arg == L"-NR") {
+            } else if (arg == L"--no-runtime" || arg == L"-n") {
                 out.no_runtime = true;
-            } else if (arg == L"--check-only" || arg == L"-CO") {
+            } else if (arg == L"--check-only") {
                 out.check_only = true;
-            } else if (arg == L"--gallt-abi" || arg == L"-GA") {
+            } else if (arg == L"--gallt-abi" || arg == L"-G") {
                 out.gallt_abi = true;
             } else if (arg == L"--stack") {
                 std::string* v = require_value(L"--stack");
@@ -215,6 +233,20 @@ namespace {
                 } else {
                     std::cerr << "--constexpr-max-integer-exponent: invalid value, will revert to the default value\n";
                 }
+            } else if (arg == L"--max-error-count" || arg == L"-m") {
+                std::string* v = require_value(L"--max-error-count");
+                if (!v) { return false; }
+
+                std::optional<std::uint64_t> parsed = parse_nonnegative_size(*v);
+
+                if (!parsed.has_value()) {
+                    out.mode = CommandMode::Invalid;
+                    out.error_message = "invalid maximum error count: " + *v +
+                        " (expected a non-negative integer)";
+                    return false;
+                }
+
+                out.max_error_count = parsed;
             } else if (arg == L"--linker") {
                 std::string* v = require_value(L"--linker");
                 if (!v) { return false; }
@@ -284,65 +316,64 @@ namespace {
         return
             "Standard Gallt Compiler (sgc)\n"
             "Usage:\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\"\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
-            "--optimization-level <0-4>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" -OL <0-4>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
-            "--debug-symbols <0-2>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" -DS <0-2>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" --debug\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" --release\n"
-            "  sgc --compile --input \"file.glt\" --output \"library.lib\" --no-runtime\n"
-            "  sgc --compile --input \"file.glt\" --output \"library.lib\" -NR\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" --gallt-abi\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" -GA\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\"\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
+            "-O <0-4>\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
+            "-g <0-2>\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" -d\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" -r\n"
+            "  sgc -c -i \"file.glt\" -o \"library.lib\" -n\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" -G\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--stack <bytes> --commit <bytes>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--linker dynamic\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--linker static\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--instantiation-depth <n>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--constexpr-depth <n>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--constexpr-max-steps <n>\n"
-            "  sgc --compile --input \"file.glt\" --output \"program.exe\" "
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--constexpr-max-integer-exponent <n>\n"
-            "  sgc --check-only --input \"file.glt\"\n"
-            "  sgc --help\n"
-            "  sgc --version\n"
+            "  sgc -c -i \"file.glt\" -o \"program.exe\" "
+            "-m <n>\n"
+            "  sgc --check-only -i \"file.glt\"\n"
+            "  sgc --check-only -i \"file.glt\" -m <n>\n"
+            "  sgc -h\n"
+            "  sgc -V\n"
             "Options:\n"
-            "  --help, -H                    display help text\n"
+            "  --help, -h                    display help text\n"
             "  --version, -V                 display version text\n"
-            "  --license, -L                 display license text\n"
-            "  --quiet, -Q                   suppress the startup version, copyright and\n"
+            "  --license                     display license text\n"
+        "  --quiet, -q                   suppress the startup version, copyright and\n"
             "                                repository address information\n"
-            "  --compile, -C                 compile a Gallt source file\n"
-            "  --input, -I <path>            input Gallt source file\n"
-            "  --output, -O <path>           output file\n"
-            "  --optimization-level, -OL <n> optimization level:\n"
-            "                                0 no optimization\n"
+            "  --compile, -c                 compile a Gallt source file\n"
+            "  --input, -i <path>            input Gallt source file\n"
+            "  --output, -o <path>           output file\n"
+            "  --optimization-level, -O <n>  optimization level:\n"
+            "                                0 no optimization (default)\n"
             "                                1 basic\n"
-            "                                2 medium (default)\n"
+            "                                2 medium\n"
             "                                3 aggressive\n"
             "                                4 size-oriented\n"
-            "  --debug-symbols, -DS <n>      debug information level:\n"
+            "  --debug-symbols, -g <n>       debug information level:\n"
             "                                0 no debug information (default)\n"
             "                                1 line number tables only\n"
             "                                2 type information, symbol information "
             "and line number tables\n"
-            "  --debug                       enable debug mode\n"
-            "  --release                     enable release mode\n"
-            "  --no-runtime, -NR             emit without the Gallt runtime (importable\n"
+            "  --debug, -d                   enable debug mode\n"
+            "  --release, -r                 enable release mode\n"
+            "  --no-runtime, -n              emit without the Gallt runtime (importable\n"
             "                                library output; only exported functions\n"
             "                                stay externally visible)\n"
-            "  --check-only, -CO             run frontend, semantic checks and code\n"
+            "  --check-only                  run frontend, semantic checks and code\n"
             "                                generation without writing files or\n"
             "                                invoking Clang\n"
-            "  --gallt-abi, -GA              call extern declarations with the native\n"
+            "  --gallt-abi, -G               call extern declarations with the native\n"
             "                                Gallt ABI (use when importing a library\n"
             "                                produced by sgc; C libraries need the\n"
             "                                default C ABI)\n"
@@ -370,6 +401,11 @@ namespace {
             "                                maximum exponent for compile-time\n"
             "                                integer exponentiation (non-zero\n"
             "                                positive integer; default 64)\n"
+            "  --max-error-count, -m <n>     limit errors reported by --compile and\n"
+            "                                --check-only (non-negative integer;\n"
+            "                                zero suppresses diagnostic errors and\n"
+            "                                disables the interactive full-diagnostics\n"
+            "                                prompt)\n"
             "Conflicts:\n"
             "  --optimization-level and --debug-symbols cannot be combined\n"
             "  --debug and --release cannot be combined\n"
@@ -385,28 +421,25 @@ namespace {
     #if defined(_WIN32)
 
         std::string version_text() {
-            return
-            "Standard Gallt Compiler 0.5.0-1112 Preview (LLVM backend, x86-64 Windows)\n"
-            "Build date: 2026-11-12\n"
-            "This version is experimental";
+            return std::string("Standard Gallt Compiler ") + kCompilerVersion +
+                " (LLVM backend, x86-64 Windows)\nBuild date: " +
+                kCompilerBuildDate + "\nThis version is experimental";
         }
 
     #elif defined(__linux__)
 
         std::string version_text() {
-            return
-            "Standard Gallt Compiler 0.5.0-1112 Preview (LLVM backend, x86-64 Linux)\n"
-            "Build date: 2026-11-12\n"
-            "This version is experimental";
+            return std::string("Standard Gallt Compiler ") + kCompilerVersion +
+                " (LLVM backend, x86-64 Linux)\nBuild date: " +
+                kCompilerBuildDate + "\nThis version is experimental";
         }
 
     #else
 
         std::string version_text() {
-            return
-            "Standard Gallt Compiler 0.5.0-1112 Preview (LLVM backend, x86-64 Unknown)\n"
-            "Build date: 2026-11-12\n"
-            "This version is experimental";
+            return std::string("Standard Gallt Compiler ") + kCompilerVersion +
+                " (LLVM backend, x86-64 Unknown)\nBuild date: " +
+                kCompilerBuildDate + "\nThis version is experimental";
         }
 
     #endif

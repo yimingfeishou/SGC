@@ -3,12 +3,12 @@
 // 3
 
 int main() {
-    file* fp = fileopen("./sgc_definitely_missing_file.txt", "r")
+    file* fp = builtin::fileopen("./sgc_definitely_missing_file.txt", "r")
     if (fp != null) {
-        fileclose(fp)
+        builtin::fileclose(fp)
         return 2
     }
-    int code = fileerror(null)
+    int code = builtin::fileerror(null)
     output(code)
     if (code == 3) {
         return 0

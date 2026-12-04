@@ -1,11 +1,11 @@
 // lang__generics__error__058.glt
-// expect error ER 0152
+// expect error ER 0151
 
 int bump() {
     return 1
 }
 
-generics Captured<T> {
+generic Captured<T> {
     const T value = bump()
 }
 

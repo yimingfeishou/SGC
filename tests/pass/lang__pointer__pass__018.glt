@@ -2,7 +2,7 @@
 // expect output
 // 127
 
-generics Box<T> {
+generic Box<T> {
     struct Box {
         int marker
     }
@@ -11,7 +11,7 @@ generics Box<T> {
     }
 }
 
-generics Box<T*> {
+generic Box<T*> {
     struct Box {
         int marker
     }
@@ -20,7 +20,7 @@ generics Box<T*> {
     }
 }
 
-generics Box<T[]> {
+generic Box<T[]> {
     struct Box {
         int marker
     }

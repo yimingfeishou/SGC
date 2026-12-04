@@ -1,0 +1,12 @@
+// lang__lifecycle__error__020.glt
+// expect error ER 0153
+
+[nodtor] struct Empty {
+    int value
+}
+
+int main() {
+    Empty* item = construct Empty()
+    destruct item
+    return 0
+}

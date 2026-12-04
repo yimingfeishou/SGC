@@ -1,5 +1,5 @@
 // lang__generics__error__052.glt
-// expect error ER 0019
+// expect error ER 0074
 
 int counter = 0
 
@@ -8,7 +8,7 @@ int bump() {
     return 3
 }
 
-generics G<T, expr F(int) -> int> {
+generic G<T, expr F(int) -> int> {
     int run() {
         return F(bump())
     }

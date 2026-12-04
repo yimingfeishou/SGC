@@ -2,7 +2,7 @@
 // expect output
 // alpha beta gamma delta epsilon
 
-generics Mover<T: string> {
+generic Mover<T: string> {
     struct Buffer {
         T* data
         int size

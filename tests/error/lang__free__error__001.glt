@@ -1,13 +1,13 @@
 // lang__free__error__001.glt
-// expect error ER 0078
+// expect error ER 0077
 
-generics Pair<T, U> {
+generic Pair<T, U> {
     struct Pair {
         T first
         U second
     }
 }
-generics Pair<T, T> {
+generic Pair<T, T> {
     struct Pair {
         T first
         int second

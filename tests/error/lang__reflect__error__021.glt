@@ -1,0 +1,9 @@
+// lang__reflect__error__021.glt
+// expect error ER 0166
+
+void inspect(reflect* target) const {
+}
+
+int main() {
+    return 0
+}

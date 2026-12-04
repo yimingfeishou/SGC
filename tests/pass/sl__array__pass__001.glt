@@ -23,7 +23,7 @@
 // swap=true 2 1 self=true
 // swap_null=false
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int data[3] = {3, 1, 2}

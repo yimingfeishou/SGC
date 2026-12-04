@@ -7,7 +7,7 @@
 // 0 0
 
 guide "algorithm.glt"
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int compare_int(int left, int right) {

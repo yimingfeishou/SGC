@@ -2,7 +2,7 @@
 // expect output
 // 71141014specialspecial1.012128299
 
-generics Values<T> {
+generic Values<T> {
     const T base = 4
     T value = base + 3
 
@@ -11,7 +11,7 @@ generics Values<T> {
     }
 }
 
-generics Choice<T> {
+generic Choice<T> {
     T value = 1
 
     T get() {
@@ -19,7 +19,7 @@ generics Choice<T> {
     }
 }
 
-generics Choice<int> {
+generic Choice<int> {
     string value = "special"
 
     string get() {
@@ -27,22 +27,22 @@ generics Choice<int> {
     }
 }
 
-generics ValueBox<T> {
+generic ValueBox<T> {
     T value
 }
 
-generics FixedBox<T> {
+generic FixedBox<T> {
     const T value = 8
 }
 
-generics ArrayValues<T, int N> {
+generic ArrayValues<T, int N> {
     T values[N] = {1, 2, 3}
 }
 
 int type_form() {
     ValueBox<int> requested = 12
     output(value)
-    output(ValueBox<int>::value)
+    output(ValueBox<int>.value)
     return 0
 }
 
@@ -53,8 +53,8 @@ int fixed_type_form() {
 }
 
 int choice_form() {
-    output(Choice<int>::get())
-    output(Choice<int>::value)
+    output(Choice<int>.get())
+    output(Choice<int>.value)
     output(Choice<float>.get())
     return 0
 }
@@ -64,7 +64,7 @@ int array_form() {
     output(values[1])
     values[2] = 9
     output(values[2])
-    output(ArrayValues<int, 3>::values[2])
+    output(ArrayValues<int, 3>.values[2])
     return 0
 }
 
@@ -72,8 +72,8 @@ int main() {
     Values<int>
     output(value)
     output(compute())
-    output(Values<int>::base)
-    Values<int>::value = 10
+    output(Values<int>.base)
+    Values<int>.value = 10
     output(value)
     output(compute())
     choice_form()

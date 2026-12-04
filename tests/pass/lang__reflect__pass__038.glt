@@ -1,0 +1,36 @@
+// lang__reflect__pass__038.glt
+// expect output
+// int
+// int
+// Item
+// int
+
+struct Item {
+    int value
+}
+
+generic TypeTarget<T> {
+    string name() const {
+        return reflect<T>.typename
+    }
+}
+
+generic ValueTarget<int... Ns> {
+    string name() {
+        return reflect<Ns[0]>.typename
+    }
+}
+
+string item_name() {
+    return TypeTarget<Item>.name()
+}
+
+int main() {
+    int items[2] = {1, 2}
+    int Item = 5
+    output(reflect<items[0]>.typename, "\n")
+    output(reflect<Item>.typename, "\n")
+    output(item_name(), "\n")
+    output(ValueTarget<7>.name(), "\n")
+    return 0
+}

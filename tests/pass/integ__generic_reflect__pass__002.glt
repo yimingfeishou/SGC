@@ -1,0 +1,27 @@
+// integ__generic_reflect__pass__002.glt
+// expect output
+// 2
+
+struct Pair {
+    int first
+    int second
+}
+
+int reflected_field_count(reflect target) const {
+    return target.field_count
+}
+
+generic PairReport<T: struct> {
+    const if (reflected_field_count(reflect<T>) == 2) {
+        emit "int pair_report() { return 2 }\n"
+    } const else {
+        emit "int pair_report() { return 0 }\n"
+    }
+}
+
+PairReport<Pair>
+
+int main() {
+    output(pair_report())
+    return 0
+}

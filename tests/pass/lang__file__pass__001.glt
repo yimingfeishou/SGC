@@ -2,6 +2,6 @@
 // expect output
 
 int main() {
-    file* fp = fileopen("./x.txt", "q")
+    file* fp = builtin::fileopen("./x.txt", "q")
     return 0
 }

@@ -1,0 +1,16 @@
+// lang__lifecycle__pass__043.glt
+// expect output 9
+
+struct DefaultConstructible {
+    int value
+
+    constructor (int initial = 9) {
+        value = initial
+    }
+}
+
+int main() {
+    DefaultConstructible instance
+    output(instance.value)
+    return 0
+}

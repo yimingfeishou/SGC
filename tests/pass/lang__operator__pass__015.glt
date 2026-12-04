@@ -1,0 +1,19 @@
+// lang__operator__pass__015.glt
+// expect output
+// 10
+
+struct MyInt {
+    int value
+}
+
+operator int (MyInt value) const {
+    return value.value
+}
+
+const MyInt source = {10}
+const int converted = cast<int>(source)
+
+int main() {
+    output(converted, "\n")
+    return 0
+}

@@ -2,7 +2,7 @@
 // expect output
 // 10
 
-generics Check<T: int | float | string> {
+generic Check<T: int | float | string> {
     const if (T.is_integer == true && T.is_pointer == false) {
         emit {
             int code() {

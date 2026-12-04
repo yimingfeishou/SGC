@@ -6,7 +6,7 @@ struct example {
     int v
 }
 
-generics Holder<T> {
+generic Holder<T> {
     string name() {
         return T.typename
     }

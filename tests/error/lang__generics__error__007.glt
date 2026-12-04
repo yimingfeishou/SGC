@@ -1,21 +1,21 @@
 // lang__generics__error__007.glt
-// expect error ER 0069
+// expect error ER 0068
 
-generics First<T> {
+generic First<T> {
     T value() {
         return 1
     }
 }
 
-generics Second<T> {
+generic Second<T> {
     T value() {
         return 2
     }
 }
 
 int main() {
-    output(First<int>::value())
-    output(Second<int>::value())
+    access First<int>.value()
+    access Second<int>.value()
     output(value())
     return 0
 }

@@ -1,5 +1,5 @@
 // lang__member__error__004.glt
-// expect error ER 0088
+// expect error ER 0087
 
 struct Buffer {
     int value

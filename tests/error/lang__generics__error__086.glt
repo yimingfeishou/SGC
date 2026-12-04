@@ -1,0 +1,13 @@
+// lang__generics__error__086.glt
+// expect error ER 0074
+
+generic Box<T> {
+    struct Example {
+        T value
+    }
+}
+
+int main() {
+    Box<int>::Example e = {7}
+    return 0
+}

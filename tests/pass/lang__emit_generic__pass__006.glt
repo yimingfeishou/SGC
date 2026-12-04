@@ -1,0 +1,19 @@
+// lang__emit_generic__pass__006.glt
+// expect output
+// 13
+
+generic BuildBlock<T> {
+    emit {
+        generic ImmediateBlock<U> {
+            int value = 13
+        }
+        ImmediateBlock<int>
+    }
+}
+
+BuildBlock<int>
+
+int main() {
+    output(value, "\n")
+    return 0
+}

@@ -1,0 +1,22 @@
+// integ__generic_reflect__pass__003.glt
+// expect output
+// Sample
+
+struct Sample {
+    int value
+}
+
+string reflected_typename(reflect target) const {
+    return target.typename
+}
+
+generic TypeName<T: struct> {
+    emit "string reflected_name() { return \"", reflected_typename(reflect<T>), "\" }\n"
+}
+
+TypeName<Sample>
+
+int main() {
+    output(reflected_name())
+    return 0
+}

@@ -2,13 +2,13 @@
 // expect output
 // 1text0 20 10
 
-generics Pick<T> {
+generic Pick<T> {
     const if (T.is_integer == true) emit "int kind() {\n    return 1\n}\n"
     const else if (T.is_string == true) emit "string kind() {\n    return \"text\"\n}\n"
     const else emit "int kind() {\n    return 0\n}\n"
 }
 
-generics Mixed<T> {
+generic Mixed<T> {
     const if (T.is_integer == true) {
         emit "int code() {\n    return 2\n}\n"
     } const else if (T.is_string == true) {
@@ -18,7 +18,7 @@ generics Mixed<T> {
     }
 }
 
-generics Runtime<T> {
+generic Runtime<T> {
     int pick() {
         const if (T.is_integer == true) return 1
         const else return 0

@@ -1,0 +1,7 @@
+// lang__reflect__error__024.glt
+// expect error ER 0169
+
+int main() {
+    output(reflect<void(string text)*>.structure.pointee.structure.parameter[0].name)
+    return 0
+}

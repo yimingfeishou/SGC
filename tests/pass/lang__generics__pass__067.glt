@@ -2,26 +2,26 @@
 // expect output
 // 0 42 3 10
 
-generics FirstType<T...> {
+generic FirstType<T...> {
     T[0] get_zero() {
         T[0] value = 0
         return value
     }
 }
 
-generics MemberHolder<T...> {
+generic MemberHolder<T...> {
     struct Item {
         T[0] value
     }
 }
 
-generics ArrayHolder<T...> {
+generic ArrayHolder<T...> {
     struct Item {
         T[0] data[4]
     }
 }
 
-generics Caster<T...> {
+generic Caster<T...> {
     T[0] cast_item(luint raw) {
         return bitcopy<T[0]>(raw)
     }

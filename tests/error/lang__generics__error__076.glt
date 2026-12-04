@@ -1,0 +1,21 @@
+// lang__generics__error__076.glt
+// expect error ER 0073
+
+struct Pair {
+    int first
+    int second
+}
+
+const Pair origin = {1, 2}
+
+generic Mutate<Pair value> {
+    int get() {
+        value.first = 3
+        return value.first
+    }
+}
+
+int main() {
+    output(Mutate<origin>.get())
+    return 0
+}

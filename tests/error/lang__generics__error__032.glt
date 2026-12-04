@@ -1,7 +1,7 @@
 // lang__generics__error__032.glt
-// expect exit nonzero
+// expect error ER 0148
 
-generics Chain<T> {
+generic Chain<T> {
     struct Link {
         Chain<T*>.Link* next
     }

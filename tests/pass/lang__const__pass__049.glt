@@ -1,0 +1,65 @@
+// lang__const__pass__049.glt
+// expect output
+// 10 9 15 10 8
+
+int global_value = 7
+
+int global_other = 8
+
+namespace pointed {
+    int value = 6
+
+    int plus(int input) {
+        return input + 2
+    }
+}
+
+int increment(int value) {
+    return value + 1
+}
+
+generic PointerValue<int* P, int F(int)*> {
+    int get() {
+        return *P + F(2)
+    }
+}
+
+generic PointerChoice<int* P> {
+    int get() {
+        return 0
+    }
+}
+
+generic PointerChoice<&global_value> {
+    int get() {
+        return 9
+    }
+}
+
+generic PointerPack<int*... values> {
+    int sum() {
+        const if (values.length == 2) {
+            return *values[0] + *values[1]
+        }
+        return 0
+    }
+}
+
+generic PointerDefault<int* value = &global_value, int callback(int)* = &increment> {
+    int get() {
+        return *value + callback(2)
+    }
+}
+
+generic NamespacePointer<int* value, int callback(int)*> {
+    int get() {
+        return *value + callback(0)
+    }
+}
+
+int main() {
+    output(PointerValue<&global_value, &increment>.get(), " ", PointerChoice<&global_value>.get(), " ")
+    output(PointerPack<&global_value, &global_other>.sum(), " ", PointerDefault<>.get())
+    output(" ", NamespacePointer<&pointed::value, &pointed::plus>.get())
+    return 0
+}

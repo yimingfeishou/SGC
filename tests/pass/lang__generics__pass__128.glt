@@ -1,0 +1,20 @@
+// lang__generics__pass__128.glt
+// expect output
+// 7
+
+generic Box<T> {
+    struct Example {
+        T value
+    }
+
+    T Returner(Example e) {
+        return e.value
+    }
+}
+
+int main() {
+    access Box<int>
+    Example e = {7}
+    output(Returner(e))
+    return 0
+}

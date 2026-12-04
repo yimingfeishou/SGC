@@ -3,7 +3,7 @@
 
 int main() {
     char buf[8]
-    file* fp = fileopen("./missing.txt", "r")
-    int n = fileread(fp, buf, "eight")
+    file* fp = builtin::fileopen("./missing.txt", "r")
+    int n = builtin::fileread(fp, buf, "eight")
     return 0
 }

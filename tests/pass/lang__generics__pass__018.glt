@@ -2,7 +2,7 @@
 // expect output
 // Hello5
 
-generics Box<T> {
+generic Box<T> {
     struct Box {
         T value
     }
@@ -10,7 +10,7 @@ generics Box<T> {
         return b.value
     }
 }
-generics Box<string> {
+generic Box<string> {
     struct Box {
         string value
         int length

@@ -1,0 +1,7 @@
+// lang__break_continue__error__004.glt
+// expect error ER 0142
+
+int main() {
+    const break
+    return 0
+}

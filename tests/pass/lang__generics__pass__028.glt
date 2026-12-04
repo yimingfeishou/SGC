@@ -3,13 +3,13 @@
 // pair
 // pair
 
-generics Inner<A, B> {
+generic Inner<A, B> {
     string tag() {
         return "pair"
     }
 }
 
-generics Outer<T...> {
+generic Outer<T...> {
     string pair_tag() {
         return Inner<T...>.tag()
     }

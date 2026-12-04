@@ -11,9 +11,9 @@ int main() {
 
     string s = "abc"
     char* p = heap(char, 4)
-    p[0] = strcharat(s, 0)
-    p[1] = strcharat(s, 1)
-    p[2] = strcharat(s, 2)
+    p[0] = builtin::strcharat(s, 0)
+    p[1] = builtin::strcharat(s, 1)
+    p[2] = builtin::strcharat(s, 2)
     p[3] = '\0'
     output(p[0], p[1], p[2], " ", p[3] == '\0', " ")
 

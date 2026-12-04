@@ -4,7 +4,7 @@
 
 guide "../support/lib/generic_box.glt"
 
-generics Box<Custom> {
+generic Box<Custom> {
     struct Box {
         int tag
     }

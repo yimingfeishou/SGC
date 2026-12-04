@@ -2,7 +2,7 @@
 // expect error ER 0012
 
 int main() {
-    output(strmove("literal"))
-    output(strsetchar("literal", 0, 'a'))
+    output(builtin::strmove("literal"))
+    output(builtin::strsetchar("literal", 0, 'a'))
     return 0
 }

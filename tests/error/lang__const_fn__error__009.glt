@@ -1,0 +1,16 @@
+// lang__const_fn__error__009.glt
+// expect exit nonzero
+
+int spin(int value) const {
+    while (value > 0) {
+        value = value + 0
+    }
+    return value
+}
+
+const int kValue = spin(1)
+
+int main() {
+    output(kValue, "\n")
+    return 0
+}

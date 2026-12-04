@@ -1,0 +1,18 @@
+// lang__reflect_default__pass__008.glt
+// expect output
+// string
+// "hello"
+
+generic Text<string S = "hello"> {
+    struct Value {
+        int marker
+    }
+}
+
+Text<>.Value value = {0}
+
+int main() {
+    output(reflect<Text<>.Value>.structure.argument[0].type.typename, "\n")
+    output(reflect<Text<>.Value>.argument_value[0], "\n")
+    return 0
+}

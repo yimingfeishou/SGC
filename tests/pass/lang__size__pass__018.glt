@@ -1,0 +1,24 @@
+// lang__size__pass__018.glt
+// expect output
+// 24 8 24
+
+struct Mixed {
+    uchar tag
+    lint wide
+    uchar data[3]
+}
+
+generic Probe<T> {
+    int bytes() {
+        return T.size
+    }
+
+    int alignment() {
+        return T.align
+    }
+}
+
+int main() {
+    output(Probe<Mixed>.bytes(), " ", Probe<Mixed>.alignment(), " ", Probe<int[2][3]>.bytes())
+    return 0
+}

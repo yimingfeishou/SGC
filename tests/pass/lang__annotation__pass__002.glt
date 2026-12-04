@@ -1,0 +1,24 @@
+// lang__annotation__pass__002.glt
+// expect output
+// 1 1
+
+[nocopy] [noctor] [nocopy] struct Resource {
+    int handle
+}
+
+generic AnnotationState<T> {
+    int noctor() {
+        const if (T.has_noctor) return 1
+        const else return 0
+    }
+
+    int nocopy() {
+        const if (T.has_nocopy) return 1
+        const else return 0
+    }
+}
+
+int main() {
+    output(AnnotationState<Resource>.noctor(), " ", AnnotationState<Resource>.nocopy())
+    return 0
+}

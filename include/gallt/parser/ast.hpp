@@ -3,6 +3,7 @@
 
 #include "../common/source_location.hpp"
 #include "../common/token.hpp"
+#include "../common/literal.hpp"
 #include <vector>
 #include <memory>
 #include <string>
@@ -43,7 +44,7 @@ namespace gallt {
 
         enum class TypeKind {
             Int, Lint, Sint, Uint, Luint, Suint, Float, Double, Char, Uchar, Bool, String, File, Void,
-            Array, Pointer, Struct, Function, Error
+            Array, Pointer, Struct, Function, Reflect, Error
         };
 
         enum class PackProjectionKind {
@@ -51,6 +52,12 @@ namespace gallt {
             Index,
             First,
             Last
+        };
+
+        struct FunctionParameterOrigin {
+            std::string function_name;
+            std::vector<std::vector<std::string>> declarations;
+            bool complete_declaration_set = false;
         };
 
         struct Type {
@@ -67,14 +74,21 @@ namespace gallt {
             std::shared_ptr<Type> pointee_type;
 
             std::string struct_name;
+            std::string source_name;
             StructDefinition* resolved_struct = nullptr;
 
             std::shared_ptr<GenericRef> generic_ref;
 
             bool is_const = false;
+            bool function_pointer = false;
+            std::string alias_name;
+            std::shared_ptr<Type> alias_target;
 
             std::shared_ptr<Type> return_type;
             std::vector<Type> parameter_types;
+            std::vector<std::string> parameter_names;
+            std::shared_ptr<const FunctionParameterOrigin>
+                function_parameter_origin;
             bool is_variadic = false;
             std::shared_ptr<Type> variadic_element_type;
 
@@ -109,6 +123,8 @@ namespace gallt {
             static Type make_file() { return Type(TypeKind::File); }
 
             static Type make_void() { return Type(TypeKind::Void); }
+
+            static Type make_reflect() { return Type(TypeKind::Reflect); }
 
             static Type make_error() { return Type(TypeKind::Error); }
 
@@ -149,21 +165,30 @@ namespace gallt {
 
             static Type make_function(std::shared_ptr<Type> ret,
                 const std::vector<Type>& params, bool variadic = false,
-                std::shared_ptr<Type> element = nullptr) {
+                std::shared_ptr<Type> element = nullptr,
+                bool pointer = false) {
                 Type t(TypeKind::Function);
                 t.return_type = ret;
                 t.parameter_types = params;
                 t.is_variadic = variadic;
                 t.variadic_element_type = std::move(element);
+                t.function_pointer = pointer;
                 return t;
             }
 
             static std::string_view strip_integer_suffix(std::string_view lexeme) noexcept;
             static Type integer_literal_type(std::string_view lexeme) noexcept;
             static Type float_literal_type(std::string_view lexeme) noexcept;
+            static std::string format_source_double(double value);
+            static std::optional<Type> from_builtin_name(
+                std::string_view name);
+            static bool is_builtin_name(std::string_view name);
 
             bool operator==(const Type& other) const;
             bool operator!=(const Type& other) const { return !(*this == other); }
+            bool contains(TypeKind target) const;
+            bool primitive_layout(std::size_t& size,
+                std::size_t& align) const;
 
             bool is_integer() const {
                 return kind == TypeKind::Int || kind == TypeKind::Lint ||
@@ -227,20 +252,33 @@ namespace gallt {
             }
 
             bool is_scalar() const {
-                return is_arithmetic() || kind == TypeKind::Pointer || kind == TypeKind::Bool || kind == TypeKind::Char;
+                return is_arithmetic() || kind == TypeKind::Pointer ||
+                    kind == TypeKind::Bool || kind == TypeKind::Char ||
+                    (kind == TypeKind::Function && function_pointer);
+            }
+
+            bool is_function_pointer() const {
+                return kind == TypeKind::Function && function_pointer;
+            }
+
+            bool is_plain_function() const {
+                return kind == TypeKind::Function && !function_pointer;
             }
 
             bool is_assignable() const {
                 return kind != TypeKind::Void && kind != TypeKind::Function &&
-                    kind != TypeKind::Error;
+                    kind != TypeKind::Reflect && kind != TypeKind::Error;
             }
             std::string to_string() const;
             std::string to_source_string() const;
+            std::string to_reflection_string() const;
+            std::string to_declaration_string(std::string_view name) const;
         };
 
         struct GenericArgument {
             bool is_type = true;
             bool is_ambiguous_name = false;
+            bool is_defaulted = false;
             bool is_pack_expansion = false;
             std::string pack_name;
             Type type;
@@ -249,11 +287,15 @@ namespace gallt {
             bool float_constant = false;
             bool is_string_constant = false;
             std::string string_constant;
+            std::string normalized_constant;
             std::string text;
+            std::string source_text;
             Type constant_actual_type;
             std::shared_ptr<Expression> expression;
             bool expression_constant = false;
             std::string normalize() const;
+            std::string display_text() const;
+            std::string to_reflection_text() const;
         };
 
         struct GenericRef {
@@ -266,6 +308,7 @@ namespace gallt {
             SourceLocation location;
 
             std::string to_string() const;
+            std::string internal_string() const;
             std::string mangle() const;
         };
 
@@ -278,22 +321,94 @@ namespace gallt {
                 return type.to_string();
             }
 
+            if (!normalized_constant.empty()) {
+                return normalized_constant;
+            }
+
             if (expression_constant && !text.empty()) {
                 return text;
             }
 
             if (is_string_constant) {
-                return "\"" + string_constant + "\"";
+                return literal::escape_string_literal(
+                    string_constant);
             }
 
             if (float_constant) {
-                std::ostringstream format;
-                format << std::setprecision(
-                    std::numeric_limits<double>::max_digits10) << float_value;
-                return format.str();
+                return Type::format_source_double(float_value);
             }
 
             return std::to_string(int_value);
+        }
+
+        inline std::string GenericArgument::display_text() const {
+            if (is_type) {
+                return type.to_source_string();
+            }
+            if (!source_text.empty()) {
+                return source_text;
+            }
+            if (is_string_constant) {
+                return literal::escape_string_literal(
+                    string_constant);
+            }
+            if (float_constant) {
+                std::string text =
+                    Type::format_source_double(float_value);
+                if (constant_actual_type.kind == TypeKind::Float) {
+                    text += "f";
+                }
+                return text;
+            }
+            if (constant_actual_type.kind == TypeKind::Bool) {
+                return int_value != 0 ? "true" : "false";
+            }
+            if (constant_actual_type.kind == TypeKind::Char ||
+                constant_actual_type.kind == TypeKind::Uchar) {
+                return std::to_string(int_value);
+            }
+            if (!normalized_constant.empty()) {
+                return normalized_constant;
+            }
+            return std::to_string(int_value);
+        }
+
+        inline std::string GenericArgument::to_reflection_text() const {
+            if (is_type) {
+                return type.to_reflection_string();
+            }
+            if (!source_text.empty()) {
+                return source_text;
+            }
+            if (is_string_constant) {
+                return literal::escape_string_literal(
+                    string_constant);
+            }
+            return display_text();
+        }
+
+        inline std::string GenericRef::internal_string() const {
+            std::string out;
+            for (const std::string& part : namespace_path) {
+                out += part;
+                out += "::";
+            }
+            out += generic_name;
+
+            out += "<";
+
+            for (std::size_t i = 0; i < arguments.size(); ++i) {
+                if (i != 0) { out += ", "; }
+                out += arguments[i].normalize();
+            }
+
+            out += ">";
+
+            if (!member.empty()) {
+                out += "." + member;
+            }
+
+            return out;
         }
 
         inline std::string GenericRef::to_string() const {
@@ -312,13 +427,13 @@ namespace gallt {
 
             for (std::size_t i = 0; i < arguments.size(); ++i) {
                 if (i != 0) { out += ", "; }
-                out += arguments[i].normalize();
+                out += arguments[i].display_text();
             }
 
             out += ">";
 
             if (!member.empty()) {
-                out += (member_scope_access ? "::" : ".") + member;
+                out += "." + member;
             }
 
             return out;
@@ -447,6 +562,8 @@ namespace gallt {
             std::string name;
             std::vector<Type> parameters;
             std::vector<std::string> param_names;
+            std::vector<std::vector<std::string>>
+                reflection_parameter_declarations;
             std::vector<std::unique_ptr<Expression>> param_defaults;
             std::unique_ptr<Statement> body;
             bool is_operator = false;
@@ -513,6 +630,7 @@ namespace gallt {
                 std::unique_ptr<Expression> array_size_expr;
                 std::optional<Type> function_pointer_type;
                 std::unique_ptr<Initializer> initializer;
+                std::string initializer_text;
                 SourceLocation location;
 
                 Member(SourceLocation loc, Type t, std::string_view n,
@@ -523,10 +641,25 @@ namespace gallt {
                     function_pointer_type(std::move(func_ptr)),
                     initializer(std::move(init)), location(loc) {
                 }
+
+                Type effective_type() const {
+                    Type effective = type;
+                    if (function_pointer_type.has_value()) {
+                        effective = *function_pointer_type;
+                    }
+                    if (array_size.has_value() &&
+                        effective.kind != TypeKind::Array) {
+                        effective = Type::make_array(
+                            std::make_shared<Type>(std::move(effective)),
+                            array_size);
+                    }
+                    return effective;
+                }
             };
 
             std::string name;
             std::vector<Member> members;
+            std::vector<std::string> annotations;
             bool no_ctor = false;
             bool no_dtor = false;
             bool no_copy = false;
@@ -547,9 +680,23 @@ namespace gallt {
             std::vector<std::unique_ptr<SpecialMemberFunction>> special_members;
 
             StructDefinition(SourceLocation loc, std::string_view n, std::vector<Member> mems)
-                : Node(loc), TopLevel(loc), Statement(loc), name(n), members(std::move(mems)) {
-            }
+                    : Node(loc), TopLevel(loc), Statement(loc), name(n), members(std::move(mems)) {
+                }
             virtual ~StructDefinition() noexcept = default;
+
+            std::string reflection_type_text(const Member& member) const {
+                return member.effective_type().to_reflection_string();
+            }
+
+            std::string reflection_declaration_text(
+                const Member& member) const {
+                std::string text = member.effective_type().
+                    to_declaration_string(member.name);
+                if (!member.initializer_text.empty()) {
+                    text += " = " + member.initializer_text;
+                }
+                return text;
+            }
 
             bool is_block() const override { return false; }
         };
@@ -581,6 +728,10 @@ namespace gallt {
             Type constant_type;
             bool constant_type_is_parameter = false;
             std::string constant_type_parameter;
+            std::shared_ptr<Expression> array_size_expr;
+            std::shared_ptr<Expression> default_value;
+            Type default_type;
+            bool has_default_type = false;
             GenericConstraint constraint;
             SourceLocation location;
         };
@@ -594,7 +745,13 @@ namespace gallt {
             bool float_constant = false;
             bool string_constant = false;
             std::string string_value;
+            Type constant_type;
+            std::string normalized_constant;
+            std::shared_ptr<Expression> expression;
             std::string text;
+            GenericConstraint constraint;
+            bool has_constraint = false;
+            std::string constrained_parameter;
         };
 
         class GenericDefinition : public TopLevel, public Statement {
@@ -602,8 +759,7 @@ namespace gallt {
             std::string name;
             std::vector<GenericParameter> parameters;
             std::vector<GenericPatternArg> patterns;
-            bool is_specialization = false;
-            bool primary_shaped = true;
+            bool parameter_shaped = true;
             std::vector<std::unique_ptr<TopLevel>> members;
             std::vector<std::unique_ptr<Statement>> compile_time_items;
             SourceLocation location;
@@ -634,6 +790,20 @@ namespace gallt {
                 : Node(loc), TopLevel(loc), Statement(loc), name(n), location(loc) {
             }
             virtual ~NamespaceDefinition() noexcept = default;
+        };
+
+        class TypeAliasDeclaration : public TopLevel, public Statement {
+        public:
+            Type type;
+            std::string name;
+
+            TypeAliasDeclaration(SourceLocation loc, Type target,
+                std::string_view alias_name)
+                : Node(loc), TopLevel(loc), Statement(loc),
+                type(std::move(target)),
+                name(alias_name) {
+            }
+            virtual ~TypeAliasDeclaration() noexcept = default;
         };
 
         class AccessNamespaceStatement : public TopLevel, public Statement {
@@ -739,6 +909,14 @@ namespace gallt {
             virtual ~EmptyStatement() noexcept = default;
         };
 
+        class ErrorStatement : public TopLevel, public Statement {
+        public:
+            explicit ErrorStatement(SourceLocation loc)
+                : Node(loc), TopLevel(loc), Statement(loc) {
+            }
+            virtual ~ErrorStatement() noexcept = default;
+        };
+
         class Block : public Statement {
         public:
             std::vector<std::unique_ptr<Statement>> statements;
@@ -761,6 +939,8 @@ namespace gallt {
             std::unique_ptr<Initializer> initializer;
 
             bool constructed_by_lowering = false;
+            std::string lowered_initializer_function;
+            std::vector<Expression*> lowered_initializer_arguments;
             bool address_taken = false;
 
             VariableDeclaration(SourceLocation loc, Type t, std::string_view n,
@@ -800,6 +980,7 @@ namespace gallt {
             std::unique_ptr<Expression> condition;
             std::unique_ptr<Expression> step;
             std::unique_ptr<Statement> body;
+            bool is_compile_time = false;
 
             ForStatement(SourceLocation loc,
                 std::unique_ptr<Statement> init_stmt,
@@ -856,14 +1037,22 @@ namespace gallt {
 
         class BreakStatement : public Statement {
         public:
-            explicit BreakStatement(SourceLocation loc) : Node(loc), Statement(loc) {}
+            explicit BreakStatement(SourceLocation loc,
+                bool compile_time = false)
+                : Node(loc), Statement(loc), is_compile_time(compile_time) {
+            }
             virtual ~BreakStatement() noexcept = default;
+            bool is_compile_time = false;
         };
 
         class ContinueStatement : public Statement {
         public:
-            explicit ContinueStatement(SourceLocation loc) : Node(loc), Statement(loc) {}
+            explicit ContinueStatement(SourceLocation loc,
+                bool compile_time = false)
+                : Node(loc), Statement(loc), is_compile_time(compile_time) {
+            }
             virtual ~ContinueStatement() noexcept = default;
+            bool is_compile_time = false;
         };
 
         class FallthroughStatement : public Statement {
@@ -925,12 +1114,18 @@ namespace gallt {
             virtual bool is_lvalue() const { return false; }
         };
 
+        class ErrorExpression : public Expression {
+        public:
+            explicit ErrorExpression(SourceLocation loc) : Expression(loc) {}
+            virtual ~ErrorExpression() noexcept = default;
+        };
+
         class AssignmentExpression : public Expression {
         public:
             enum class Operator {
                 Assign, PlusAssign, MinusAssign, StarAssign, SlashAssign,
-                AndAssign, OrAssign, XorAssign, ShiftLeftAssign,
-                ShiftRightAssign
+                PercentAssign, AndAssign, OrAssign, XorAssign,
+                ShiftLeftAssign, ShiftRightAssign
             };
 
             std::unique_ptr<Expression> left;
@@ -1125,6 +1320,7 @@ namespace gallt {
             Type cast_type;
             std::string member_name;
             bool is_bitcopy = false;
+            bool is_constructor_initializer_call = false;
 
             PostfixExpression(SourceLocation loc,
                 std::unique_ptr<Expression> base_,
@@ -1147,6 +1343,41 @@ namespace gallt {
                     op == Operator::Dot ||
                     op == Operator::Arrow;
             }
+        };
+
+        enum class ReflectTargetKind {
+            Unresolved,
+            Type,
+            Expression
+        };
+
+        class ReflectExpression : public Expression {
+        public:
+            ReflectTargetKind target_kind = ReflectTargetKind::Unresolved;
+            bool has_type_target = false;
+            Type target_type;
+            std::unique_ptr<Expression> target_expression;
+
+            ReflectExpression(SourceLocation loc, Type type)
+                : Expression(loc), target_kind(ReflectTargetKind::Type),
+                has_type_target(true),
+                target_type(std::move(type)) {
+            }
+
+            ReflectExpression(SourceLocation loc,
+                std::unique_ptr<Expression> expression)
+                : Expression(loc), target_kind(ReflectTargetKind::Expression),
+                target_expression(std::move(expression)) {
+            }
+
+            ReflectExpression(SourceLocation loc, Type type,
+                std::unique_ptr<Expression> expression)
+                : Expression(loc), has_type_target(true),
+                target_type(std::move(type)),
+                target_expression(std::move(expression)) {
+            }
+
+            virtual ~ReflectExpression() noexcept = default;
         };
 
         class CompileTimePropertyExpression : public Expression {
@@ -1178,9 +1409,12 @@ namespace gallt {
 
             Token literal_token;
             std::string identifier;
+            std::string source_identifier;
             std::unique_ptr<Expression> paren_expr;
             Type heap_type;
             std::unique_ptr<Expression> heap_size;
+            Type layout_type;
+            bool is_layout_type = false;
 
             std::shared_ptr<GenericRef> generic_ref;
             std::vector<std::string> qualified_path;
@@ -1206,6 +1440,15 @@ namespace gallt {
             static std::unique_ptr<PrimaryExpression> make_null(SourceLocation loc) {
                 auto node = std::make_unique<PrimaryExpression>(loc, std::string_view("null"));
                 node->kind = Kind::Null;
+                return node;
+            }
+
+            static std::unique_ptr<PrimaryExpression> make_layout_type(
+                SourceLocation loc, Type type) {
+                const std::string text = type.to_source_string();
+                auto node = std::make_unique<PrimaryExpression>(loc, text);
+                node->layout_type = std::move(type);
+                node->is_layout_type = true;
                 return node;
             }
 
@@ -1244,7 +1487,7 @@ namespace gallt {
                 if (kind == Kind::Parens) {
                     return paren_expr != nullptr && paren_expr->is_lvalue();
                 }
-                return kind == Kind::Identifier;
+                return kind == Kind::Identifier && !is_layout_type;
             }
         };
 

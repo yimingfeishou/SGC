@@ -1,0 +1,28 @@
+// lang__reflect__pass__036.glt
+// expect output
+// 1
+
+generic ReflectStruct<T: struct> {
+    const if (T.has_member<reflect<T>.field_name[0]>) {
+        emit {
+            int found() {
+                return 1
+            }
+        }
+    } const else {
+        emit {
+            int found() {
+                return 0
+            }
+        }
+    }
+}
+
+struct s {
+    int p
+}
+
+int main() {
+    output(ReflectStruct<s>.found())
+    return 0
+}

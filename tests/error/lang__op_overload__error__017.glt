@@ -1,5 +1,5 @@
 // lang__op_overload__error__017.glt
-// expect error ER 0120
+// expect error ER 0119
 
 namespace math {
     struct Value {

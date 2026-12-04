@@ -5,6 +5,6 @@ int main() {
     output('\101')
     output('\x41')
     output('\0' == 0)
-    output("\n", "A\102\x43"[0], " ", strlen("\x41\x42"))
+    output("\n", "A\102\x43"[0], " ", builtin::strlen("\x41\x42"))
     return 0
 }

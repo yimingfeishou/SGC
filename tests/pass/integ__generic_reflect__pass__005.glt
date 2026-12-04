@@ -1,0 +1,29 @@
+// integ__generic_reflect__pass__005.glt
+// expect output
+// 7
+
+struct Pair {
+    int first
+    int second
+}
+
+const reflect PairReflection = reflect<Pair>
+
+bool reflected_is_pair(reflect target) const {
+    return target.field_count == 2
+}
+
+generic NamedReport<T: struct> {
+    const if (reflected_is_pair(PairReflection)) {
+        emit "int named_report() { return 7 }\n"
+    } const else {
+        emit "int named_report() { return 0 }\n"
+    }
+}
+
+NamedReport<Pair>
+
+int main() {
+    output(named_report())
+    return 0
+}

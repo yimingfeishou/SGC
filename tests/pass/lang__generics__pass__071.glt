@@ -10,20 +10,20 @@ struct Constructed {
     }
 }
 
-generics RuntimeConstruct<T...> {
+generic RuntimeConstruct<T...> {
     Constructed* make(T... values) {
         return construct Constructed(values...)
     }
 }
 
-generics PlacementConstruct<T...> {
+generic PlacementConstruct<T...> {
     Constructed* make_at(Constructed* target, T... values) {
         construct Constructed(values...) at target
         return target
     }
 }
 
-generics ConstantConstruct<int... Ns> {
+generic ConstantConstruct<int... Ns> {
     Constructed* make() {
         return construct Constructed(Ns...)
     }

@@ -1,0 +1,20 @@
+// lang__generics__pass__122.glt
+// expect output
+// 123
+
+generic Constants<T> {
+    const T N = 3
+}
+
+generic FixedArray<T, T N> {
+    struct Array {
+        T data[N]
+    }
+}
+
+int main() {
+    Constants<int>
+    FixedArray<int, N>.Array values = {{1, 2, 3}}
+    output(values.data[0], values.data[1], values.data[2], "\n")
+    return 0
+}

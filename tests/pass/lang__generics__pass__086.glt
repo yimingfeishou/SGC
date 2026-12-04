@@ -1,0 +1,14 @@
+// lang__generics__pass__086.glt
+// expect exit 0
+
+generic Normalization<T, double N> {
+    struct Holder {
+        int value
+    }
+}
+
+int main() {
+    Normalization<int, 1>
+    Normalization<int, 1.0>
+    return 0
+}

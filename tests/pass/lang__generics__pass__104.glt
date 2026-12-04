@@ -1,0 +1,19 @@
+// lang__generics__pass__104.glt
+// expect output
+// 6
+
+generic Recursive<T> {
+    int sum(int n) const {
+        if (n <= 0) {
+            return 0
+        }
+        return n + sum(n - 1)
+    }
+
+    const int value = sum(3)
+}
+
+int main() {
+    output(Recursive<int>.value, "\n")
+    return 0
+}

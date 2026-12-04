@@ -1,11 +1,11 @@
 // lang__generics__error__042.glt
-// expect error ER 0076
+// expect error ER 0075
 
-generics Source<T> {
+generic Source<T> {
     T value
 }
 
-generics Bad<T> {
+generic Bad<T> {
     emit {
         struct Holder {
             Source<int> value

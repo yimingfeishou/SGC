@@ -7,22 +7,22 @@
 
 int main() {
     string path = "tests/work/t30b_string_file.txt"
-    file* writer = fileopen(path, "wb")
+    file* writer = builtin::fileopen(path, "wb")
     if (writer == null) {
         output("open failed\n")
         return 1
     }
-    int written = strwritefile(writer, "alpha\n")
-    written += strwritefile(writer, "beta\n")
-    fileclose(writer)
+    int written = builtin::strwritefile(writer, "alpha\n")
+    written += builtin::strwritefile(writer, "beta\n")
+    builtin::fileclose(writer)
     output(written, "\n")
-    file* reader = fileopen(path, "rb")
-    string first = filereadline(reader)
-    string second = filereadline(reader)
-    fileclose(reader)
-    output(strupper(first), "|", strlower("BETA"), "|", second, "\n")
-    output(strcompare(first, second) < 0, "\n")
-    output(filesize(path) == written, "\n")
-    fileremove(path)
+    file* reader = builtin::fileopen(path, "rb")
+    string first = builtin::filereadline(reader)
+    string second = builtin::filereadline(reader)
+    builtin::fileclose(reader)
+    output(builtin::strupper(first), "|", builtin::strlower("BETA"), "|", second, "\n")
+    output(builtin::strcompare(first, second) < 0, "\n")
+    output(builtin::filesize(path) == written, "\n")
+    builtin::fileremove(path)
     return 0
 }

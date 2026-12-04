@@ -1,0 +1,22 @@
+// lang__reflect__pass__023.glt
+// expect output
+// int(int, int)*
+// int(int, int)*
+// pointer
+// pointer
+
+int add(int left, int right) {
+    return left + right
+}
+
+struct Calculator {
+    int operation(int, int)*
+}
+
+int main() {
+    output(reflect<Calculator>.field_type[0], "\n")
+    output(reflect<&add>.typename, "\n")
+    output(reflect<Calculator>.structure.field[0].type.type_category, "\n")
+    output(reflect<&add>.type_category, "\n")
+    return 0
+}

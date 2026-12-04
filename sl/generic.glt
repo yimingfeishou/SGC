@@ -1,0 +1,2293 @@
+// generic.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the `sl` namespace
+// Copyright (c) Yimingfeishou
+// This module provides generic optional and `result` wrappers, dynamic arrays,
+// hash tables, iteration `state`, sorting, swapping, array sizing, and member
+// `offset` helpers. Containers track versions so stale iterators can be
+// detected.
+
+@if (!is_defined("__GENERIC_GLT"))
+@cond __GENERIC_GLT
+
+guide "sl.glt"
+
+addition namespace sl {
+
+    // Stores the logical position, traversal `limit`, container `version`, and
+    // `active` flag shared by the container `iterator` implementations.
+    struct iterator_state {
+        int index
+        int limit
+        int version
+        bool active
+    }
+
+    // Creates `iterator` `state` and marks it `active` only when `index` is in
+    // range.
+    iterator_state __iterator_state_make(int index, int limit, int version) {
+        iterator_state state
+        state.index = index
+        state.limit = limit
+        state.version = version
+        state.active = index >= 0 && index < limit
+        return state
+    }
+
+    // Reports whether `state` is `active`, positionally valid, and still
+    // matches
+    // the `owner`'s current `version`.
+    bool __iterator_state_valid(iterator_state* state, int version) {
+        if (state == null) {
+            return false
+        }
+        if (!state->active || state->version != version) {
+            return false
+        }
+        return state->index >= 0 && state->index < state->limit
+    }
+
+    // Advances an `active` `state` and marks it inactive at the traversal
+    // `limit`.
+    void __iterator_state_next(iterator_state* state) {
+        if (state == null || !state->active) {
+            return
+        }
+        state->index = state->index + 1
+        if (state->index >= state->limit) {
+            state->index = state->limit
+            state->active = false
+        }
+    }
+
+    // Moves `state` to the `limit` and clears its `active` flag.
+    void __iterator_state_invalidate(iterator_state* state) {
+        if (state == null) {
+            return
+        }
+        state->index = state->limit
+        state->active = false
+    }
+
+    // Stores either a supported scalar `value` or no `value`. The presence
+    // flag
+    // controls which field accessors may return.
+    generic optional_generic<T: int | bool | string> {
+        // Holds an optional supported `value` and initializes inactive storage
+        // with a type-appropriate zero representation.
+        struct optional {
+            bool __has_value
+            T __value
+
+            // Creates an inactive optional with an initialized `value` field.
+            constructor () {
+                __has_value = false
+                const if (T.is_string == true) {
+                    __value = ""
+                } const else {
+                    const if (T.is_bool == true) {
+                        __value = false
+                    } const else {
+                        __value = 0
+                    }
+                }
+            }
+        }
+
+        // Creates an active optional containing `value`.
+        optional some(T value) {
+            optional stored
+            stored.__has_value = true
+            stored.__value = value
+            return stored
+        }
+
+        // Creates an inactive optional.
+        optional none() {
+            optional empty_value
+            empty_value.__has_value = false
+            return empty_value
+        }
+
+        // Reports whether a non-null optional contains a value.
+        bool has_value(optional* opt) {
+            return opt != null && opt->__has_value
+        }
+
+        // Returns a pointer to the present `value`, or `null` when absent.
+        T* value_ptr(optional* opt) {
+            if (opt == null || !opt->__has_value) {
+                return null
+            }
+            return &opt->__value
+        }
+
+        // Returns the present `value` or `fallback` for an inactive optional.
+        T value_or(optional* opt, T fallback) {
+            if (opt != null && opt->__has_value) {
+                return opt->__value
+            }
+            return fallback
+        }
+
+        // Clears an active optional and releases its managed `value`.
+        void reset(optional* opt) {
+            if (opt == null || !opt->__has_value) {
+                return
+            }
+            T discarded = move(opt->__value)
+            opt->__has_value = false
+        }
+    }
+
+    // Stores either a successful `T` value or an error `E` value. The
+    // presence flag
+    // selects which member is observable through the accessor functions.
+    generic result_generic<T: int | bool | string, E: int | bool | string> {
+        // Holds both `result` alternatives and initializes inactive storage
+        // with
+        // type-appropriate zero `values`.
+        struct result {
+            bool __has_value
+            T __value
+            E __error
+
+            // Creates a failure-state `result` with initialized alternative
+            // fields and no present success `value`.
+            constructor () {
+                __has_value = false
+                const if (T.is_string == true) {
+                    __value = ""
+                } const else {
+                    const if (T.is_bool == true) {
+                        __value = false
+                    } const else {
+                        __value = 0
+                    }
+                }
+                const if (E.is_string == true) {
+                    __error = ""
+                } const else {
+                    const if (E.is_bool == true) {
+                        __error = false
+                    } const else {
+                        __error = 0
+                    }
+                }
+            }
+        }
+
+        // Creates a `result` whose success path is present.
+        result ok(T value) {
+            result stored
+            stored.__has_value = true
+            stored.__value = value
+            return stored
+        }
+
+        // Creates a `result` whose error path is present.
+        result error(E failed) {
+            result failure
+            failure.__has_value = false
+            failure.__error = failed
+            return failure
+        }
+
+        // Reports whether a non-null `result` contains a success `value`.
+        bool has_value(result* res) {
+            return res != null && res->__has_value
+        }
+
+        // Reports whether a non-null `result` contains an error `value`.
+        bool has_error(result* res) {
+            return res != null && !res->__has_value
+        }
+
+        // Compatibility alias for the success-state query.
+        bool is_ok(result* res) {
+            return has_value(res)
+        }
+
+        // Compatibility alias for the error-state query.
+        bool is_error(result* res) {
+            return has_error(res)
+        }
+
+        // Returns a pointer to a present success `value`, or `null`
+        // otherwise.
+        T* value_ptr(result* res) {
+            if (res == null || !res->__has_value) {
+                return null
+            }
+            return &res->__value
+        }
+
+        // Returns a pointer to a present error `value`, or `null` otherwise.
+        E* error_ptr(result* res) {
+            if (res == null || res->__has_value) {
+                return null
+            }
+            return &res->__error
+        }
+
+        // Returns the success `value` or the supplied `fallback`.
+        T value_or(result* res, T fallback) {
+            if (res != null && res->__has_value) {
+                return res->__value
+            }
+            return fallback
+        }
+
+        // Returns the error `value` or the supplied `fallback`.
+        E error_or(result* res, E fallback) {
+            if (res != null && !res->__has_value) {
+                return res->__error
+            }
+            return fallback
+        }
+
+    }
+
+    // Provides a contiguous, growable array with ownership, copy and move
+    // support, versioned iterators, and explicit `capacity` management.
+    generic dynamic_array_generic<T: int | lint | uint | luint | float | double | char | uchar | bool | string> {
+        // Owns one array element and supplies construction and destruction
+        // points for element types that require non-trivial handling.
+        struct __array_slot {
+            T value
+
+            // Constructs an empty `slot` with a type-appropriate zero `value`.
+            constructor () {
+                const if (T.is_string == true) {
+                    value = ""
+                } const else {
+                    const if (T.is_bool == true) {
+                        value = false
+                    } const else {
+                        value = 0
+                    }
+                }
+            }
+
+            // Constructs a `slot` containing `input`.
+            constructor (T input) {
+                value = input
+            }
+        }
+
+        // Returns the storage zero `value` for the supported element type.
+        T zero_value() {
+            T dummy
+            const if (T.is_string == true) {
+                dummy = ""
+            } const else {
+                const if (T.is_bool == true) {
+                    dummy = false
+                } const else {
+                    dummy = 0
+                }
+            }
+            return dummy
+        }
+
+        // Reinterprets an element pointer as the hidden `slot` representation.
+        __array_slot* __storage_slots(T* data) {
+            if (data == null) {
+                return null
+            }
+            return bitcopy<__array_slot*>(data)
+        }
+
+        // Allocates `capacity` array `slots` and returns their element pointer.
+        T* __allocate_storage(int capacity) {
+            __array_slot* slots = heap(__array_slot, capacity)
+            if (slots == null) {
+                return null
+            }
+            return bitcopy<T*>(slots)
+        }
+
+        // Constructs an empty element at `index`, using zero assignment for
+        // trivial `T` and placement construction for non-trivial `T`.
+        void __construct_empty(T* data, int index) {
+            const if (T.is_trivial == true) {
+                data[index] = zero_value()
+            } const else {
+                __array_slot* slots = __storage_slots(data)
+                construct __array_slot() at &slots[index]
+            }
+        }
+
+        // Constructs a copy of `value` at `index` according to `T`'s lifetime
+        // rules.
+        void __construct_value(T* data, int index, T value) {
+            const if (T.is_trivial == true) {
+                data[index] = value
+            } const else {
+                __array_slot* slots = __storage_slots(data)
+                construct __array_slot(value) at &slots[index]
+            }
+        }
+
+        // Destroys one non-trivial element and ignores trivial elements.
+        void __destroy_at(T* data, int index) {
+            const if (T.is_trivial == true) {
+            } const else {
+                __array_slot* slots = __storage_slots(data)
+                slots[index].destructor()
+            }
+        }
+
+        // Destroys `count` non-trivial elements without releasing storage.
+        void __destroy_count(T* data, int count) {
+            if (data == null) {
+                return
+            }
+            const if (T.is_trivial == true) {
+            } const else {
+                for (int i = 0; i < count; i++) {
+                    __destroy_at(data, i)
+                }
+            }
+        }
+
+        // Destroys active elements and releases their backing allocation.
+        void __release_storage(T* data, int count) {
+            if (data == null) {
+                return
+            }
+            __destroy_count(data, count)
+            free(data)
+        }
+
+        // Owns the element storage and tracks logical `size`, `capacity`, and
+        // the
+        // `version` used to invalidate existing iterators after mutations.
+        struct dynamic_array {
+            T* data
+            int size
+            int capacity
+            int version
+
+            // Creates an empty array without allocating element storage.
+            constructor () {
+                data = null
+                size = 0
+                capacity = 0
+                version = 0
+            }
+
+            // Creates an empty array with `capacity` for `cap` elements.
+            // Invalid
+            // capacities and allocation failures leave empty storage.
+            constructor (int cap) {
+                if (cap <= 0) {
+                    data = null
+                    size = 0
+                    capacity = 0
+                    version = 0
+                    return
+                }
+
+                __array_slot* slots = heap(__array_slot, cap)
+                if (slots == null) {
+                    data = null
+                    size = 0
+                    capacity = 0
+                    version = 0
+                    return
+                }
+
+                data = bitcopy<T*>(slots)
+                size = 0
+                capacity = cap
+                version = 0
+            }
+
+            // Destroys active elements and releases the owned storage.
+            destructor () {
+                if (data != null) {
+                    __destroy_count(data, size)
+                    free(data)
+                    data = null
+                }
+                size = 0
+                capacity = 0
+            }
+
+            // Deep-copies active elements into independent storage. Invalid
+            // or
+            // partially allocated sources leave the new array empty.
+            copy_constructor (dynamic_array* other) {
+                data = null
+                size = 0
+                capacity = 0
+                version = 0
+
+                if (other == null) {
+                    return
+                }
+
+                if (other->size <= 0 || other->data == null) {
+                    return
+                }
+
+                if (other->size > other->capacity) {
+                    return
+                }
+
+                T* p = __allocate_storage(other->size)
+                if (p == null) {
+                    return
+                }
+
+                for (int i = 0; i < other->size; i++) {
+                    __construct_value(p, i, other->data[i])
+                }
+
+                data = p
+                size = other->size
+                capacity = other->size
+                version = 0
+            }
+
+            // Transfers storage ownership and resets the source to empty.
+            move_constructor (dynamic_array* other) {
+                data = null
+                size = 0
+                capacity = 0
+                version = 0
+
+                if (other == null) {
+                    return
+                }
+
+                if (other->data == null || other->size < 0 || other->size > other->capacity) {
+                    other->data = null
+                    other->size = 0
+                    other->capacity = 0
+                    other->version = other->version + 1
+                    return
+                }
+
+                data = other->data
+                size = other->size
+                capacity = other->capacity
+                version = 0
+
+                other->data = null
+                other->size = 0
+                other->capacity = 0
+                other->version = other->version + 1
+            }
+
+            // Replaces this array with a deep copy of `other`. New storage is
+            // constructed before existing storage is released.
+            copy_assignment (dynamic_array* other) {
+                if (other == null) {
+                    return
+                }
+
+                if (other->data == data) {
+                    size = other->size
+                    capacity = other->capacity
+                    version = version + 1
+                    return
+                }
+
+                if (other->size <= 0 || other->data == null || other->size > other->capacity) {
+                    if (data != null) {
+                        __destroy_count(data, size)
+                        free(data)
+                        data = null
+                    }
+                    size = 0
+                    capacity = 0
+                    version = version + 1
+                    return
+                }
+
+                T* p = __allocate_storage(other->size)
+                if (p == null) {
+                    return
+                }
+
+                for (int i = 0; i < other->size; i++) {
+                    __construct_value(p, i, other->data[i])
+                }
+
+                if (data != null) {
+                    __destroy_count(data, size)
+                    free(data)
+                }
+
+                data = p
+                size = other->size
+                capacity = other->size
+                version = version + 1
+            }
+
+            // Releases current storage and transfers ownership from `other`.
+            // The source is reset to an empty `state` with a newer `version`.
+            move_assignment (dynamic_array* other) {
+                if (other == null) {
+                    return
+                }
+
+                if (other->data == data) {
+                    return
+                }
+
+                if (other->data == null || other->size < 0 || other->size > other->capacity) {
+                    if (data != null) {
+                        __destroy_count(data, size)
+                        free(data)
+                        data = null
+                    }
+                    size = 0
+                    capacity = 0
+                    version = version + 1
+
+                    other->data = null
+                    other->size = 0
+                    other->capacity = 0
+                    other->version = other->version + 1
+                    return
+                }
+
+                if (data != null) {
+                    __destroy_count(data, size)
+                    free(data)
+                    data = null
+                }
+
+                data = other->data
+                size = other->size
+                capacity = other->capacity
+                version = version + 1
+
+                other->data = null
+                other->size = 0
+                other->capacity = 0
+                other->version = other->version + 1
+            }
+        }
+
+        // Reallocates to a smaller `capacity` when usage is low. The operation
+        // is
+        // best effort and preserves the array when allocation fails.
+        void __maybe_shrink(dynamic_array* arr) {
+            if (arr == null || arr->capacity <= 16 || arr->size * 4 > arr->capacity) {
+                return
+            }
+            int target = arr->size * 2
+            if (target < 8) {
+                target = 8
+            }
+            if (target >= arr->capacity) {
+                return
+            }
+
+            T* replacement = __allocate_storage(target)
+            if (replacement == null) {
+                return
+            }
+            for (int i = 0; i < arr->size; i++) {
+                __construct_value(replacement, i, move(arr->data[i]))
+            }
+            __destroy_count(arr->data, arr->size)
+            free(arr->data)
+            arr->data = replacement
+            arr->capacity = target
+            arr->version = arr->version + 1
+        }
+
+        // Binds an `iterator` `state` to the dynamic array being traversed.
+        struct iterator {
+            dynamic_array* owner
+            iterator_state state
+        }
+
+        // Returns an `iterator` at the first live element. Null or empty
+        // arrays
+        // produce an invalid `iterator`.
+        iterator begin(dynamic_array* arr) {
+            iterator result
+            if (arr == null) {
+                result.owner = null
+                result.state = __iterator_state_make(0, 0, 0)
+                return result
+            }
+            result.owner = arr
+            result.state = __iterator_state_make(0, arr->size, arr->version)
+            return result
+        }
+
+        // Returns an invalid `iterator` positioned at the logical end.
+        iterator end(dynamic_array* arr) {
+            iterator result
+            if (arr == null) {
+                result.owner = null
+                result.state = __iterator_state_make(0, 0, 0)
+                return result
+            }
+            result.owner = arr
+            result.state = __iterator_state_make(arr->size, arr->size, arr->version)
+            return result
+        }
+
+        // Reports whether the `iterator` is non-null, owned, current, and
+        // `active`.
+        bool iterator_valid(iterator* it) {
+            if (it == null || it->owner == null) {
+                return false
+            }
+            return __iterator_state_valid(&it->state, it->owner->version)
+        }
+
+        // Returns the current element, or the element zero `value` when
+        // invalid.
+        T iterator_value(iterator* it) {
+            if (!iterator_valid(it)) {
+                return zero_value()
+            }
+            return it->owner->data[it->state.index]
+        }
+
+        // Writes to the current element when the `iterator` remains valid.
+        bool __iterator_set(iterator* it, T value) {
+            if (!iterator_valid(it)) {
+                return false
+            }
+            it->owner->data[it->state.index] = value
+            return true
+        }
+
+        // Advances a valid `iterator` and reports whether another element
+        // exists.
+        bool iterator_next(iterator* it) {
+            if (!iterator_valid(it)) {
+                return false
+            }
+            __iterator_state_next(&it->state)
+            return it->state.active
+        }
+
+        // Marks the `iterator` inactive and detaches `it` from its `owner`.
+        void iterator_invalidate(iterator* it) {
+            if (it == null) {
+                return
+            }
+            __iterator_state_invalidate(&it->state)
+            it->owner = null
+        }
+
+        // Calls `fn` for each valid element from begin to end.
+        void for_each(dynamic_array* arr, void fn(T)*) {
+            if (arr == null || fn == null) {
+                return
+            }
+            iterator it = begin(arr)
+            while (iterator_valid(&it)) {
+                fn(iterator_value(&it))
+                iterator_next(&it)
+            }
+        }
+
+        // Returns the number of active elements, or zero for `null` arrays.
+        int length(dynamic_array* arr) {
+            if (arr == null) {
+                return 0
+            }
+            return arr->size
+        }
+
+        // Returns allocated element `capacity`, or zero for `null` arrays.
+        int get_capacity(dynamic_array* arr) {
+            if (arr == null) {
+                return 0
+            }
+            return arr->capacity
+        }
+
+        // Reports whether the array has no active elements.
+        bool empty(dynamic_array* arr) {
+            if (arr == null) {
+                return true
+            }
+            return arr->size == 0
+        }
+
+        // Destroys active elements and sets the logical `size` to zero while
+        // retaining `capacity`. A non-empty clear advances the `version`.
+        void clear(dynamic_array* arr) {
+            if (arr == null) {
+                return
+            }
+            bool changed = arr->size != 0
+            __destroy_count(arr->data, arr->size)
+            arr->size = 0
+            if (changed) {
+                arr->version = arr->version + 1
+            }
+        }
+
+        // Returns the indexed element or the element zero `value` when invalid.
+        T get(dynamic_array* arr, int index) {
+            if (arr == null || index < 0 || index >= arr->size) {
+                return zero_value()
+            }
+            return arr->data[index]
+        }
+
+        // Assigns `value` to an existing indexed element. Out-of-range and
+        // `null`
+        // access requires no change.
+        void set(dynamic_array* arr, int index, T value) {
+            if (arr == null || index < 0 || index >= arr->size) {
+                return
+            }
+            arr->data[index] = value
+        }
+
+        // Returns the first element or the zero `value` for an empty array.
+        T front(dynamic_array* arr) {
+            if (arr == null || arr->size == 0) {
+                return zero_value()
+            }
+            return arr->data[0]
+        }
+
+        // Returns the final element or the zero `value` for an empty array.
+        T back(dynamic_array* arr) {
+            if (arr == null || arr->size == 0) {
+                return zero_value()
+            }
+            return arr->data[arr->size - 1]
+        }
+
+        // Returns the internal element pointer without transferring ownership.
+        T* data_ptr(dynamic_array* arr) {
+            if (arr == null) {
+                return null
+            }
+            return arr->data
+        }
+
+        // Ensures `capacity` for `new_capacity` elements. Existing elements are
+        // moved into replacement storage before the old allocation is released.
+        bool reserve(dynamic_array* arr, int new_capacity) {
+            if (arr == null) {
+                return false
+            }
+
+            if (new_capacity < 0) {
+                return false
+            }
+
+            if (new_capacity <= arr->capacity) {
+                return true
+            }
+
+            if (new_capacity > 1073741823) {
+                return false
+            }
+
+            T* new_data = __allocate_storage(new_capacity)
+            if (new_data == null) {
+                return false
+            }
+
+            for (int i = 0; i < arr->size; i++) {
+                __construct_value(new_data, i, arr->data[i])
+            }
+
+            if (arr->data != null) {
+                __destroy_count(arr->data, arr->size)
+                free(arr->data)
+            }
+
+            arr->data = new_data
+            arr->capacity = new_capacity
+            arr->version = arr->version + 1
+            return true
+        }
+
+        // Appends `value`, doubling `capacity` when full and stopping silently
+        // on
+        // allocation or `capacity` failure.
+        void push(dynamic_array* arr, T value) {
+            if (arr == null) {
+                return
+            }
+
+            if (arr->size >= arr->capacity) {
+                if (arr->capacity > 1073741823 / 2) {
+                    return
+                }
+
+                int new_capacity = 1
+                if (arr->capacity > 0) {
+                    new_capacity = arr->capacity * 2
+                }
+
+                if (!reserve(arr, new_capacity)) {
+                    return
+                }
+            }
+
+            __construct_value(arr->data, arr->size, value)
+            arr->size = arr->size + 1
+            arr->version = arr->version + 1
+        }
+
+        // Moves `out` and removes the final element, then attempts to shrink.
+        T pop(dynamic_array* arr) {
+            if (arr == null || arr->size == 0) {
+                return zero_value()
+            }
+
+            arr->size = arr->size - 1
+            T result = move(arr->data[arr->size])
+            __destroy_at(arr->data, arr->size)
+            arr->version = arr->version + 1
+            __maybe_shrink(arr)
+            return result
+        }
+
+        // Inserts `value` at `index`, shifting later elements and growing
+        // storage
+        // when necessary.
+        bool insert(dynamic_array* arr, int index, T value) {
+            if (arr == null) {
+                return false
+            }
+            if (index < 0 || index > arr->size) {
+                return false
+            }
+
+            if (arr->size >= arr->capacity) {
+                if (arr->capacity > 1073741823 / 2) {
+                    return false
+                }
+
+                int new_capacity = 1
+                if (arr->capacity > 0) {
+                    new_capacity = arr->capacity * 2
+                }
+
+                if (!reserve(arr, new_capacity)) {
+                    return false
+                }
+            }
+
+            __construct_empty(arr->data, arr->size)
+            for (int i = arr->size; i > index; i--) {
+                arr->data[i] = move(arr->data[i - 1])
+            }
+            arr->data[index] = value
+            arr->size = arr->size + 1
+            arr->version = arr->version + 1
+            return true
+        }
+
+        // Removes one element by shifting later elements left and destroying
+        // the vacated final `slot`.
+        bool erase(dynamic_array* arr, int index) {
+            if (arr == null) {
+                return false
+            }
+            if (index < 0 || index >= arr->size) {
+                return false
+            }
+
+            for (int i = index; i < arr->size - 1; i++) {
+                arr->data[i] = move(arr->data[i + 1])
+            }
+
+            arr->size = arr->size - 1
+            __destroy_at(arr->data, arr->size)
+            arr->version = arr->version + 1
+            __maybe_shrink(arr)
+            return true
+        }
+
+        // Adjusts the logical `size`, constructing new zero elements or
+        // destroying excess elements as required.
+        bool resize(dynamic_array* arr, int new_size) {
+            if (arr == null) {
+                return false
+            }
+            if (new_size < 0) {
+                return false
+            }
+            if (new_size == arr->size) {
+                return true
+            }
+
+            if (new_size > arr->capacity) {
+                if (!reserve(arr, new_size)) {
+                    return false
+                }
+            }
+
+            if (new_size > arr->size) {
+                for (int i = arr->size; i < new_size; i++) {
+                    __construct_empty(arr->data, i)
+                }
+            } else {
+                for (int i = arr->size; i > new_size; i--) {
+                    __destroy_at(arr->data, i - 1)
+                }
+            }
+
+            arr->size = new_size
+            arr->version = arr->version + 1
+            __maybe_shrink(arr)
+            return true
+        }
+
+        // Compares elements, using `string` comparison when `T` is `string`.
+        bool __value_equals(T a, T b) {
+            const if (T.is_string == true) {
+                return builtin::strcompare(a, b) == 0
+            } const else {
+                return a == b
+            }
+        }
+
+        // Returns the first matching `index`, or -1 when absent.
+        int index_of(dynamic_array* arr, T value) {
+            if (arr == null) {
+                return -1
+            }
+            for (int i = 0; i < arr->size; i++) {
+                if (__value_equals(arr->data[i], value)) {
+                    return i
+                }
+            }
+            return -1
+        }
+
+        // Reports whether an equal element exists in the array.
+        bool contains(dynamic_array* arr, T value) {
+            int index = index_of(arr, value)
+            if (index >= 0) {
+                return true
+            }
+            return false
+        }
+
+        // Reverses the active elements in place with move operations.
+        void reverse(dynamic_array* arr) {
+            if (arr == null) {
+                return
+            }
+            if (arr->size < 2) {
+                return
+            }
+            int left = 0
+            int right = arr->size - 1
+            while (left < right) {
+                T temp = move(arr->data[left])
+                arr->data[left] = move(arr->data[right])
+                arr->data[right] = move(temp)
+                left = left + 1
+                right = right - 1
+            }
+        }
+
+        // Assigns `value` to every live element.
+        void fill(dynamic_array* arr, T value) {
+            if (arr == null) {
+                return
+            }
+            for (int i = 0; i < arr->size; i++) {
+                arr->data[i] = value
+            }
+        }
+
+        // Appends all elements from `other` after reserving the combined
+        // `size`.
+        bool append_array(dynamic_array* arr, dynamic_array* other) {
+            if (arr == null || other == null) {
+                return false
+            }
+            int incoming = other->size
+            if (incoming == 0) {
+                return true
+            }
+            if (arr->size > 1073741823 - incoming) {
+                return false
+            }
+            int needed = arr->size + incoming
+            if (!reserve(arr, needed)) {
+                return false
+            }
+            for (int i = 0; i < incoming; i++) {
+                if (arr->size >= arr->capacity) {
+                    return false
+                }
+                __construct_value(arr->data, arr->size, other->data[i])
+                arr->size = arr->size + 1
+            }
+            arr->version = arr->version + 1
+            return true
+        }
+
+        // Replaces `dst` elements with a deep copy of `src`. Self-copy is
+        // accepted,
+        // and replacement storage is allocated before old `data` is destroyed.
+        bool copy_to(dynamic_array* dst, dynamic_array* src) {
+            if (dst == null || src == null) {
+                return false
+            }
+            if (dst == src) {
+                return true
+            }
+
+            bool replace_storage = dst->capacity < src->size || dst->data == null
+            T* new_data = null
+            if (src->size > 0 && replace_storage) {
+                new_data = __allocate_storage(src->size)
+                if (new_data == null) {
+                    return false
+                }
+            }
+
+            if (replace_storage) {
+                for (int i = 0; i < src->size; i++) {
+                    __construct_value(new_data, i, src->data[i])
+                }
+                if (dst->data != null) {
+                    __destroy_count(dst->data, dst->size)
+                    free(dst->data)
+                }
+                dst->data = new_data
+                dst->capacity = src->size
+                dst->size = src->size
+                dst->version = dst->version + 1
+                return true
+            }
+
+            __destroy_count(dst->data, dst->size)
+            for (int i = 0; i < src->size; i++) {
+                __construct_value(dst->data, i, src->data[i])
+            }
+            dst->size = src->size
+            dst->version = dst->version + 1
+            return true
+        }
+    }
+
+    // Provides an open-address hash `table` with separate chaining, stable
+    // logical `entry` indices, versioned iterators, and copy and move support.
+    generic hash_table_generic<K: int | lint | uint | luint | char | uchar | bool | string, V: int | lint | uint | luint | float | double | char | uchar | bool | string> {
+        // Owns one `key` and supplies non-trivial construction and destruction.
+        struct __key_slot {
+            K value
+
+            // Constructs an empty `key` with a type-appropriate zero `value`.
+            constructor () {
+                const if (K.is_string == true) {
+                    value = ""
+                } const else {
+                    value = 0
+                }
+            }
+
+            // Constructs a `key` `slot` containing `input`.
+            constructor (K input) {
+                value = input
+            }
+        }
+
+        // Owns one `value` and supplies non-trivial construction and
+        // destruction.
+        struct __value_slot {
+            V value
+
+            // Constructs an empty `value` with a type-appropriate zero `value`.
+            constructor () {
+                const if (V.is_string == true) {
+                    value = ""
+                } const else {
+                    const if (V.is_bool == true) {
+                        value = false
+                    } const else {
+                        value = 0
+                    }
+                }
+            }
+
+            // Constructs a `value` `slot` containing `input`.
+            constructor (V input) {
+                value = input
+            }
+        }
+
+        // Chooses a power-of-two bucket `capacity` that keeps load below half.
+        int __minimum_capacity(int count) {
+            int capacity = 8
+            while (capacity < count * 2 && capacity < 1073741823 / 2) {
+                capacity = capacity * 2
+            }
+            return capacity
+        }
+
+        // Reinterprets a `key` pointer as the hidden key-slot representation.
+        __key_slot* __key_slots(K* keys) {
+            if (keys == null) {
+                return null
+            }
+            return bitcopy<__key_slot*>(keys)
+        }
+
+        // Reinterprets a `value` pointer as the hidden value-slot
+        // representation.
+        __value_slot* __value_slots(V* values) {
+            if (values == null) {
+                return null
+            }
+            return bitcopy<__value_slot*>(values)
+        }
+
+        // Constructs `key` at `index` according to `K`'s lifetime rules.
+        void __construct_key(K* keys, int index, K key) {
+            const if (K.is_trivial == true) {
+                keys[index] = key
+            } const else {
+                __key_slot* slots = __key_slots(keys)
+                construct __key_slot(key) at &slots[index]
+            }
+        }
+
+        // Constructs `value` at `index` according to `V`'s lifetime rules.
+        void __construct_value_at(V* values, int index, V value) {
+            const if (V.is_trivial == true) {
+                values[index] = value
+            } const else {
+                __value_slot* slots = __value_slots(values)
+                construct __value_slot(value) at &slots[index]
+            }
+        }
+
+        // Destroys one non-trivial `key` and ignores trivial `keys`.
+        void __destroy_key(K* keys, int index) {
+            const if (K.is_trivial == true) {
+            } const else {
+                __key_slot* slots = __key_slots(keys)
+                slots[index].destructor()
+            }
+        }
+
+        // Destroys one non-trivial `value` and ignores trivial `values`.
+        void __destroy_value(V* values, int index) {
+            const if (V.is_trivial == true) {
+            } const else {
+                __value_slot* slots = __value_slots(values)
+                slots[index].destructor()
+            }
+        }
+
+        // Hashes `keys` with the FNV-1a algorithm for strings and
+        // multiplicative
+        // mixing for integral `keys`. The `result` is reduced below a large
+        // prime.
+        luint __hash_value(K key) {
+            luint mixed = 0lu
+
+            const if (K.is_string == true) {
+                mixed = 2166136261lu
+                int n = builtin::strlen(key)
+                for (int i = 0; i < n; i++) {
+                    luint code = cast<luint>(cast<uchar>(builtin::strcharat(key, i)))
+                    mixed = mixed ^ code
+                    mixed = mixed * 1099511628211lu
+                }
+            } const else {
+                mixed = cast<luint>(key)
+                mixed = mixed * 1099511628211lu
+            }
+
+            mixed = mixed % 4294967291lu
+            return mixed
+        }
+
+        // Owns parallel `key`, `value`, `state`, bucket, and chain arrays. The
+        // `version` changes when structural operations make iterators stale.
+        struct hash_table {
+            K* keys
+            V* values
+            int* states
+            int* buckets
+            int* next
+            int capacity
+            int entry_capacity
+            int count
+            int used
+            int version
+
+            // Creates an empty `table` without allocating bucket storage.
+            constructor () {
+                keys = null
+                values = null
+                states = null
+                buckets = null
+                next = null
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = 0
+            }
+
+            // Creates an empty `table` and initializes up to `cap` bucket heads
+            // when allocation succeeds.
+            constructor (int cap) {
+                keys = null
+                values = null
+                states = null
+                buckets = null
+                next = null
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = 0
+
+                if (cap > 0 && cap <= 1073741823) {
+                    int* new_buckets = heap(int, cap)
+                    if (new_buckets != null) {
+                        buckets = new_buckets
+                        for (int i = 0; i < cap; i++) {
+                            buckets[i] = -1
+                        }
+                        capacity = cap
+                    }
+                }
+            }
+
+            // Destroys managed `keys` and `values`, then releases all `table`
+            // arrays.
+            destructor () {
+                for (int i = 0; i < count; i++) {
+                    if (states != null) {
+                        __destroy_value(values, i)
+                        __destroy_key(keys, i)
+                    }
+                }
+                free(keys)
+                keys = null
+                if (values != null) {
+                    free(values)
+                    values = null
+                }
+                if (states != null) {
+                    free(states)
+                    states = null
+                }
+                if (buckets != null) {
+                    free(buckets)
+                    buckets = null
+                }
+                if (next != null) {
+                    free(next)
+                    next = null
+                }
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = 0
+            }
+
+            // Deep-copies active entries into independently allocated
+            // arrays
+            // and rebuilds the bucket chains. Allocation failure leaves a new
+            // empty `table`.
+            copy_constructor (hash_table* other) {
+                keys = null
+                values = null
+                states = null
+                buckets = null
+                next = null
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = 0
+
+                if (other == null) {
+                    return
+                }
+
+                if (other->count <= 0 || other->keys == null || other->values == null || other->states == null) {
+                    return
+                }
+
+                int new_capacity = __minimum_capacity(other->count)
+                int* new_buckets = heap(int, new_capacity)
+                __key_slot* new_key_slots = heap(__key_slot, other->count)
+                __value_slot* new_value_slots = heap(__value_slot, other->count)
+                int* new_states = heap(int, other->count)
+                int* new_next = heap(int, other->count)
+                if (new_buckets == null || new_key_slots == null || new_value_slots == null || new_states == null || new_next == null) {
+                    free(new_buckets)
+                    free(new_key_slots)
+                    free(new_value_slots)
+                    free(new_states)
+                    free(new_next)
+                    return
+                }
+
+                K* new_keys = bitcopy<K*>(new_key_slots)
+                V* new_values = bitcopy<V*>(new_value_slots)
+                for (int i = 0; i < new_capacity; i++) {
+                    new_buckets[i] = -1
+                }
+                for (int i = 0; i < other->count; i++) {
+                    __construct_key(new_keys, i, other->keys[i])
+                    __construct_value_at(new_values, i, other->values[i])
+                    new_states[i] = 1
+                    int slot = cast<int>(__hash_value(other->keys[i]) % cast<luint>(new_capacity))
+                    new_next[i] = new_buckets[slot]
+                    new_buckets[slot] = i
+                }
+
+                keys = new_keys
+                values = new_values
+                states = new_states
+                buckets = new_buckets
+                next = new_next
+                capacity = new_capacity
+                entry_capacity = other->count
+                count = other->count
+                used = other->count
+                version = 0
+            }
+
+            // Transfers every owned array and scalar field from `other`, then
+            // resets the source to an empty `table` with a newer `version`.
+            move_constructor (hash_table* other) {
+                keys = null
+                values = null
+                states = null
+                buckets = null
+                next = null
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = 0
+
+                if (other == null) {
+                    return
+                }
+
+                keys = other->keys
+                values = other->values
+                states = other->states
+                buckets = other->buckets
+                next = other->next
+                capacity = other->capacity
+                entry_capacity = other->entry_capacity
+                count = other->count
+                used = other->used
+                version = 0
+
+                other->keys = null
+                other->values = null
+                other->states = null
+                other->buckets = null
+                other->next = null
+                other->capacity = 0
+                other->entry_capacity = 0
+                other->count = 0
+                other->used = 0
+                other->version = other->version + 1
+            }
+
+            // Builds a complete replacement `table` before releasing current
+            // entries, preserving this `table` when allocation fails.
+            copy_assignment (hash_table* other) {
+                if (other == null) {
+                    return
+                }
+
+                if (other->buckets == buckets && other->keys == keys && other->values == values) {
+                    capacity = other->capacity
+                    count = other->count
+                    used = other->used
+                    version = version + 1
+                    return
+                }
+
+                int new_capacity = 0
+                if (other->count > 0) {
+                    new_capacity = __minimum_capacity(other->count)
+                }
+                int* new_buckets = null
+                __key_slot* new_key_slots = null
+                __value_slot* new_value_slots = null
+                int* new_states = null
+                int* new_next = null
+                K* new_keys = null
+                V* new_values = null
+
+                if (other->count > 0) {
+                    new_buckets = heap(int, new_capacity)
+                    new_key_slots = heap(__key_slot, other->count)
+                    new_value_slots = heap(__value_slot, other->count)
+                    new_states = heap(int, other->count)
+                    new_next = heap(int, other->count)
+                    if (new_buckets == null || new_key_slots == null || new_value_slots == null || new_states == null || new_next == null) {
+                        free(new_buckets)
+                        free(new_key_slots)
+                        free(new_value_slots)
+                        free(new_states)
+                        free(new_next)
+                        return
+                    }
+
+                    new_keys = bitcopy<K*>(new_key_slots)
+                    new_values = bitcopy<V*>(new_value_slots)
+                    for (int i = 0; i < new_capacity; i++) {
+                        new_buckets[i] = -1
+                    }
+                    for (int i = 0; i < other->count; i++) {
+                        __construct_key(new_keys, i, other->keys[i])
+                        __construct_value_at(new_values, i, other->values[i])
+                        new_states[i] = 1
+                        int slot = cast<int>(__hash_value(other->keys[i]) % cast<luint>(new_capacity))
+                        new_next[i] = new_buckets[slot]
+                        new_buckets[slot] = i
+                    }
+                }
+
+                for (int i = 0; i < count; i++) {
+                    if (states != null) {
+                        __destroy_value(values, i)
+                        __destroy_key(keys, i)
+                    }
+                }
+                free(keys)
+                free(values)
+                free(states)
+                free(buckets)
+                free(next)
+
+                keys = new_keys
+                values = new_values
+                states = new_states
+                buckets = new_buckets
+                next = new_next
+                capacity = new_capacity
+                entry_capacity = other->count
+                count = other->count
+                used = other->count
+                version = version + 1
+            }
+
+            // Releases current storage and transfers ownership from `other`.
+            // The
+            // source is reset to an empty `table` with a newer `version`.
+            move_assignment (hash_table* other) {
+                if (other == null) {
+                    return
+                }
+
+                if (other->buckets == buckets && other->keys == keys && other->values == values) {
+                    return
+                }
+
+                for (int i = 0; i < count; i++) {
+                    if (states != null) {
+                        __destroy_value(values, i)
+                        __destroy_key(keys, i)
+                    }
+                }
+                free(values)
+                free(keys)
+                free(states)
+                free(buckets)
+                free(next)
+                values = null
+                keys = null
+                states = null
+                buckets = null
+                next = null
+                capacity = 0
+                entry_capacity = 0
+                count = 0
+                used = 0
+                version = version + 1
+
+                keys = other->keys
+                values = other->values
+                states = other->states
+                buckets = other->buckets
+                next = other->next
+                capacity = other->capacity
+                entry_capacity = other->entry_capacity
+                count = other->count
+                used = other->used
+
+                other->keys = null
+                other->values = null
+                other->states = null
+                other->buckets = null
+                other->next = null
+                other->capacity = 0
+                other->entry_capacity = 0
+                other->count = 0
+                other->used = 0
+                other->version = other->version + 1
+            }
+        }
+
+        // Ensures room for `needed` logical entries by moving live
+        // key-value
+        // pairs into a larger set of parallel arrays.
+        bool __ensure_entry_capacity(hash_table* table, int needed) {
+            if (table == null || needed <= table->entry_capacity) {
+                return true
+            }
+            int new_capacity = table->entry_capacity
+            if (new_capacity < 8) {
+                new_capacity = 8
+            }
+            while (new_capacity < needed && new_capacity <= 1073741823 / 2) {
+                new_capacity = new_capacity * 2
+            }
+            if (new_capacity < needed) {
+                return false
+            }
+
+            __key_slot* new_key_slots = heap(__key_slot, new_capacity)
+            __value_slot* new_value_slots = heap(__value_slot, new_capacity)
+            int* new_states = heap(int, new_capacity)
+            int* new_next = heap(int, new_capacity)
+            if (new_key_slots == null || new_value_slots == null || new_states == null || new_next == null) {
+                free(new_key_slots)
+                free(new_value_slots)
+                free(new_states)
+                free(new_next)
+                return false
+            }
+
+            K* new_keys = bitcopy<K*>(new_key_slots)
+            V* new_values = bitcopy<V*>(new_value_slots)
+            for (int i = 0; i < table->count; i++) {
+                __construct_key(new_keys, i, move(table->keys[i]))
+                __construct_value_at(new_values, i, move(table->values[i]))
+                new_states[i] = 1
+                new_next[i] = table->next[i]
+            }
+            for (int i = 0; i < table->count; i++) {
+                __destroy_key(table->keys, i)
+                __destroy_value(table->values, i)
+            }
+            free(table->keys)
+            free(table->values)
+            free(table->states)
+            free(table->next)
+            table->keys = new_keys
+            table->values = new_values
+            table->states = new_states
+            table->next = new_next
+            table->entry_capacity = new_capacity
+            table->version = table->version + 1
+            return true
+        }
+
+        // Allocates new bucket heads and rebuilds every `entry` chain using the
+        // requested `capacity`. Existing `entry` storage is retained.
+        bool __rehash(hash_table* table, int new_capacity) {
+            if (table == null || new_capacity <= 0 || new_capacity > 1073741823) {
+                return false
+            }
+            int* new_buckets = heap(int, new_capacity)
+            if (new_buckets == null) {
+                return false
+            }
+            for (int i = 0; i < new_capacity; i++) {
+                new_buckets[i] = -1
+            }
+            for (int i = 0; i < table->count; i++) {
+                int slot = cast<int>(__hash_value(table->keys[i]) % cast<luint>(new_capacity))
+                table->next[i] = new_buckets[slot]
+                new_buckets[slot] = i
+            }
+            free(table->buckets)
+            table->buckets = new_buckets
+            table->capacity = new_capacity
+            table->version = table->version + 1
+            return true
+        }
+
+        // Combines a `key` with its associated `value` for iteration and
+        // output.
+        struct hash_table_entry {
+            K key
+            V value
+        }
+
+        // Binds `iterator` `state` to the hash `table` being traversed.
+        struct iterator {
+            hash_table* owner
+            iterator_state state
+        }
+
+        // Compares `keys`, using `string` comparison when `K` is `string`.
+        bool __key_equals(K a, K b) {
+            const if (K.is_string == true) {
+                return builtin::strcompare(a, b) == 0
+            } const else {
+                return a == b
+            }
+        }
+
+        const if (V.is_string == true) {
+            emit {
+                // Returns the zero `value` used for missing `string` `values`.
+                V zero_value() {
+                    string empty_value = ""
+                    return empty_value
+                }
+            }
+        } const else {
+            const if (V.is_bool == true) {
+                emit {
+                    // Returns the zero `value` used for missing `bool`
+                    // `values`.
+                    V zero_value() {
+                        return false
+                    }
+                }
+            } const else {
+                emit {
+                    // Returns the numeric zero used for missing `values`.
+                    V zero_value() {
+                        return 0
+                    }
+                }
+            }
+        }
+
+        // Returns the supported `key` type's zero `value`.
+        K __zero_key() {
+            K dummy
+            const if (K.is_string == true) {
+                dummy = ""
+            } const else {
+                dummy = 0
+            }
+            return dummy
+        }
+
+        // Returns an `entry` whose `key` and `value` are both zero-initialized.
+        hash_table_entry zero_entry() {
+            hash_table_entry result
+            result.key = __zero_key()
+            result.value = zero_value()
+            return result
+        }
+
+        // Maps a `key` to a valid bucket `index` for the `table`.
+        int __hash_slot(hash_table* table, K key) {
+            if (table == null || table->capacity <= 0) {
+                return 0
+            }
+            return cast<int>(__hash_value(key) % cast<luint>(table->capacity))
+        }
+
+        // Searches a bucket chain and returns the matching `entry` `index` or
+        // -1.
+        int __locate(hash_table* table, K key) {
+            int found = -1
+            if (table != null && table->capacity > 0 && table->buckets != null) {
+                int slot = __hash_slot(table, key)
+                int index = table->buckets[slot]
+                while (index >= 0 && index < table->count) {
+                    if (__key_equals(table->keys[index], key)) {
+                        found = index
+                        break
+                    }
+                    index = table->next[index]
+                }
+            }
+            return found
+        }
+
+        // Probes bucket heads for an existing `key` or the first reusable empty
+        // `slot`, returning -1 when the `table` exposes no usable storage.
+        int __probe_slot(hash_table* table, K key) {
+            int slot = -1
+            if (table != null && table->capacity > 0 && table->states != null) {
+                int start = __hash_slot(table, key)
+                int i = 0
+                bool stop = false
+                while (i < table->capacity && stop == false) {
+                    int index = start + i
+                    if (index >= table->capacity) {
+                        index = index - table->capacity
+                    }
+                    int state = table->states[index]
+                    if (state == 1) {
+                        if (__key_equals(table->keys[index], key)) {
+                            slot = index
+                            stop = true
+                        }
+                    } else {
+                        if (slot < 0) {
+                            slot = index
+                        }
+                        if (state == 0) {
+                            stop = true
+                        }
+                    }
+                    i = i + 1
+                }
+            }
+            return slot
+        }
+
+        // Returns the number of stored entries, or zero for `null` tables.
+        int length(hash_table* table) {
+            if (table == null) {
+                return 0
+            }
+            return table->count
+        }
+
+        // Validates `iterator` position and `version`, or marks `it` inactive
+        // when
+        // the `table` has changed or the `index` is outside the `entry`
+        // `count`.
+        void __iterator_seek(iterator* it) {
+            if (it == null || it->owner == null) {
+                return
+            }
+            if (it->state.version != it->owner->version) {
+                __iterator_state_invalidate(&it->state)
+                return
+            }
+            if (it->state.index < 0 || it->state.index >= it->owner->count) {
+                __iterator_state_invalidate(&it->state)
+                return
+            }
+            it->state.active = true
+        }
+
+        // Returns an `iterator` at the first stored `entry`, or an invalid
+        // `iterator`
+        // for `null` and empty tables.
+        iterator begin(hash_table* table) {
+            iterator result
+            if (table == null) {
+                result.owner = null
+                result.state = __iterator_state_make(0, 0, 0)
+                return result
+            }
+            result.owner = table
+            result.state = __iterator_state_make(0, table->count, table->version)
+            __iterator_seek(&result)
+            return result
+        }
+
+        // Returns an invalid `iterator` at the logical end of the `table`.
+        iterator end(hash_table* table) {
+            iterator result
+            if (table == null) {
+                result.owner = null
+                result.state = __iterator_state_make(0, 0, 0)
+                return result
+            }
+            result.owner = table
+            result.state = __iterator_state_make(table->count, table->count, table->version)
+            return result
+        }
+
+        // Reports whether the `iterator` is non-null, current, and positionally
+        // valid.
+        bool iterator_valid(iterator* it) {
+            if (it == null || it->owner == null) {
+                return false
+            }
+            if (!__iterator_state_valid(&it->state, it->owner->version)) {
+                return false
+            }
+            return it->state.index >= 0 && it->state.index < it->owner->count
+        }
+
+        // Returns the current `entry` or `zero_entry` when the `iterator` is
+        // invalid.
+        hash_table_entry iterator_value(iterator* it) {
+            if (!iterator_valid(it)) {
+                return zero_entry()
+            }
+            hash_table_entry result
+            result.key = it->owner->keys[it->state.index]
+            result.value = it->owner->values[it->state.index]
+            return result
+        }
+
+        // Updates the current `value` while preserving the stored `key`.
+        bool __iterator_set(iterator* it, hash_table_entry value) {
+            if (!iterator_valid(it)) {
+                return false
+            }
+            it->owner->values[it->state.index] = value.value
+            return true
+        }
+
+        // Advances a valid `iterator` and reports whether another `entry`
+        // exists.
+        bool iterator_next(iterator* it) {
+            if (!iterator_valid(it)) {
+                return false
+            }
+            __iterator_state_next(&it->state)
+            __iterator_seek(it)
+            return it->state.active
+        }
+
+        // Marks the `iterator` inactive and detaches `it` from its `owner`.
+        void iterator_invalidate(iterator* it) {
+            if (it == null) {
+                return
+            }
+            __iterator_state_invalidate(&it->state)
+            it->owner = null
+        }
+
+        // Calls `fn` for each valid key-value `entry` in iteration order.
+        void for_each(hash_table* table, void fn(hash_table_entry)*) {
+            if (table == null || fn == null) {
+                return
+            }
+            iterator it = begin(table)
+            while (iterator_valid(&it)) {
+                fn(iterator_value(&it))
+                iterator_next(&it)
+            }
+        }
+
+        // Returns the current bucket `capacity`, or zero for `null` tables.
+        int get_capacity(hash_table* table) {
+            if (table == null) {
+                return 0
+            }
+            return table->capacity
+        }
+
+        // Reports whether no entries are stored.
+        bool empty(hash_table* table) {
+            if (table == null) {
+                return true
+            }
+            return table->count == 0
+        }
+
+        // Destroys all entries and resets bucket chains without releasing the
+        // allocated bucket storage.
+        void clear(hash_table* table) {
+            if (table != null && table->states != null) {
+                bool changed = table->count != 0
+                for (int i = 0; i < table->count; i++) {
+                    int slot = __hash_slot(table, table->keys[i])
+                    table->buckets[slot] = -1
+                    __destroy_value(table->values, i)
+                    __destroy_key(table->keys, i)
+                    table->states[i] = 0
+                }
+                table->count = 0
+                table->used = 0
+                if (changed) {
+                    table->version = table->version + 1
+                }
+            }
+        }
+
+        // Reports whether the `key` exists in the `table`.
+        bool contains(hash_table* table, K key) {
+            return __locate(table, key) >= 0
+        }
+
+        // Writes the `value` associated with `key` into `out` and reports
+        // success.
+        bool get(hash_table* table, K key, V* out) {
+            bool found = false
+            if (out != null) {
+                int index = __locate(table, key)
+                if (index >= 0) {
+                    *out = table->values[index]
+                    found = true
+                }
+            }
+            return found
+        }
+
+        // Ensures at least `new_capacity` `buckets` by rehashing existing
+        // entries.
+        bool reserve(hash_table* table, int new_capacity) {
+            if (table == null || new_capacity <= 0 || new_capacity > 1073741823) {
+                return false
+            }
+            if (new_capacity <= table->capacity) {
+                return true
+            }
+            return __rehash(table, new_capacity)
+        }
+
+        // Inserts or updates a `key`-`value` pair. New insertion expands
+        // `entry`
+        // storage and may rehash when the load threshold is reached.
+        bool set(hash_table* table, K key, V value) {
+            bool stored = false
+            if (table != null && table->capacity > 0 && table->buckets != null) {
+                int index = __locate(table, key)
+                if (index >= 0) {
+                    table->values[index] = value
+                    return true
+                }
+
+                if ((table->count + 1) * 4 >= table->capacity * 3) {
+                    if (table->capacity <= 1073741823 / 2) {
+                        if (!__rehash(table, table->capacity * 2)) {
+                            return false
+                        }
+                    }
+                }
+
+                if (!__ensure_entry_capacity(table, table->count + 1)) {
+                    return false
+                }
+
+                int new_index = table->count
+                __construct_key(table->keys, new_index, key)
+                __construct_value_at(table->values, new_index, value)
+                table->states[new_index] = 1
+                int slot = __hash_slot(table, key)
+                table->next[new_index] = table->buckets[slot]
+                table->buckets[slot] = new_index
+                table->count = table->count + 1
+                table->used = table->count
+                table->version = table->version + 1
+                stored = true
+            }
+            return stored
+        }
+
+        // Removes a `key`, repairs its bucket chain, moves the final `entry`
+        // into
+        // the vacated `index`, and may shrink bucket storage.
+        bool erase(hash_table* table, K key) {
+            int index = __locate(table, key)
+            if (index >= 0) {
+                int slot = __hash_slot(table, key)
+                int previous = -1
+                int current = table->buckets[slot]
+                while (current >= 0 && current != index) {
+                    previous = current
+                    current = table->next[current]
+                }
+                if (previous >= 0) {
+                    table->next[previous] = table->next[index]
+                } else {
+                    table->buckets[slot] = table->next[index]
+                }
+
+                int last = table->count - 1
+                if (index != last) {
+                    table->keys[index] = move(table->keys[last])
+                    table->values[index] = move(table->values[last])
+                    table->next[index] = table->next[last]
+
+                    int last_slot = __hash_slot(table, table->keys[index])
+                    if (table->buckets[last_slot] == last) {
+                        table->buckets[last_slot] = index
+                    } else {
+                        int link = table->buckets[last_slot]
+                        while (link >= 0 && table->next[link] != last) {
+                            link = table->next[link]
+                        }
+                        if (link >= 0) {
+                            table->next[link] = index
+                        }
+                    }
+                    __destroy_value(table->values, last)
+                    __destroy_key(table->keys, last)
+                } else {
+                    __destroy_value(table->values, index)
+                    __destroy_key(table->keys, index)
+                }
+
+                table->count = table->count - 1
+                table->used = table->count
+                table->states[table->count] = 0
+                table->version = table->version + 1
+                if (table->capacity > 8 && table->count * 8 < table->capacity) {
+                    int target = __minimum_capacity(table->count)
+                    if (target < table->capacity) {
+                        __rehash(table, target)
+                    }
+                }
+            }
+            return index >= 0
+        }
+
+        // Compatibility alias reporting whether a `key` exists.
+        bool contains_key(hash_table* table, K key) {
+            if (table == null) {
+                return false
+            }
+            return __locate(table, key) >= 0
+        }
+
+        // Returns the `value` associated with `key` or `default_value` when
+        // absent.
+        V get_or_default(hash_table* table, K key, V default_value) {
+            V result = default_value
+            if (table != null) {
+                int index = __locate(table, key)
+                if (index >= 0) {
+                    result = table->values[index]
+                }
+            }
+            return result
+        }
+
+        // Copies up to `capacity` `keys` into `out` in logical `entry` order.
+        int keys_to_array(hash_table* table, K* out, int capacity) {
+            if (table == null || out == null || capacity <= 0) {
+                return 0
+            }
+            if (table->states == null) {
+                return 0
+            }
+            int copied = 0
+            for (int i = 0; i < table->count; i++) {
+                if (copied >= capacity) {
+                    break
+                }
+                out[copied] = table->keys[i]
+                copied = copied + 1
+            }
+            return copied
+        }
+
+        // Copies up to `capacity` `values` into `out` in logical `entry` order.
+        int values_to_array(hash_table* table, V* out, int capacity) {
+            if (table == null || out == null || capacity <= 0) {
+                return 0
+            }
+            if (table->states == null) {
+                return 0
+            }
+            int copied = 0
+            for (int i = 0; i < table->count; i++) {
+                if (copied >= capacity) {
+                    break
+                }
+                out[copied] = table->values[i]
+                copied = copied + 1
+            }
+            return copied
+        }
+    }
+
+    // Provides move-based exchange of two `values` addressed by pointer.
+    generic swap_generic<T> {
+        // Exchanges the pointed-to `values` and reports whether both pointers
+        // are
+        // valid. Identical pointers succeed without modification.
+        bool swap(T* a, T* b) {
+            if (a == null || b == null) {
+                return false
+            }
+            if (a == b) {
+                return true
+            }
+
+            T temp = move(*a)
+            *a = move(*b)
+            *b = move(temp)
+            return true
+        }
+    }
+
+    // Provides an in-place introsort with insertion, heap, and three-way
+    // partition phases for average-case efficiency and bounded recursion.
+    generic sort_generic<T> {
+        // Sorts a small subsection by inserting each `value` into its ordered
+        // position.
+        void __insertion_sort_impl(T* data, int left, int right, int compare(T, T)*) {
+            for (int i = left + 1; i <= right; i++) {
+                T key = data[i]
+                int j = i - 1
+                while (j >= left && compare(data[j], key) > 0) {
+                    data[j + 1] = data[j]
+                    j = j - 1
+                }
+                data[j + 1] = key
+            }
+        }
+
+        // Restores the heap property for one subtree rooted inside a section.
+        void __heap_sift_down_impl(T* data, int base, int start, int end, int compare(T, T)*) {
+            int root = start
+            while (root * 2 + 1 <= end) {
+                int child = root * 2 + 1
+                if (child + 1 <= end && compare(data[base + child], data[base + child + 1]) < 0) {
+                    child = child + 1
+                }
+                if (compare(data[base + root], data[base + child]) < 0) {
+                    T temp = data[base + root]
+                    data[base + root] = data[base + child]
+                    data[base + child] = temp
+                    root = child
+                } else {
+                    return
+                }
+            }
+        }
+
+        // Builds a heap and repeatedly moves the maximum into the section end.
+        void __heap_sort_impl(T* data, int left, int right, int compare(T, T)*) {
+            int n = right - left + 1
+
+            for (int i = (n - 2) / 2; i >= 0; i--) {
+                __heap_sift_down_impl(data, left, i, n - 1, compare)
+            }
+
+            for (int i = n - 1; i > 0; i--) {
+                T temp = data[left]
+                data[left] = data[left + i]
+                data[left + i] = temp
+                __heap_sift_down_impl(data, left, 0, i - 1, compare)
+            }
+        }
+
+        // Selects the median `index` of three `data` positions for
+        // partitioning.
+        int __median_of_three_impl(T* data, int a, int b, int c, int compare(T, T)*) {
+            if (compare(data[a], data[b]) < 0) {
+                if (compare(data[b], data[c]) < 0) {
+                    return b
+                }
+                if (compare(data[a], data[c]) < 0) {
+                    return c
+                }
+                return a
+            } else {
+                if (compare(data[a], data[c]) < 0) {
+                    return a
+                }
+                if (compare(data[b], data[c]) < 0) {
+                    return c
+                }
+                return b
+            }
+        }
+
+        // Partitions around a median pivot and reports the ranges strictly less
+        // than and greater than that pivot.
+        void __partition_impl(T* data, int left, int right, int compare(T, T)*, int* less_end, int* greater_begin) {
+            int mid = left + (right - left) / 2
+            int pivot_index = __median_of_three_impl(data, left, mid, right, compare)
+            T pivot = data[pivot_index]
+            int lower = left
+            int index = left
+            int upper = right
+
+            while (index <= upper) {
+                int order = compare(data[index], pivot)
+                if (order < 0) {
+                    T temp = move(data[lower])
+                    data[lower] = move(data[index])
+                    data[index] = move(temp)
+                    lower = lower + 1
+                    index = index + 1
+                } else if (order > 0) {
+                    T temp = move(data[index])
+                    data[index] = move(data[upper])
+                    data[upper] = move(temp)
+                    upper = upper - 1
+                } else {
+                    index = index + 1
+                }
+            }
+
+            *less_end = lower - 1
+            *greater_begin = upper + 1
+        }
+
+        // Chooses insertion, heap, or recursive partition processing according
+        // to subsection `size` and remaining recursion depth.
+        void __intro_sort_impl(T* data, int left, int right, int depth_limit, int compare(T, T)*) {
+            int n = right - left + 1
+            if (n <= 16) {
+                __insertion_sort_impl(data, left, right, compare)
+                return
+            }
+            if (depth_limit <= 0) {
+                __heap_sort_impl(data, left, right, compare)
+                return
+            }
+
+            int less_end = left - 1
+            int greater_begin = right + 1
+            __partition_impl(data, left, right, compare, &less_end, &greater_begin)
+            __intro_sort_impl(data, left, less_end, depth_limit - 1, compare)
+            __intro_sort_impl(data, greater_begin, right, depth_limit - 1, compare)
+        }
+
+        // Sorts `size` elements with the supplied comparison function. Null
+        // `data`
+        // and comparators fail; zero or one elements need no work.
+        bool sort(T* data, int size, int compare(T, T)*) {
+            if (data == null || compare == null) {
+                return false
+            }
+            if (size <= 1) {
+                return true
+            }
+            int depth_limit = 0
+            int n = size
+            while (n > 1) {
+                n = n / 2
+                depth_limit = depth_limit + 1
+            }
+            depth_limit = depth_limit * 2
+
+            __intro_sort_impl(data, 0, size - 1, depth_limit, compare)
+            return true
+        }
+    }
+
+    // Generates a function that reports the compile-time element `count` of the
+    // named global array by dividing total byte `size` by element byte `size`.
+    generic array_length_generic<T, string array_name> {
+        emit "luint array_length() {\n"
+        emit "    " + T.typename + " first = " + array_name + "[0]\n"
+        emit "    return size(" + array_name + ") / size(first)\n"
+        emit "}\n"
+    }
+
+    // Generates a function that reports the byte `offset` of a named struct
+    // member by subtracting its address from the containing object's address.
+    generic offset_generic<T: struct, string member> {
+        emit "luint offset(" + T.typename + "* ptr) {\n"
+        emit "    luint base = bitcopy<luint>(ptr)\n"
+        emit "    luint mem = bitcopy<luint>(&ptr->" + member + ")\n"
+        emit "    return mem - base\n"
+        emit "}\n"
+    }
+
+// Ends the standard library namespace additions.
+}
+
+@endif

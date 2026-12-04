@@ -2,6 +2,6 @@
 // expect error ER 0052
 
 int main() {
-    fileclose(5)
+    builtin::fileclose(5)
     return 0
 }

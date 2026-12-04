@@ -1,0 +1,14 @@
+// lang__generics__pass__111.glt
+// expect output
+// 1 2
+
+generic Text<string Value> {
+    string get() {
+        return Value
+    }
+}
+
+int main() {
+    output(builtin::strlen(Text<"\n">.get()), " ", builtin::strlen(Text<"\\n">.get()))
+    return 0
+}

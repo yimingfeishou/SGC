@@ -2,17 +2,17 @@
 // expect output
 // 4
 
-generics Inner<U> {
+generic Inner<U> {
     int probe() { return size(U) }
 }
 
-generics Outer<int K> {
+generic Outer<int K> {
     int go() {
-        return Inner<K>.probe()
+        return Inner<SizeProbe>.probe()
     }
 }
 
-struct K { int x }
+struct SizeProbe { int x }
 
 int main() {
     Outer<3>

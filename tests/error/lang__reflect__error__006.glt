@@ -1,0 +1,7 @@
+// lang__reflect__error__006.glt
+// expect error ER 0161
+
+int main() {
+    output(reflect<int>.structure)
+    return 0
+}

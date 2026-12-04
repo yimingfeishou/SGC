@@ -2,7 +2,7 @@
 // expect output
 // 16
 
-generics Sized<T, int N> {
+generic Sized<T, int N> {
     int probe() {
         int data[size(N)]
         return size(data)

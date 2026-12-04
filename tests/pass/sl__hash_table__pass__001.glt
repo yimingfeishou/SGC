@@ -2,7 +2,7 @@
 // expect output
 // stdlib_hash_table_api: ok (34 checks)
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int checks = 0
@@ -28,10 +28,10 @@ int main() {
     check(contains_key(&table, 9) == false, "contains_key missing")
     check(contains_key(null, 2) == false, "contains_key null table")
 
-    check(strcompare(get_or_default(&table, 2, "none"), "two") == 0, "get_or_default found")
-    check(strcompare(get_or_default(&table, 9, "none"), "none") == 0, "get_or_default missing")
-    check(strcompare(get_or_default(null, 9, "none"), "none") == 0, "get_or_default null table")
-    check(strcompare(get_or_default(&table, 1, "none"), "one") == 0, "get_or_default first key")
+    check(builtin::strcompare(get_or_default(&table, 2, "none"), "two") == 0, "get_or_default found")
+    check(builtin::strcompare(get_or_default(&table, 9, "none"), "none") == 0, "get_or_default missing")
+    check(builtin::strcompare(get_or_default(null, 9, "none"), "none") == 0, "get_or_default null table")
+    check(builtin::strcompare(get_or_default(&table, 1, "none"), "one") == 0, "get_or_default first key")
 
     int keys[5] = {0, 0, 0, 0, 0}
     int key_count = keys_to_array(&table, keys, 5)
@@ -56,13 +56,13 @@ int main() {
     bool has_two = false
     bool has_three = false
     for (int i = 0; i < value_count; i++) {
-        if (strcompare(values[i], "one") == 0) {
+        if (builtin::strcompare(values[i], "one") == 0) {
             has_one = true
         }
-        if (strcompare(values[i], "two") == 0) {
+        if (builtin::strcompare(values[i], "two") == 0) {
             has_two = true
         }
-        if (strcompare(values[i], "three") == 0) {
+        if (builtin::strcompare(values[i], "three") == 0) {
             has_three = true
         }
     }
@@ -74,12 +74,12 @@ int main() {
 
     check(contains(&table, 3), "existing contains preserved")
     string probe = ""
-    check(get(&table, 3, &probe) && strcompare(probe, "three") == 0, "existing get preserved")
+    check(get(&table, 3, &probe) && builtin::strcompare(probe, "three") == 0, "existing get preserved")
     check(length(&table) == 3, "existing length preserved")
     check(erase(&table, 1), "existing erase preserved")
     check(contains_key(&table, 1) == false, "contains_key after erase")
     check(length(&table) == 2, "length after erase")
-    check(strcompare(get_or_default(&table, 1, "gone"), "gone") == 0, "get_or_default after erase")
+    check(builtin::strcompare(get_or_default(&table, 1, "gone"), "gone") == 0, "get_or_default after erase")
 
     hash_table* missing = null
     check(contains_key(missing, 5) == false, "missing table contains_key")

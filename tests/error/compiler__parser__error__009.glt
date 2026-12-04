@@ -1,0 +1,14 @@
+// compiler__parser__error__009.glt
+// expect error ER 0074
+
+int broken()
+    return 1
+}
+
+int okay() {
+    return 2
+}
+
+int main() {
+    return 0
+}

@@ -1,0 +1,11 @@
+// lang__reflect__pass__029.glt
+// expect output
+// [false] []
+
+extern int probe from libucrt (int)
+
+int main() {
+    output("[", reflect<&probe>.structure.pointee.structure.parameter[0].has_stable_name, "] [")
+    output(reflect<&probe>.structure.pointee.structure.parameter[0].name, "]\n")
+    return 0
+}

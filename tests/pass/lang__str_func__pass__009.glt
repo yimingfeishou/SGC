@@ -12,18 +12,18 @@
 // false true bat
 
 int main() {
-    output(strcompare("abc", "abd"), " ", strcompare("abc", "abc"), " ", strcompare("abd", "abc"))
-    output("\n", strfind("hello", ""), " ", strfind("hello", "ll"), " ", strfind("hello", "z"))
-    output("\n[", strsubstr("hello", -2, 3), "][", strsubstr("hello", 3, -5), "][", strsubstr("hello", 4, 99), "]")
-    output("\n[", strreplace("a-b-c", "", "+"), "][", strreplace("a-b-c", "-", "+"), "]")
-    output("\n[", strtrim("  a b \n\t\r\v\f"), "]")
-    output("\n", strsplitcount("a,b,c", ","), " ", strsplitcount("abc", ""), " ", strsplitcount("", ","))
-    output("\n[", strsplitget("a,b,c", ",", 1), "][", strsplitget("a,b,c", ",", 9), "]")
-    output("\n", strcharat("cat", 9) == '\0', " ", strupper("Gallt 26"), " ", strlower("Gallt 26"))
+    output(builtin::strcompare("abc", "abd"), " ", builtin::strcompare("abc", "abc"), " ", builtin::strcompare("abd", "abc"))
+    output("\n", builtin::strfind("hello", ""), " ", builtin::strfind("hello", "ll"), " ", builtin::strfind("hello", "z"))
+    output("\n[", builtin::strsubstr("hello", -2, 3), "][", builtin::strsubstr("hello", 3, -5), "][", builtin::strsubstr("hello", 4, 99), "]")
+    output("\n[", builtin::strreplace("a-b-c", "", "+"), "][", builtin::strreplace("a-b-c", "-", "+"), "]")
+    output("\n[", builtin::strtrim("  a b \n\t\r\v\f"), "]")
+    output("\n", builtin::strsplitcount("a,b,c", ","), " ", builtin::strsplitcount("abc", ""), " ", builtin::strsplitcount("", ","))
+    output("\n[", builtin::strsplitget("a,b,c", ",", 1), "][", builtin::strsplitget("a,b,c", ",", 9), "]")
+    output("\n", builtin::strcharat("cat", 9) == '\0', " ", builtin::strupper("Gallt 26"), " ", builtin::strlower("Gallt 26"))
     string source = "payload"
-    string target = strmove(&source)
-    output("\n[", target, "][", source, "] ", strlen(source))
+    string target = builtin::strmove(&source)
+    output("\n[", target, "][", source, "] ", builtin::strlen(source))
     string text = "cat"
-    output("\n", strsetchar(&text, 9, 'z'), " ", strsetchar(&text, 0, 'b'), " ", text)
+    output("\n", builtin::strsetchar(&text, 9, 'z'), " ", builtin::strsetchar(&text, 0, 'b'), " ", text)
     return 0
 }

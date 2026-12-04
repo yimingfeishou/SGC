@@ -1,0 +1,26 @@
+// lang__reflect__pass__005.glt
+// expect output
+// 11 5
+
+typealias int(int, int)* = Binary
+
+generic FunctionPointerShape<T> {
+    int value() {
+        int result = 0
+        if (T.is_pointer) result += 1
+        if (T.is_scalar) result += 2
+        if (T.is_special) result += 4
+        if (T.is_trivial) result += 8
+        return result
+    }
+}
+
+int add(int left, int right) {
+    return left + right
+}
+
+int main() {
+    Binary operation = &add
+    output(FunctionPointerShape<Binary>.value(), " ", operation(2, 3))
+    return 0
+}

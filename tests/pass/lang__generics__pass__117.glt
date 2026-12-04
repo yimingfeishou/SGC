@@ -1,0 +1,30 @@
+// lang__generics__pass__117.glt
+// expect output
+// Pair
+
+namespace values {
+    const int Pair = 2
+}
+
+int helper() {
+    struct Pair {
+        int value
+    }
+    Pair local = {1}
+    return local.value
+}
+
+access namespace values
+
+generic ArrayBox<int N> {
+    struct Storage {
+        int data[N]
+    }
+}
+
+ArrayBox<Pair>.Storage box = {{1, 2}}
+
+int main() {
+    output(reflect<ArrayBox<Pair>.Storage>.argument_value[0], "\n")
+    return 0
+}

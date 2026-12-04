@@ -1,0 +1,38 @@
+// lang__const__pass__051.glt
+// expect output
+// 11 4 9 13 21 31 41 true false
+
+namespace values {
+    int global = 11
+}
+
+int global_array[3] = {3, 4, 5}
+
+struct Holder {
+    int value
+}
+
+Holder global_holder = {9}
+
+int* const namespaced_pointer = &values::global
+int* const element_pointer = &global_array[1]
+int* const member_pointer = &global_holder.value
+const bool same_element = &global_array[1] == &global_array[1]
+const bool distinct_element = &global_array[0] == &global_array[1]
+
+int main() {
+    int local = 13
+    int local_array[2] = {20, 21}
+    Holder local_holder = {31}
+    const int local_const = 41
+
+    int* const local_pointer = &local
+    int* const local_element = &local_array[1]
+    int* const local_member = &local_holder.value
+    const int* const const_pointer = &local_const
+
+    output(*namespaced_pointer, " ", *element_pointer, " ", *member_pointer, " ")
+    output(*local_pointer, " ", *local_element, " ", *local_member, " ", *const_pointer, " ")
+    output(same_element, " ", distinct_element)
+    return 0
+}

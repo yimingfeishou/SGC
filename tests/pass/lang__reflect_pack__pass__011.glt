@@ -1,0 +1,14 @@
+// lang__reflect_pack__pass__011.glt
+// expect output
+// int
+
+generic PackValues<int... Ns> {
+    string indexed_name() const {
+        return reflect<Ns[0]>.typename
+    }
+}
+
+int main() {
+    output(PackValues<7, 8>.indexed_name(), "\n")
+    return 0
+}

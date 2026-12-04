@@ -2,6 +2,6 @@
 // expect error ER 0012
 
 int main() {
-    string taken = strmove("literal")
+    string taken = builtin::strmove("literal")
     return 0
 }

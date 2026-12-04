@@ -1,0 +1,14 @@
+// lang__generics__pass__132.glt
+// expect output
+// 4
+
+generic Box<T> {
+    T value = 4
+}
+
+int main() {
+    access Box<int>.value
+    access Box<int>.value
+    output(value)
+    return 0
+}

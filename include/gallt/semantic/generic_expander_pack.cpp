@@ -8,18 +8,55 @@ using namespace gallt::AST;
 namespace gallt {
     using namespace generic_expander_detail;
 
-    GenericExpander::ConstantValue GenericExpander::pack_element_zero(
+    GenericExpander::ConstantValue GenericExpander::zero_constant(
         const AST::Type& type) {
         ConstantValue value;
+        value.type = type;
+        value.type.is_const = false;
+
         if (type.kind == AST::TypeKind::String) {
             value.is_string = true;
-            value.string_value.clear();
-        } else if (type.kind == AST::TypeKind::Float ||
+            return value;
+        }
+
+        if (type.kind == AST::TypeKind::Float ||
             type.kind == AST::TypeKind::Double) {
             value.is_float = true;
-            value.float_value = 0.0;
+            return value;
         }
+
+        if (type.kind == AST::TypeKind::Pointer ||
+            type.kind == AST::TypeKind::Function) {
+            value.is_null = true;
+            return value;
+        }
+
+        if (type.kind == AST::TypeKind::Array && type.element_type) {
+            const std::size_t count = type.array_size.value_or(0);
+            value.elements.reserve(count);
+            for (std::size_t i = 0; i < count; ++i) {
+                value.elements.push_back(
+                    zero_constant(*type.element_type));
+            }
+            return value;
+        }
+
+        if (type.kind == AST::TypeKind::Struct) {
+            auto definition = struct_defs_.find(type.struct_name);
+            if (definition != struct_defs_.end() &&
+                definition->second != nullptr) {
+                for (const auto& member : definition->second->members) {
+                    value.elements.push_back(zero_constant(member.type));
+                }
+            }
+        }
+
         return value;
+    }
+
+    GenericExpander::ConstantValue GenericExpander::pack_element_zero(
+        const AST::Type& type) {
+        return zero_constant(type);
     }
 
     std::unique_ptr<Expression> GenericExpander::make_bool_literal(
@@ -215,7 +252,8 @@ namespace gallt {
                 if (type_pack != sub.type_packs.end()) {
                     for (std::size_t i = 0; i < type_pack->second.size(); ++i) {
                         if (i != 0) { value.string_value += ", "; }
-                        value.string_value += type_pack->second[i].to_source_string();
+                        value.string_value += type_pack->second[i].
+                            to_reflection_string();
                     }
                 } else {
                     auto element = sub.const_pack_element.find(name);
@@ -238,12 +276,16 @@ namespace gallt {
                     if (found != sub.const_pack_element.end()) {
                         element = found->second;
                     }
-                    return make_constant_literal(expr->location,
-                        pack_element_zero(element));
+                    return make_typed_constant_literal(expr->location,
+                        pack_element_zero(element), element);
                 }
                 const std::size_t index = property == "first" ? 0 : length - 1;
-                return make_constant_literal(expr->location,
-                    const_pack->second[index]);
+                auto declared = sub.const_pack_element.find(name);
+                return declared != sub.const_pack_element.end()
+                    ? make_typed_constant_literal(expr->location,
+                        const_pack->second[index], declared->second)
+                    : make_constant_literal(expr->location,
+                        const_pack->second[index]);
             }
             return nullptr;
         }
@@ -262,7 +304,7 @@ namespace gallt {
             ConstantValue index;
             if (!evaluate_constant_with_members(index_expr, sub, index)) {
                 report(index_expr->location, ErrorCode::PackSubscriptNotInteger,
-                    std::vector<std::string>{ expression_text(index_expr) });
+                    std::vector<std::string>{ AST::expression_text(index_expr) });
                 return make_constant_literal(expr->location,
                     ConstantValue{ 0LL, 0.0, false, false, std::string() });
             }
@@ -286,11 +328,16 @@ namespace gallt {
                 if (found != sub.const_pack_element.end()) {
                     element = found->second;
                 }
-                return make_constant_literal(expr->location,
-                    pack_element_zero(element));
+                return make_typed_constant_literal(expr->location,
+                    pack_element_zero(element), element);
             }
-            return make_constant_literal(expr->location,
-                const_pack->second[static_cast<std::size_t>(raw)]);
+            auto declared = sub.const_pack_element.find(name);
+            return declared != sub.const_pack_element.end()
+                ? make_typed_constant_literal(expr->location,
+                    const_pack->second[static_cast<std::size_t>(raw)],
+                    declared->second)
+                : make_constant_literal(expr->location,
+                    const_pack->second[static_cast<std::size_t>(raw)]);
         }
         return nullptr;
     }
@@ -320,6 +367,7 @@ namespace gallt {
                     item.is_type = true;
                     item.type = element;
                     item.text = element.to_string();
+                    item.source_text = element.to_source_string();
                     expanded.push_back(std::move(item));
                 }
                 continue;
@@ -343,6 +391,7 @@ namespace gallt {
                     }
                     item.expression = std::shared_ptr<Expression>(literal.release());
                     item.text = item.normalize();
+                    item.source_text = item.text;
                     expanded.push_back(std::move(item));
                 }
                 continue;

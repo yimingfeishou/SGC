@@ -1,0 +1,19 @@
+// lang__array__pass__008.glt
+// expect output
+// 4
+
+generic Sized<T, int N> {
+    struct Buf {
+        int data[N.size]
+    }
+
+    int probe() {
+        return N.size
+    }
+}
+
+int main() {
+    Sized<int, 4>.Buf b
+    output(Sized<int, 4>.probe())
+    return 0
+}

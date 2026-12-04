@@ -1,0 +1,37 @@
+// sl__string_builder__pass__002.glt
+// expect output
+// 7 0 payload
+// false true 7
+// false true 7 payload
+// false true 7
+// false 7 128
+// 0 7 payload
+
+guide "string_builder.glt"
+access namespace sl
+
+int main() {
+    string_builder source
+    builder_append_string(&source, "payload")
+    string_builder moved = move(source)
+    string text
+    builder_to_string(&moved, &text)
+    output(builder_length(&moved), " ", builder_length(&source), " ", text, "\n")
+
+    output(builder_reserve(&moved, -1), " ", builder_failed(&moved), " ", builder_length(&moved), "\n")
+    bool truncated = builder_truncate(&moved, 8)
+    output(truncated, " ", builder_failed(&moved), " ", builder_length(&moved), " ", text, "\n")
+
+    bool overflowed = builder_append_repeat(&moved, 'x', 1073741824)
+    output(overflowed, " ", builder_failed(&moved), " ", builder_length(&moved), "\n")
+
+    bool reserved = builder_reserve(&moved, 128)
+    output(builder_failed(&moved), " ", builder_length(&moved), " ", builder_capacity(&moved), "\n")
+
+    string_builder assigned
+    assigned = move(moved)
+    builder_swap(&assigned, &source)
+    builder_to_string(&source, &text)
+    output(builder_length(&assigned), " ", builder_length(&source), " ", text)
+    return 0
+}

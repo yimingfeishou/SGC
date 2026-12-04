@@ -1,17 +1,32 @@
 // stream.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the sl namespace
+// All standard library statements are stored in the `sl` namespace
 // Copyright (c) Yimingfeishou
+// This module implements console, `file`, and `string` streams through callback
+// tables. It provides formatting manipulators, typed input and output, `state`
+// tracking, line buffering, and global console `stream` initialization.
 
+@if (!is_defined("__STREAM_GLT"))
+@cond __STREAM_GLT
+
+guide "sl.glt"
 guide "common.glt"
 
 addition namespace sl {
 
+    // Carries a `width` `value` for the next formatted output operation.
     struct __set_width { int value }
+    // Carries a floating-point `precision` `value` for subsequent output.
     struct __set_precision { int value }
+    // Carries the fill character used when output `width` exceeds `text`
+    // `length`.
     struct __set_fill { char value }
 
+    // Stores `stream` callbacks, backing storage, formatting options, and
+    // `state`
+    // `flags`. The callback dispatch table selects console, `file`, or `string`
+    // behavior.
     [nocopy] struct stream {
         int write(stream*, string)*
         int read(stream*, string*)*
@@ -36,6 +51,7 @@ addition namespace sl {
         string line_buffer
         int line_pos
 
+        // Initializes an idle `stream` with no callbacks or owned `handle`.
         constructor () {
             write = null
             read = null
@@ -57,83 +73,106 @@ addition namespace sl {
             line_pos = 0
         }
 
+        // Closes an owned `file` `handle` without affecting externally owned
+        // handles.
         destructor () {
             if (owns_handle && handle != null) {
-                fileclose(handle)
+                builtin::fileclose(handle)
                 handle = null
             }
         }
     }
 
+    // Writes `text` to standard output and returns its byte `length`.
     int __st_stdout_write(stream* s, string text) {
         output(text)
-        return strlen(text)
+        return builtin::strlen(text)
     }
+    // Writes `text` to standard error and returns its byte `length`.
     int __st_stderr_write(stream* s, string text) {
         erroutput(text)
-        return strlen(text)
+        return builtin::strlen(text)
     }
+    // Reports successful flushing for console streams.
     bool __st_stdout_flush(stream* s) { return true }
+    // Reports successful closing for console streams.
     bool __st_stdout_close(stream* s) { return true }
+    // Reports no console-backed error code.
     int __st_stdout_error(stream* s) { return 0 }
 
+    // Reads one line from standard input and returns its byte `length`.
     int __st_stdin_read(stream* s, string* out) {
-        *out = strread()
-        return strlen(*out)
+        *out = builtin::strread()
+        return builtin::strlen(*out)
     }
 
+    // Writes `text` to the `file` callback. Invalid handles or `write` failures
+    // mark
+    // the `stream` as bad.
     int __st_file_write(stream* s, string text) {
         if (s->handle == null) {
             s->state = s->state | 4
             return -1
         }
-        int n = filewrite(s->handle, text)
+        int n = builtin::filewrite(s->handle, text)
         if (n < 0) {
             s->state = s->state | 4
         }
         return n
     }
 
+    // Reads one line from the `file` callback. Invalid handles mark the
+    // `stream` as
+    // bad.
     int __st_file_read(stream* s, string* out) {
         if (s->handle == null) {
             s->state = s->state | 4
             return -1
         }
-        *out = filereadline(s->handle)
-        return strlen(*out)
+        *out = builtin::filereadline(s->handle)
+        return builtin::strlen(*out)
     }
 
+    // Flushes the `file` `handle` and marks an invalid `handle` as bad.
     bool __st_file_flush(stream* s) {
         if (s->handle == null) {
             s->state = s->state | 4
             return false
         }
-        return fileflush(s->handle)
+        return builtin::fileflush(s->handle)
     }
 
+    // Closes and clears the `file` `handle`. A `null` `handle` is already
+    // closed.
     bool __st_file_close(stream* s) {
         if (s->handle == null) {
             return true
         }
-        bool ok = fileclose(s->handle)
+        bool ok = builtin::fileclose(s->handle)
         s->handle = null
         return ok
     }
 
+    // Returns the `file` error code, or an invalid-handle code when absent.
     int __st_file_error(stream* s) {
         if (s->handle == null) {
             return 1
         }
-        return fileerror(s->handle)
+        return builtin::fileerror(s->handle)
     }
 
+    // Appends `text` to the in-memory `buffer` and returns the appended
+    // `length`.
     int __st_string_write(stream* s, string text) {
-        s->buffer = strconcat(s->buffer, text)
-        return strlen(text)
+        s->buffer = builtin::strconcat(s->buffer, text)
+        return builtin::strlen(text)
     }
 
+    // Reads one newline-delimited section from the `string` `buffer` and
+    // advances
+    // its `read` position.
     int __st_string_read(stream* s, string* out) {
-        int n = strlen(s->buffer)
+        int n = builtin::strlen(s->buffer)
         if (s->pos >= n) {
             *out = ""
             return 0
@@ -141,24 +180,28 @@ addition namespace sl {
         int start = s->pos
         int i = start
         while (i < n) {
-            if (strcharat(s->buffer, i) == '\n') {
+            if (builtin::strcharat(s->buffer, i) == '\n') {
                 break
             }
             i = i + 1
         }
-        *out = strsubstr(s->buffer, start, i - start)
+        *out = builtin::strsubstr(s->buffer, start, i - start)
         if (i < n) {
             s->pos = i + 1
         } else {
             s->pos = n
         }
-        return strlen(*out)
+        return builtin::strlen(*out)
     }
 
+    // Reports successful flushing for `string` streams.
     bool __st_string_flush(stream* s) { return true }
+    // Reports successful closing for `string` streams.
     bool __st_string_close(stream* s) { return true }
+    // Reports no string-backed error code.
     int __st_string_error(stream* s) { return 0 }
 
+    // Allocates a console output `stream` with stdout callbacks.
     stream* make_console_out() {
         stream* s = construct stream()
         s->kind = 0
@@ -169,6 +212,7 @@ addition namespace sl {
         return s
     }
 
+    // Allocates a console error `stream` with stderr `write` behavior.
     stream* make_console_err() {
         stream* s = construct stream()
         s->kind = 4
@@ -179,6 +223,7 @@ addition namespace sl {
         return s
     }
 
+    // Allocates a console input `stream` with line-read behavior.
     stream* make_console_in() {
         stream* s = construct stream()
         s->kind = 1
@@ -189,8 +234,11 @@ addition namespace sl {
         return s
     }
 
+    // Opens a `file` and allocates an owning `stream` for it. Open failure
+    // returns
+    // `null`.
     stream* make_file(string path, string mode) {
-        file* fp = fileopen(path, mode)
+        file* fp = builtin::fileopen(path, mode)
         if (fp == null) {
             return null
         }
@@ -206,6 +254,7 @@ addition namespace sl {
         return s
     }
 
+    // Allocates an in-memory `stream` with an initially empty `text` `buffer`.
     stream* make_string_stream() {
         stream* s = construct stream()
         s->kind = 3
@@ -219,6 +268,8 @@ addition namespace sl {
         return s
     }
 
+    // Returns the `string` `stream` `buffer`, or an empty `string` for `null`
+    // input.
     string strstream_text(stream* s) {
         if (s == null) {
             return ""
@@ -226,6 +277,7 @@ addition namespace sl {
         return s->buffer
     }
 
+    // Clears the `string` `stream` `buffer` and resets its `read` position.
     void strstream_reset(stream* s) {
         if (s == null) {
             return
@@ -234,6 +286,7 @@ addition namespace sl {
         s->pos = 0
     }
 
+    // Reports whether the `stream` exists and all `state` bits are clear.
     bool stream_good(stream* s) {
         if (s == null) {
             return false
@@ -241,6 +294,7 @@ addition namespace sl {
         return s->state == 0
     }
 
+    // Reports whether `s` is at end-of-file.
     bool stream_eof(stream* s) {
         if (s == null) {
             return false
@@ -248,6 +302,7 @@ addition namespace sl {
         return (s->state & 1) != 0
     }
 
+    // Reports fail or bad `state`, including a `null` `stream`.
     bool stream_fail(stream* s) {
         if (s == null) {
             return true
@@ -255,6 +310,7 @@ addition namespace sl {
         return (s->state & (2 | 4)) != 0
     }
 
+    // Reports the unrecoverable bad `state`, including a `null` `stream`.
     bool stream_bad(stream* s) {
         if (s == null) {
             return true
@@ -262,6 +318,7 @@ addition namespace sl {
         return (s->state & 4) != 0
     }
 
+    // Clears all `stream` `state` bits on a non-null `stream`.
     void stream_clear(stream* s) {
         if (s == null) {
             return
@@ -269,6 +326,9 @@ addition namespace sl {
         s->state = 0
     }
 
+    // Formats an unsigned `value` in the selected `base`, choosing letter case
+    // for
+    // digits above nine.
     string __st_format_uint(luint value, int base, bool upper_case) {
         if (value == 0lu) {
             return "0"
@@ -287,12 +347,13 @@ addition namespace sl {
                     c = cast<char>(d - 10 + 97)
                 }
             }
-            digits = strconcat(char_to_string(c), digits)
+            digits = builtin::strconcat(char_to_string(c), digits)
             current = current / cast<luint>(base)
         }
         return digits
     }
 
+    // Formats a signed `value` and adds the requested `base` prefix and sign.
     string __st_format_lint(lint value, int base, bool upper_case, bool show_base) {
         bool negative = false
         luint magnitude = 0lu
@@ -317,13 +378,14 @@ addition namespace sl {
                 }
             }
         }
-        string result = strconcat(prefix, digits)
+        string result = builtin::strconcat(prefix, digits)
         if (negative) {
-            result = strconcat("-", result)
+            result = builtin::strconcat("-", result)
         }
         return result
     }
 
+    // Formats an unsigned `value` and adds the requested `base` prefix.
     string __st_format_luint(luint value, int base, bool upper_case, bool show_base) {
         string digits = __st_format_uint(value, base, upper_case)
         string prefix = ""
@@ -340,9 +402,10 @@ addition namespace sl {
                 }
             }
         }
-        return strconcat(prefix, digits)
+        return builtin::strconcat(prefix, digits)
     }
 
+    // Formats a signed `exponent` marker with at least two `exponent` digits.
     string __st_format_exponent(int exponent, bool upper) {
         string result = ""
         if (upper) {
@@ -352,48 +415,54 @@ addition namespace sl {
         }
         int abs_exp = exponent
         if (exponent >= 0) {
-            result = strconcat(result, "+")
+            result = builtin::strconcat(result, "+")
         } else {
-            result = strconcat(result, "-")
+            result = builtin::strconcat(result, "-")
             abs_exp = 0 - exponent
         }
         if (abs_exp < 10) {
-            result = strconcat(result, "0")
+            result = builtin::strconcat(result, "0")
         }
-        result = strconcat(result, __st_format_uint(cast<luint>(abs_exp), 10, false))
+        result = builtin::strconcat(result, __st_format_uint(cast<luint>(abs_exp), 10, false))
         return result
     }
 
+    // Removes insignificant trailing fractional zeros and a bare trailing dot.
     string __st_strip_trailing_zeros(string text) {
-        int dot = strfind(text, ".")
+        int dot = builtin::strfind(text, ".")
         if (dot < 0) {
             return text
         }
-        int n = strlen(text)
+        int n = builtin::strlen(text)
         int end = n
-        while (end > dot + 1 && strcharat(text, end - 1) == '0') {
+        while (end > dot + 1 && builtin::strcharat(text, end - 1) == '0') {
             end = end - 1
         }
         if (end == dot + 1) {
             end = dot
         }
-        return strsubstr(text, 0, end)
+        return builtin::strsubstr(text, 0, end)
     }
 
+    // Formats a `double` in fixed notation with requested `precision` and
+    // optional
+    // decimal point.
     string __st_format_double_fixed(double value, int precision, bool upper, bool showpoint) {
         if (precision < 0) {
             precision = 0
         }
         string result = double_to_string(value, precision)
-        if (showpoint && strfind(result, ".") < 0) {
-            result = strconcat(result, ".")
+        if (showpoint && builtin::strfind(result, ".") < 0) {
+            result = builtin::strconcat(result, ".")
         }
         if (upper) {
-            result = strupper(result)
+            result = builtin::strupper(result)
         }
         return result
     }
 
+    // Normalizes the magnitude to a mantissa in [1, 10), formats the requested
+    // `precision`, and appends a signed decimal exponent.
     string __st_format_double_scientific(double value, int precision, bool upper, bool showpoint) {
         if (precision < 0) {
             precision = 0
@@ -401,18 +470,18 @@ addition namespace sl {
         if (value == 0.0) {
             string text = "0"
             if (precision > 0) {
-                text = strconcat(text, ".")
+                text = builtin::strconcat(text, ".")
                 int i = 0
                 while (i < precision) {
-                    text = strconcat(text, "0")
+                    text = builtin::strconcat(text, "0")
                     i = i + 1
                 }
             } else {
                 if (showpoint) {
-                    text = strconcat(text, ".")
+                    text = builtin::strconcat(text, ".")
                 }
             }
-            return strconcat(text, __st_format_exponent(0, upper))
+            return builtin::strconcat(text, __st_format_exponent(0, upper))
         }
         bool negative = value < 0.0
         double abs_val = value
@@ -429,16 +498,18 @@ addition namespace sl {
             exponent = exponent - 1
         }
         string mantissa = double_to_string(abs_val, precision)
-        if (showpoint && strfind(mantissa, ".") < 0) {
-            mantissa = strconcat(mantissa, ".")
+        if (showpoint && builtin::strfind(mantissa, ".") < 0) {
+            mantissa = builtin::strconcat(mantissa, ".")
         }
-        string result = strconcat(mantissa, __st_format_exponent(exponent, upper))
+        string result = builtin::strconcat(mantissa, __st_format_exponent(exponent, upper))
         if (negative) {
-            result = strconcat("-", result)
+            result = builtin::strconcat("-", result)
         }
         return result
     }
 
+    // Selects fixed or scientific notation according to the exponent and
+    // `precision`. Trailing zeros are removed unless `showpoint` is requested.
     string __st_format_double_default(double value, int precision, bool upper, bool showpoint) {
         if (precision <= 0) {
             precision = 1
@@ -446,10 +517,10 @@ addition namespace sl {
         if (value == 0.0) {
             string text = "0"
             if (showpoint) {
-                text = strconcat(text, ".")
+                text = builtin::strconcat(text, ".")
                 int i = 1
                 while (i < precision) {
-                    text = strconcat(text, "0")
+                    text = builtin::strconcat(text, "0")
                     i = i + 1
                 }
             }
@@ -476,14 +547,14 @@ addition namespace sl {
             }
             string result = double_to_string(value, frac_digits)
             if (showpoint) {
-                if (strfind(result, ".") < 0) {
-                    result = strconcat(result, ".")
+                if (builtin::strfind(result, ".") < 0) {
+                    result = builtin::strconcat(result, ".")
                 }
             } else {
                 result = __st_strip_trailing_zeros(result)
             }
             if (upper) {
-                result = strupper(result)
+                result = builtin::strupper(result)
             }
             return result
         }
@@ -493,19 +564,21 @@ addition namespace sl {
         }
         string mantissa = double_to_string(abs_val, frac_digits)
         if (showpoint) {
-            if (strfind(mantissa, ".") < 0) {
-                mantissa = strconcat(mantissa, ".")
+            if (builtin::strfind(mantissa, ".") < 0) {
+                mantissa = builtin::strconcat(mantissa, ".")
             }
         } else {
             mantissa = __st_strip_trailing_zeros(mantissa)
         }
-        string result = strconcat(mantissa, __st_format_exponent(exponent, upper))
+        string result = builtin::strconcat(mantissa, __st_format_exponent(exponent, upper))
         if (negative) {
-            result = strconcat("-", result)
+            result = builtin::strconcat("-", result)
         }
         return result
     }
 
+    // Dispatches floating-point formatting from the scientific, fixed, and
+    // show-point `flags`.
     string __st_format_double(double value, int precision, int flags) {
         bool upper = (flags & 32) != 0
         bool showpoint = (flags & 16) != 0
@@ -520,8 +593,11 @@ addition namespace sl {
         return __st_format_double_default(value, precision, upper, showpoint)
     }
 
+    // Pads `text` to `width` according to left, right, or internal alignment.
+    // Internal alignment keeps a sign or numeric `base` prefix before the
+    // padding.
     string __st_apply_width(string text, int width, char fill_char, int flags) {
-        int n = strlen(text)
+        int n = builtin::strlen(text)
         if (width <= n) {
             return text
         }
@@ -532,19 +608,19 @@ addition namespace sl {
         }
         if (align == 1) {
             string pad_str = string_repeat(char_to_string(fill_char), pad)
-            return strconcat(text, pad_str)
+            return builtin::strconcat(text, pad_str)
         }
         if (align == 4) {
             int prefix_end = 0
             if (n > 0) {
-                char c0 = strcharat(text, 0)
+                char c0 = builtin::strcharat(text, 0)
                 if (c0 == '-' || c0 == '+') {
                     prefix_end = 1
                 }
                 if (prefix_end + 1 < n) {
-                    char c1 = strcharat(text, prefix_end)
+                    char c1 = builtin::strcharat(text, prefix_end)
                     if (c1 == '0') {
-                        char c2 = strcharat(text, prefix_end + 1)
+                        char c2 = builtin::strcharat(text, prefix_end + 1)
                         if (c2 == 'x' || c2 == 'X') {
                             prefix_end = prefix_end + 2
                         }
@@ -552,19 +628,22 @@ addition namespace sl {
                 }
             }
             string pad_str = string_repeat(char_to_string(fill_char), pad)
-            string head = strsubstr(text, 0, prefix_end)
-            string tail = strsubstr(text, prefix_end, n - prefix_end)
-            return strconcat(head, strconcat(pad_str, tail))
+            string head = builtin::strsubstr(text, 0, prefix_end)
+            string tail = builtin::strsubstr(text, prefix_end, n - prefix_end)
+            return builtin::strconcat(head, builtin::strconcat(pad_str, tail))
         }
         string pad_str = string_repeat(char_to_string(fill_char), pad)
-        return strconcat(pad_str, text)
+        return builtin::strconcat(pad_str, text)
     }
 
+    // Refills a line `buffer` as needed and returns the next
+    // whitespace-delimited
+    // token. Negative results indicate a `read` error and zero indicates EOF.
     int __st_read_token(stream* s, string* out) {
         while (true) {
-            int n = strlen(s->line_buffer)
+            int n = builtin::strlen(s->line_buffer)
             while (s->line_pos < n) {
-                char c = strcharat(s->line_buffer, s->line_pos)
+                char c = builtin::strcharat(s->line_buffer, s->line_pos)
                 if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                     s->line_pos = s->line_pos + 1
                 } else {
@@ -580,26 +659,29 @@ addition namespace sl {
                 *out = ""
                 return -1
             }
-            if (got == 0 && strlen(line) == 0) {
+            if (got == 0 && builtin::strlen(line) == 0) {
                 *out = ""
                 return 0
             }
             s->line_buffer = line
             s->line_pos = 0
         }
-        int n = strlen(s->line_buffer)
+        int n = builtin::strlen(s->line_buffer)
         int start = s->line_pos
         while (s->line_pos < n) {
-            char c = strcharat(s->line_buffer, s->line_pos)
+            char c = builtin::strcharat(s->line_buffer, s->line_pos)
             if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                 break
             }
             s->line_pos = s->line_pos + 1
         }
-        *out = strsubstr(s->line_buffer, start, s->line_pos - start)
-        return strlen(*out)
+        *out = builtin::strsubstr(s->line_buffer, start, s->line_pos - start)
+        return builtin::strlen(*out)
     }
 
+    // Converts one alphabetic or decimal digit to its numeric `value`,
+    // rejecting
+    // values outside the requested `base`.
     int __st_char_to_digit(char c, int base) {
         int d = -1
         if (c >= '0' && c <= '9') {
@@ -619,21 +701,24 @@ addition namespace sl {
         return d
     }
 
+    // Parses an unsigned `token` in the selected `base`, accepting a leading
+    // plus
+    // and a hexadecimal 0x prefix when applicable.
     bool __st_parse_luint_base(string token, luint* out, int base) {
-        if (strlen(token) == 0) {
+        if (builtin::strlen(token) == 0) {
             return false
         }
         int i = 0
-        int n = strlen(token)
-        if (strcharat(token, 0) == '+') {
+        int n = builtin::strlen(token)
+        if (builtin::strcharat(token, 0) == '+') {
             i = 1
         }
         if (i >= n) {
             return false
         }
         if (base == 16 && i + 1 < n) {
-            char c0 = strcharat(token, i)
-            char c1 = strcharat(token, i + 1)
+            char c0 = builtin::strcharat(token, i)
+            char c1 = builtin::strcharat(token, i + 1)
             if (c0 == '0' && (c1 == 'x' || c1 == 'X')) {
                 i = i + 2
             }
@@ -643,7 +728,7 @@ addition namespace sl {
         }
         luint result = 0lu
         while (i < n) {
-            char c = strcharat(token, i)
+            char c = builtin::strcharat(token, i)
             int d = __st_char_to_digit(c, base)
             if (d < 0) {
                 return false
@@ -655,18 +740,20 @@ addition namespace sl {
         return true
     }
 
+    // Parses a signed `token` in the selected `base` and applies the sign after
+    // accumulating its unsigned magnitude.
     bool __st_parse_lint_base(string token, lint* out, int base) {
-        if (strlen(token) == 0) {
+        if (builtin::strlen(token) == 0) {
             return false
         }
         int i = 0
-        int n = strlen(token)
+        int n = builtin::strlen(token)
         bool negative = false
-        if (strcharat(token, 0) == '-') {
+        if (builtin::strcharat(token, 0) == '-') {
             negative = true
             i = 1
         } else {
-            if (strcharat(token, 0) == '+') {
+            if (builtin::strcharat(token, 0) == '+') {
                 i = 1
             }
         }
@@ -674,8 +761,8 @@ addition namespace sl {
             return false
         }
         if (base == 16 && i + 1 < n) {
-            char c0 = strcharat(token, i)
-            char c1 = strcharat(token, i + 1)
+            char c0 = builtin::strcharat(token, i)
+            char c1 = builtin::strcharat(token, i + 1)
             if (c0 == '0' && (c1 == 'x' || c1 == 'X')) {
                 i = i + 2
             }
@@ -685,7 +772,7 @@ addition namespace sl {
         }
         luint magnitude = 0lu
         while (i < n) {
-            char c = strcharat(token, i)
+            char c = builtin::strcharat(token, i)
             int d = __st_char_to_digit(c, base)
             if (d < 0) {
                 return false
@@ -701,6 +788,7 @@ addition namespace sl {
         return true
     }
 
+    // Parses a signed `value` through `lint` and narrows it to `int`.
     bool __st_parse_int_base(string token, int* out, int base) {
         lint tmp = 0l
         if (!__st_parse_lint_base(token, &tmp, base)) {
@@ -710,6 +798,7 @@ addition namespace sl {
         return true
     }
 
+    // Parses an unsigned `value` through `luint` and narrows it to `uint`.
     bool __st_parse_uint_base(string token, uint* out, int base) {
         luint tmp = 0lu
         if (!__st_parse_luint_base(token, &tmp, base)) {
@@ -719,6 +808,7 @@ addition namespace sl {
         return true
     }
 
+    // Writes a newline and flushes the `stream`.
     void end_line(stream* s) {
         if (s == null) {
             return
@@ -727,6 +817,7 @@ addition namespace sl {
         s->flush(s)
     }
 
+    // Invokes the flush callback exposed by `s`.
     void stream_flush(stream* s) {
         if (s == null) {
             return
@@ -734,116 +825,138 @@ addition namespace sl {
         s->flush(s)
     }
 
+    // Selects decimal integer formatting and parsing.
     void dec(stream* s) {
         if (s == null) { return; }
         s->base = 10
     }
 
+    // Selects hexadecimal integer formatting and parsing.
     void hex(stream* s) {
         if (s == null) { return; }
         s->base = 16
     }
 
+    // Selects octal integer formatting and parsing.
     void oct(stream* s) {
         if (s == null) { return; }
         s->base = 8
     }
 
+    // Selects textual true and false boolean output.
     void bool_alpha(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags | 256
     }
 
+    // Restores numeric 1 and 0 boolean output.
     void no_bool_alpha(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 256)
     }
 
+    // Enables numeric `base` prefixes for hexadecimal and octal output.
     void show_base(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags | 8
     }
 
+    // Disables numeric `base` prefixes.
     void no_show_base(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 8)
     }
 
+    // Enables an explicit plus sign for non-negative numeric output.
     void show_pos(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags | 512
     }
 
+    // Disables explicit plus signs for non-negative numeric output.
     void no_show_pos(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 512)
     }
 
+    // Selects left alignment for width-based padding.
     void left(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - (2 | 4))
         s->flags = s->flags | 1
     }
 
+    // Selects right alignment for width-based padding.
     void right(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - (1 | 4))
         s->flags = s->flags | 2
     }
 
+    // Selects internal alignment, padding after a sign or `base` prefix.
     void internal(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - (1 | 2))
         s->flags = s->flags | 4
     }
 
+    // Selects uppercase hexadecimal letters and exponent markers.
     void upper_case(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags | 32
     }
 
+    // Selects lowercase hexadecimal letters and exponent markers.
     void no_upper_case(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 32)
     }
 
+    // Forces floating-point output to include a decimal point.
     void show_point(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags | 16
     }
 
+    // Allows integral floating-point `text` to omit a decimal point.
     void no_show_point(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 16)
     }
 
+    // Selects scientific notation for floating-point output.
     void scientific(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 128)
         s->flags = s->flags | 64
     }
 
+    // Selects fixed notation for floating-point output.
     void fixed(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - 64)
         s->flags = s->flags | 128
     }
 
+    // Restores exponent-based selection of fixed or scientific notation.
     void default_float_format(stream* s) {
         if (s == null) { return; }
         s->flags = s->flags & (0 - 1 - (64 | 128))
     }
 
+    // Creates a `width` manipulator for the next formatted `value`.
     __set_width set_width(int n) {
         __set_width m = {n}
         return m
     }
 
+    // Creates a `precision` manipulator for subsequent floating-point output.
     __set_precision set_precision(int n) {
         __set_precision m = {n}
         return m
     }
 
+    // Creates a fill-character manipulator for subsequent padding.
     __set_fill set_fill(char c) {
         __set_fill m = {c}
         return m
@@ -853,12 +966,16 @@ addition namespace sl {
     stream* console_err = null
     stream* console_in = null
 
+    // Creates the global console streams during static initialization and
+    // destroys them during shutdown.
     struct __stream_init_guard {
+        // Allocates the standard console input and output streams.
         constructor () {
             console_out = make_console_out()
             console_err = make_console_err()
             console_in = make_console_in()
         }
+        // Releases the standard console streams and clears their globals.
         destructor () {
             if (console_out != null) {
                 destruct console_out
@@ -877,6 +994,7 @@ addition namespace sl {
 
     __stream_init_guard __stream_init
 
+    // Allocates any missing standard console `stream`.
     void init_streams() {
         if (console_out == null) {
             console_out = make_console_out()
@@ -889,6 +1007,7 @@ addition namespace sl {
         }
     }
 
+    // Writes `string` `text` with current `width` and fill formatting.
     stream* operator << (stream* s, string value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -901,6 +1020,7 @@ addition namespace sl {
         return s
     }
 
+    // Writes an `int` using the formatting settings exposed by `s`.
     stream* operator << (stream* s, int value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -909,7 +1029,7 @@ addition namespace sl {
         bool show_pos = (s->flags & 512) != 0
         string text = __st_format_lint(cast<lint>(value), s->base, upper_case, show_base)
         if (show_pos && value >= 0) {
-            text = strconcat("+", text)
+            text = builtin::strconcat("+", text)
         }
         if (s->width > 0) {
             text = __st_apply_width(text, s->width, s->fill_char, s->flags)
@@ -919,6 +1039,7 @@ addition namespace sl {
         return s
     }
 
+    // Writes a `lint` using the formatting settings exposed by `s`.
     stream* operator << (stream* s, lint value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -927,7 +1048,7 @@ addition namespace sl {
         bool show_pos = (s->flags & 512) != 0
         string text = __st_format_lint(value, s->base, upper_case, show_base)
         if (show_pos && value >= 0l) {
-            text = strconcat("+", text)
+            text = builtin::strconcat("+", text)
         }
         if (s->width > 0) {
             text = __st_apply_width(text, s->width, s->fill_char, s->flags)
@@ -937,6 +1058,7 @@ addition namespace sl {
         return s
     }
 
+    // Writes a `uint` using the unsigned formatting settings exposed by `s`.
     stream* operator << (stream* s, uint value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -945,7 +1067,7 @@ addition namespace sl {
         bool show_pos = (s->flags & 512) != 0
         string text = __st_format_luint(cast<luint>(value), s->base, upper_case, show_base)
         if (show_pos) {
-            text = strconcat("+", text)
+            text = builtin::strconcat("+", text)
         }
         if (s->width > 0) {
             text = __st_apply_width(text, s->width, s->fill_char, s->flags)
@@ -955,6 +1077,7 @@ addition namespace sl {
         return s
     }
 
+    // Writes a `luint` using the unsigned formatting settings exposed by `s`.
     stream* operator << (stream* s, luint value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -963,7 +1086,7 @@ addition namespace sl {
         bool show_pos = (s->flags & 512) != 0
         string text = __st_format_luint(value, s->base, upper_case, show_base)
         if (show_pos) {
-            text = strconcat("+", text)
+            text = builtin::strconcat("+", text)
         }
         if (s->width > 0) {
             text = __st_apply_width(text, s->width, s->fill_char, s->flags)
@@ -973,13 +1096,15 @@ addition namespace sl {
         return s
     }
 
+    // Writes a `double` with the selected floating-point format and
+    // `precision`.
     stream* operator << (stream* s, double value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
         string text = __st_format_double(value, s->precision, s->flags)
         if ((s->flags & 512) != 0) {
             if (value >= 0.0) {
-                text = strconcat("+", text)
+                text = builtin::strconcat("+", text)
             }
         }
         if (s->width > 0) {
@@ -990,10 +1115,12 @@ addition namespace sl {
         return s
     }
 
+    // Writes a `float` through `double` formatting.
     stream* operator << (stream* s, float value) {
         return s << cast<double>(value)
     }
 
+    // Writes one character with current `width` and fill formatting.
     stream* operator << (stream* s, char value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -1006,10 +1133,12 @@ addition namespace sl {
         return s
     }
 
+    // Writes an unsigned character through character output.
     stream* operator << (stream* s, uchar value) {
         return s << cast<char>(value)
     }
 
+    // Writes a `bool` using textual or numeric representation from the `flags`.
     stream* operator << (stream* s, bool value) {
         if (s == null) { return s }
         if (s->state != 0) { return s }
@@ -1031,6 +1160,8 @@ addition namespace sl {
         return s
     }
 
+    // Invokes a `stream` manipulator function and returns the `stream` for
+    // chaining.
     stream* operator << (stream* s, void manip(stream*)*) {
         if (s != null && manip != null) {
             manip(s)
@@ -1038,6 +1169,7 @@ addition namespace sl {
         return s
     }
 
+    // Stores a one-use `width` `value` for the next formatted output.
     stream* operator << (stream* s, __set_width m) {
         if (s != null) {
             s->width = m.value
@@ -1045,6 +1177,7 @@ addition namespace sl {
         return s
     }
 
+    // Stores the `precision` used by subsequent floating-point output.
     stream* operator << (stream* s, __set_precision m) {
         if (s != null) {
             s->precision = m.value
@@ -1052,6 +1185,7 @@ addition namespace sl {
         return s
     }
 
+    // Stores the fill character used by subsequent padded output.
     stream* operator << (stream* s, __set_fill m) {
         if (s != null) {
             s->fill_char = m.value
@@ -1059,6 +1193,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads and parses an `int` token, updating fail or EOF `state` on error.
     stream* operator >> (stream* s, int* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1079,6 +1214,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads and parses a `lint` token, updating fail or EOF `state` on error.
     stream* operator >> (stream* s, lint* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1099,6 +1235,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads and parses a `uint` token, updating fail or EOF `state` on error.
     stream* operator >> (stream* s, uint* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1119,6 +1256,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads and parses a `luint` token, updating fail or EOF `state` on error.
     stream* operator >> (stream* s, luint* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1139,6 +1277,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads and parses a `double` token, updating fail or EOF `state` on error.
     stream* operator >> (stream* s, double* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1159,6 +1298,8 @@ addition namespace sl {
         return s
     }
 
+    // Reads a `double` token and narrows it to `float` after successful
+    // parsing.
     stream* operator >> (stream* s, float* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1182,6 +1323,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads one token and stores its first byte.
     stream* operator >> (stream* s, char* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1196,10 +1338,11 @@ addition namespace sl {
             s->state = s->state | 2
             return s
         }
-        *value = strcharat(token, 0)
+        *value = builtin::strcharat(token, 0)
         return s
     }
 
+    // Reads true, false, one, or zero and updates fail for other tokens.
     stream* operator >> (stream* s, bool* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1214,10 +1357,10 @@ addition namespace sl {
             s->state = s->state | 2
             return s
         }
-        if (strcompare(token, "true") == 0 || strcompare(token, "1") == 0) {
+        if (builtin::strcompare(token, "true") == 0 || builtin::strcompare(token, "1") == 0) {
             *value = true
         } else {
-            if (strcompare(token, "false") == 0 || strcompare(token, "0") == 0) {
+            if (builtin::strcompare(token, "false") == 0 || builtin::strcompare(token, "0") == 0) {
                 *value = false
             } else {
                 s->state = s->state | 2
@@ -1226,6 +1369,7 @@ addition namespace sl {
         return s
     }
 
+    // Reads one whitespace-delimited token into a `string`.
     stream* operator >> (stream* s, string* value) {
         if (s == null || value == null) { return s }
         if (s->state != 0) { return s }
@@ -1241,19 +1385,22 @@ addition namespace sl {
         return s
     }
 
+    // Returns one line without its newline. Buffered `text` is consumed before
+    // another `read` callback is invoked; EOF and errors update `stream`
+    // `state`.
     stream* get_line(stream* s, string* value) {
         if (s == null || value == null) { return s }
-        if (s->line_pos < strlen(s->line_buffer)) {
-            int n = strlen(s->line_buffer)
+        if (s->line_pos < builtin::strlen(s->line_buffer)) {
+            int n = builtin::strlen(s->line_buffer)
             int start = s->line_pos
             int i = start
             while (i < n) {
-                if (strcharat(s->line_buffer, i) == '\n') {
+                if (builtin::strcharat(s->line_buffer, i) == '\n') {
                     break
                 }
                 i = i + 1
             }
-            *value = strsubstr(s->line_buffer, start, i - start)
+            *value = builtin::strsubstr(s->line_buffer, start, i - start)
             s->line_pos = i + 1
             if (s->line_pos >= n) {
                 s->line_buffer = ""
@@ -1267,7 +1414,7 @@ addition namespace sl {
             s->state = s->state | 4
             return s
         }
-        if (got == 0 && strlen(line) == 0) {
+        if (got == 0 && builtin::strlen(line) == 0) {
             s->state = s->state | 1
             s->state = s->state | 2
         }
@@ -1277,4 +1424,7 @@ addition namespace sl {
         return s
     }
 
-} // namespace sl
+// Ends the standard library namespace additions.
+}
+
+@endif

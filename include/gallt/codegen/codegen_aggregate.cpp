@@ -40,6 +40,7 @@ namespace gallt {
         if (type.kind == TypeKind::Struct) {
             const AST::StructDefinition* def = lookup_struct_definition(type.struct_name);
             if (def == nullptr) { return; }
+            if (def->no_dtor) { return; }
             std::string struct_ir = llvm_type(type);
             require_lifecycle_functions(def);
 
@@ -143,6 +144,8 @@ namespace gallt {
         if (def == nullptr) { return -1; }
         if (def->constructor_names.empty()) { return 0; }
 
+        int result = -1;
+
         for (std::size_t i = 0; i < def->constructor_names.size(); ++i) {
             const std::size_t user_params = i < def->constructor_param_types.size()
                 ? def->constructor_param_types[i].size() : 0;
@@ -155,11 +158,14 @@ namespace gallt {
                 collect_constructor_defaults(ctor->name, supplied_defaults);
             }
             if (supplied_defaults.size() >= user_params) {
-                return static_cast<int>(i) + 1;
+                if (result >= 0) {
+                    return -1;
+                }
+                result = static_cast<int>(i) + 1;
             }
         }
 
-        return -1;
+        return result;
     }
 
     AST::FunctionDefinition* CodeGenerator::constructor_function_for(

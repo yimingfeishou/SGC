@@ -30,6 +30,7 @@ namespace gallt {
 
         std::vector<AST::Type> param_types;
         std::vector<std::string> param_names;
+        std::vector<std::vector<std::string>> parameter_name_declarations;
         bool is_variadic = false;
         AST::FunctionDefinition* function_node = nullptr;
         AST::ExternDeclaration* extern_node = nullptr;
@@ -65,6 +66,13 @@ namespace gallt {
             Symbol sym(name, SymbolKind::Function, std::move(ret_type), loc);
             sym.param_types = params;
             sym.param_names = param_names;
+            if (node != nullptr &&
+                !node->reflection_parameter_declarations.empty()) {
+                sym.parameter_name_declarations =
+                    node->reflection_parameter_declarations;
+            } else {
+                sym.parameter_name_declarations.push_back(param_names);
+            }
             sym.is_variadic = variadic;
             sym.function_node = node;
             return sym;

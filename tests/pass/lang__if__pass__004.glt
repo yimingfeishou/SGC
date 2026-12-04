@@ -2,7 +2,7 @@
 // expect output
 // 0  -1
 
-generics Emiter<T> {
+generic Emiter<T> {
     const if (T.is_integer == true) {
         emit {
             T get() {

@@ -2,7 +2,7 @@
 // expect output
 // 1 2
 
-generics Grid<T, U> {
+generic Grid<T, U> {
     struct Grid {
         int marker
     }
@@ -11,7 +11,7 @@ generics Grid<T, U> {
     }
 }
 
-generics Grid<int[], U> {
+generic Grid<int[], U> {
     struct Grid {
         int marker
     }
@@ -20,7 +20,7 @@ generics Grid<int[], U> {
     }
 }
 
-generics Grid<int[3], int> {
+generic Grid<int[3], int> {
     struct Grid {
         int marker
     }

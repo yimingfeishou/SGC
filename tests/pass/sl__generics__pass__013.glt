@@ -1,0 +1,27 @@
+// sl__generics__pass__013.glt
+// expect output
+// 5 alpha alpha fallback | 4 | 7 bad 9 | true true
+
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    optional_generic<string>
+    optional value = some("alpha")
+    optional empty_value = none()
+    optional copied = copy(value)
+    optional assigned = copy(empty_value)
+    assigned = value
+    output(builtin::strlen(value_or(&value, "x")), " ", value_or(&copied, "x"), " ", value_or(&assigned, "x"), " ", value_or(&empty_value, "fallback"), " | ")
+    reset(&value)
+    output(builtin::strlen(value_or(&value, "none")), " | ")
+
+    result_generic<int, string>
+    result_generic<int, string>.result ok_value = result_generic<int, string>.ok(7)
+    result_generic<int, string>.result error_value = result_generic<int, string>.error("bad")
+    result_generic<int, string>.result copied_ok = copy(ok_value)
+    result_generic<int, string>.result copied_error = copy(error_value)
+    output(result_generic<int, string>.value_or(&copied_ok, 0), " ", result_generic<int, string>.error_or(&copied_error, "x"), " ", result_generic<int, string>.value_or(&copied_error, 9))
+    output(" | ", result_generic<int, string>.is_ok(&copied_ok), " ", result_generic<int, string>.is_error(&copied_error))
+    return 0
+}

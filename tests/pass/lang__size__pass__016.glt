@@ -1,0 +1,18 @@
+// lang__size__pass__016.glt
+// expect output
+// 16 8 8 4 48 12
+
+struct LayoutSample {
+    int value
+    double wide
+}
+
+const int pointer_size = size(int*)
+const int qualified_align = align(const int)
+
+int main() {
+    int fixed[size(const int[3])] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
+    output(size(const LayoutSample), " ", align(const LayoutSample), " ")
+    output(pointer_size, " ", qualified_align, " ", size(fixed), " ", fixed[11])
+    return 0
+}

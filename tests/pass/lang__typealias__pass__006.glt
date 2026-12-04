@@ -1,0 +1,21 @@
+// lang__typealias__pass__006.glt
+// expect output
+// 13
+
+generic Box<T> {
+    struct Box {
+        T value
+    }
+
+    T get(Box box) {
+        return box.value
+    }
+}
+
+typealias int = number
+
+int main() {
+    Box<number>.Box box = {13}
+    output(Box<number>.get(box))
+    return 0
+}

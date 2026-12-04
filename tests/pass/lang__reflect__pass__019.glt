@@ -1,0 +1,54 @@
+// lang__reflect__pass__019.glt
+// expect output
+// prefix=User
+// int
+// scores
+// int
+// type=User
+// int
+// int
+// first=int
+// local=int
+
+struct User {
+    int id
+    int scores[4]
+}
+
+string describe(reflect target, string prefix) const {
+    return prefix + target.typename
+}
+
+reflect first_field(reflect target) const {
+    return target.structure.field[0].type
+}
+
+reflect field_type(reflect target, string name) const {
+    return target.structure.field[name].type
+}
+
+string field_name(reflect target, string name) const {
+    return target.structure.field[name].name
+}
+
+string local_name(reflect target) const {
+    const reflect chosen = target.structure.field[0].type
+    return chosen.typename
+}
+
+const string description = describe(reflect<User>, "prefix=")
+const reflect first = first_field(reflect<User>)
+const string element_type = field_type(reflect<User>, "scores").structure.element.typename
+
+int main() {
+    output(description, "\n")
+    output(first.typename, "\n")
+    output(field_name(reflect<User>, "scores"), "\n")
+    output(element_type, "\n")
+    output(reflect<User>.describe("type="), "\n")
+    output(reflect<User>.field_type("scores").structure.element.typename, "\n")
+    output(first_field(reflect<User>).typename, "\n")
+    output(first.describe("first="), "\n")
+    output("local=", local_name(reflect<User>), "\n")
+    return 0
+}

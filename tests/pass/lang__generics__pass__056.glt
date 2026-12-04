@@ -2,7 +2,7 @@
 // expect output
 // m
 
-generics Box<T> {
+generic Box<T> {
     struct Example {
         T value
     }

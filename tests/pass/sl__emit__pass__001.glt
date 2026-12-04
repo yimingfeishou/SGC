@@ -3,10 +3,10 @@
 // 0
 // 0
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
-generics Test<T: struct> {
+generic Test<T: struct> {
     emit {
         luint test_offset(T* p) {
             return sl::offset_generic<T, "x">.offset(p)
@@ -14,7 +14,7 @@ generics Test<T: struct> {
     }
 }
 
-generics TestShort<T: struct> {
+generic TestShort<T: struct> {
     emit {
         luint test_offset_short(T* p) {
             return offset_generic<T, "x">.offset(p)

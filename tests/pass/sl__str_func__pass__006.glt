@@ -2,10 +2,10 @@
 // expect output
 // 0
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
-generics Test<T: struct> {
+generic Test<T: struct> {
     emit "luint test_offset(T* p) {\n"
     emit "    return offset_generic<T, \"x\">.offset(p)\n"
     emit "}\n"

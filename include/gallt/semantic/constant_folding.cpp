@@ -2,6 +2,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdlib>
+#include <utility>
 
 using namespace gallt::AST;
 
@@ -30,6 +31,7 @@ namespace gallt {
             case 't': out = '\t'; return true;
             case 'r': out = '\r'; return true;
             case 'b': out = '\b'; return true;
+            case 'a': out = '\a'; return true;
             case 'f': out = '\f'; return true;
             case 'v': out = '\v'; return true;
             case '\\': out = '\\'; return true;
@@ -79,29 +81,81 @@ namespace gallt {
         }
 
         bool builtin_layout(const std::string& name, std::size_t& size, std::size_t& align) {
-            if (name == "int" || name == "uint" || name == "float") {
-                size = 4; align = 4; return true;
+            const std::optional<Type> type = Type::from_builtin_name(name);
+            return type.has_value() &&
+                type->primitive_layout(size, align);
+        }
+
+        bool layout_ast_type(const Type& type, std::size_t& size, std::size_t& align,
+            const std::function<bool(const std::string&, std::size_t&, std::size_t&)>&
+                named_layout) {
+            switch (type.kind) {
+            case TypeKind::Int:
+            case TypeKind::Uint:
+            case TypeKind::Float:
+                size = 4;
+                align = 4;
+                return true;
+            case TypeKind::Sint:
+            case TypeKind::Suint:
+                size = 2;
+                align = 2;
+                return true;
+            case TypeKind::Lint:
+            case TypeKind::Luint:
+            case TypeKind::Double:
+                size = 8;
+                align = 8;
+                return true;
+            case TypeKind::Char:
+            case TypeKind::Uchar:
+            case TypeKind::Bool:
+                size = 1;
+                align = 1;
+                return true;
+            case TypeKind::String:
+                size = 32;
+                align = 8;
+                return true;
+            case TypeKind::File:
+                size = 8;
+                align = 8;
+                return true;
+            case TypeKind::Pointer:
+            case TypeKind::Function:
+                size = 8;
+                align = 8;
+                return true;
+            case TypeKind::Array: {
+                std::size_t element_size = 0;
+                std::size_t element_align = 1;
+                if (!type.array_size.has_value() || !type.element_type ||
+                    !layout_ast_type(*type.element_type, element_size, element_align,
+                        named_layout)) {
+                    return false;
+                }
+                size = element_size * type.array_size.value();
+                align = element_align;
+                return true;
             }
-            if (name == "sint" || name == "suint") {
-                size = 2; align = 2; return true;
+            case TypeKind::Struct:
+                return named_layout && named_layout(type.struct_name, size, align);
+            case TypeKind::Void:
+            case TypeKind::Reflect:
+            case TypeKind::Error:
+                return false;
             }
-            if (name == "lint" || name == "luint" || name == "double") {
-                size = 8; align = 8; return true;
-            }
-            if (name == "char" || name == "uchar" || name == "bool") {
-                size = 1; align = 1; return true;
-            }
-            if (name == "string") { size = 32; align = 8; return true; }
-            if (name == "file") { size = 8; align = 8; return true; }
-            if (name == "void") { size = 0; align = 1; return true; }
             return false;
         }
 
         struct Value {
             bool valid = false;
             bool is_float = false;
+            bool is_address = false;
+            bool address_is_function = false;
             long long int_value = 0;
             double float_value = 0.0;
+            std::string address;
         };
 
         double as_double(const Value& v) {
@@ -124,8 +178,18 @@ namespace gallt {
             return v;
         }
 
+        Value make_address(std::string address, bool is_function) {
+            Value v;
+            v.valid = true;
+            v.is_address = true;
+            v.address_is_function = is_function;
+            v.address = std::move(address);
+            return v;
+        }
+
         Value convert_to(const Value& v, const Type& target) {
             if (!v.valid) { return v; }
+            if (v.is_address) { return Value{}; }
 
             switch (target.kind) {
             case TypeKind::Int:
@@ -229,20 +293,36 @@ namespace gallt {
             }
 
             if (auto* un = dynamic_cast<const UnaryExpression*>(expr)) {
+                if (un->op == UnaryExpression::Operator::AddressOf) {
+                    if (!ctx.lookup_address) { return Value{}; }
+
+                    std::string address;
+                    bool is_function = false;
+                    if (!ctx.lookup_address(un->operand.get(), address,
+                        is_function) || address.empty()) {
+                        return Value{};
+                    }
+
+                    return make_address(std::move(address), is_function);
+                }
+
                 Value operand = evaluate(un->operand.get(), ctx);
                 if (!operand.valid) { return Value{}; }
 
                 switch (un->op) {
                 case UnaryExpression::Operator::UnaryPlus:
+                    if (operand.is_address) { return Value{}; }
                     return operand;
                 case UnaryExpression::Operator::UnaryMinus:
+                    if (operand.is_address) { return Value{}; }
                     return operand.is_float ? make_float(-operand.float_value)
                                             : make_int(-operand.int_value);
                 case UnaryExpression::Operator::LogicalNot:
+                    if (operand.is_address) { return Value{}; }
                     return make_int((operand.is_float ? (operand.float_value == 0.0)
                                                       : (operand.int_value == 0)) ? 1 : 0);
                 case UnaryExpression::Operator::BitwiseNot:
-                    if (operand.is_float) { return Value{}; }
+                    if (operand.is_float || operand.is_address) { return Value{}; }
                     return make_int(~operand.int_value);
                 default:
                     return Value{};
@@ -270,6 +350,16 @@ namespace gallt {
                             std::string type_name;
 
                             if (auto* prim_arg = dynamic_cast<const PrimaryExpression*>(arg)) {
+                                if (prim_arg->is_layout_type) {
+                                    std::size_t size = 0;
+                                    std::size_t align = 1;
+                                    if (layout_ast_type(prim_arg->layout_type,
+                                        size, align, ctx.type_layout)) {
+                                        return make_int(static_cast<long long>(
+                                            is_size ? size : align));
+                                    }
+                                    return Value{};
+                                }
                                 if (prim_arg->kind == PrimaryExpression::Kind::Identifier) {
                                     type_name = prim_arg->identifier;
                                 } else if (prim_arg->kind ==
@@ -321,6 +411,7 @@ namespace gallt {
                 Value l = evaluate(add->left.get(), ctx);
                 Value r = evaluate(add->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) { return Value{}; }
                 bool use_float = l.is_float || r.is_float;
                 if (add->op == AdditiveExpression::Operator::Plus) {
                     return use_float ? make_float(as_double(l) + as_double(r))
@@ -334,6 +425,7 @@ namespace gallt {
                 Value l = evaluate(mul->left.get(), ctx);
                 Value r = evaluate(mul->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) { return Value{}; }
                 bool use_float = l.is_float || r.is_float;
 
                 switch (mul->op) {
@@ -358,6 +450,7 @@ namespace gallt {
                 Value l = evaluate(power->left.get(), ctx);
                 Value r = evaluate(power->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) { return Value{}; }
                 if (!l.is_float && !r.is_float) {
                     if (r.int_value < 0) { return Value{}; }
                     long long acc = 1;
@@ -371,6 +464,20 @@ namespace gallt {
                 Value l = evaluate(cmp->left.get(), ctx);
                 Value r = evaluate(cmp->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) {
+                    if (!l.is_address || !r.is_address) { return Value{}; }
+                    if (cmp->op != ComparisonExpression::Operator::Equal &&
+                        cmp->op != ComparisonExpression::Operator::NotEqual) {
+                        return Value{};
+                    }
+
+                    const bool equal =
+                        l.address == r.address &&
+                        l.address_is_function == r.address_is_function;
+                    return make_int(
+                        cmp->op == ComparisonExpression::Operator::Equal
+                            ? (equal ? 1 : 0) : (equal ? 0 : 1));
+                }
                 bool use_float = l.is_float || r.is_float;
 
                 auto less = [&]() { return use_float ? as_double(l) < as_double(r)
@@ -395,7 +502,10 @@ namespace gallt {
                 Value l = evaluate(bit->left.get(), ctx);
                 Value r = evaluate(bit->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
-                if (l.is_float || r.is_float) { return Value{}; }
+                if (l.is_float || r.is_float ||
+                    l.is_address || r.is_address) {
+                    return Value{};
+                }
 
                 switch (bit->op) {
                 case BitwiseExpression::Operator::And:
@@ -412,7 +522,10 @@ namespace gallt {
                 Value l = evaluate(shift->left.get(), ctx);
                 Value r = evaluate(shift->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
-                if (l.is_float || r.is_float) { return Value{}; }
+                if (l.is_float || r.is_float ||
+                    l.is_address || r.is_address) {
+                    return Value{};
+                }
                 if (r.int_value < 0 || r.int_value >= 64) { return Value{}; }
                 if (shift->op == ShiftExpression::Operator::Left) {
                     return make_int(l.int_value << r.int_value);
@@ -422,7 +535,7 @@ namespace gallt {
 
             if (auto* cond = dynamic_cast<const ConditionalExpression*>(expr)) {
                 Value condition = evaluate(cond->condition.get(), ctx);
-                if (!condition.valid) { return Value{}; }
+                if (!condition.valid || condition.is_address) { return Value{}; }
                 const bool taken = condition.is_float
                     ? (condition.float_value != 0.0)
                     : (condition.int_value != 0);
@@ -433,6 +546,7 @@ namespace gallt {
                 Value l = evaluate(land->left.get(), ctx);
                 Value r = evaluate(land->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) { return Value{}; }
                 bool lv = l.is_float ? (l.float_value != 0.0) : (l.int_value != 0);
                 bool rv = r.is_float ? (r.float_value != 0.0) : (r.int_value != 0);
                 return make_int((lv && rv) ? 1 : 0);
@@ -442,6 +556,7 @@ namespace gallt {
                 Value l = evaluate(lor->left.get(), ctx);
                 Value r = evaluate(lor->right.get(), ctx);
                 if (!l.valid || !r.valid) { return Value{}; }
+                if (l.is_address || r.is_address) { return Value{}; }
                 bool lv = l.is_float ? (l.float_value != 0.0) : (l.int_value != 0);
                 bool rv = r.is_float ? (r.float_value != 0.0) : (r.int_value != 0);
                 return make_int((lv || rv) ? 1 : 0);
@@ -451,8 +566,8 @@ namespace gallt {
         }
     }
 
-    bool evaluate_constant_expression(const AST::Expression* expr, long long& int_out,
-        double& float_out, bool& is_float_out, const ConstantEvaluationContext& context) {
+    bool evaluate_constant_expression(const AST::Expression* expr,
+        ConstantFoldingResult& result, const ConstantEvaluationContext& context) {
         ConstantEvaluationContext ctx = context;
 
         if (!ctx.type_layout) {
@@ -462,9 +577,26 @@ namespace gallt {
 
         Value value = evaluate(expr, ctx);
         if (!value.valid) { return false; }
-        is_float_out = value.is_float;
-        int_out = value.int_value;
-        float_out = value.float_value;
+        result.is_float = value.is_float;
+        result.int_value = value.int_value;
+        result.float_value = value.float_value;
+        result.is_address = value.is_address;
+        result.address_is_function = value.address_is_function;
+        result.address = std::move(value.address);
+        return true;
+    }
+
+    bool evaluate_constant_expression(const AST::Expression* expr, long long& int_out,
+        double& float_out, bool& is_float_out, const ConstantEvaluationContext& context) {
+        ConstantFoldingResult result;
+        if (!evaluate_constant_expression(expr, result, context) ||
+            result.is_address) {
+            return false;
+        }
+
+        is_float_out = result.is_float;
+        int_out = result.int_value;
+        float_out = result.float_value;
         return true;
     }
 

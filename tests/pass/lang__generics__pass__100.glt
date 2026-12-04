@@ -1,0 +1,20 @@
+// lang__generics__pass__100.glt
+// expect output
+// 7
+
+generic ConstValue<T> {
+    int seven() const {
+        return 7
+    }
+}
+
+generic ConstSized<T, int N> {
+    int value() {
+        return N
+    }
+}
+
+int main() {
+    output(ConstSized<int, ConstValue<int>.seven()>.value(), "\n")
+    return 0
+}

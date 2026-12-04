@@ -246,6 +246,25 @@ namespace gallt {
                     owner_.report_error(stmt->location, ErrorCode::FreeNonPointer,
                         "destruct requires a pointer, got '" +
                         target_type.to_string() + "'");
+                } else if (!is_null_literal_expr(stmt->target.get()) &&
+                    (target_type.pointee_type == nullptr ||
+                        target_type.pointee_type->kind != TypeKind::Struct)) {
+                    owner_.report_error_template(stmt->location,
+                        ErrorCode::SpecialMemberOnNonStruct,
+                        { target_type.to_string() });
+                } else if (target_type.pointee_type &&
+                    target_type.pointee_type->kind == TypeKind::Struct) {
+                    const AST::StructDefinition* def =
+                        target_type.pointee_type->resolved_struct;
+                    if (def == nullptr) {
+                        def = owner_.get_struct_definition(
+                            target_type.pointee_type->struct_name);
+                    }
+                    if (def != nullptr && def->no_dtor) {
+                        owner_.report_error_template(stmt->location,
+                            ErrorCode::NoDestructorViolation,
+                            { def->name });
+                    }
                 }
             }
 
@@ -414,19 +433,12 @@ namespace gallt {
 
     const AST::StructDefinition::Member* TypeChecker::get_struct_member(const AST::Type& struct_type,
         std::string_view member_name) const {
-        if (struct_type.kind != TypeKind::Struct) { return nullptr; }
-        auto* def = struct_type.resolved_struct != nullptr
-            ? struct_type.resolved_struct
-            : get_struct_definition(struct_type.struct_name);
-        if (!def) { return nullptr; }
-
-        for (const auto& m : def->members) {
-            if (m.name == member_name) {
-                return &m;
-            }
-        }
-
-        return nullptr;
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(candidate.struct_name);
+        };
+        return struct_member_for(struct_type, member_name, lookup);
     }
 
     Symbol* TypeChecker::lookup_symbol(std::string_view name, bool report_error) {
@@ -503,11 +515,11 @@ namespace gallt {
 
             if (!valid) {
                 report_error(sym->declaration_loc, ErrorCode::MainSignatureError,
-                    "main parameter list must be () or (int count, char* array[])");
+                    "main parameter list must be () or (int argc, char* argv[])");
             }
         } else {
             report_error(sym->declaration_loc, ErrorCode::MainSignatureError,
-                "main parameter list must be () or (int count, char* array[])");
+                "main parameter list must be () or (int argc, char* argv[])");
         }
     }
 
@@ -540,100 +552,46 @@ namespace gallt {
         sym_align.is_builtin = true;
         sym_table_.declare(sym_align);
 
+        Symbol sym_static_assert = Symbol::make_function("static_assert",
+            AST::Type::make_void(),
+            { AST::Type::make_bool(), AST::Type::make_string() },
+            {}, SourceLocation{}, nullptr);
+        sym_static_assert.is_builtin = true;
+        sym_table_.declare(sym_static_assert);
+
         Symbol sym_free = Symbol::make_function("free", AST::Type::make_void(),
             { AST::Type::make_pointer(std::make_shared<AST::Type>(AST::Type::make_void())) },
             {}, SourceLocation{}, nullptr);
         sym_free.is_builtin = true;
         sym_table_.declare(sym_free);
 
-        AST::Type file_handle = AST::Type::make_pointer(
-            std::make_shared<AST::Type>(AST::Type::make_file()));
-        AST::Type buffer_ptr = AST::Type::make_pointer(
-            std::make_shared<AST::Type>(AST::Type::make_void()));
-
-        auto declare_file_builtin = [&](std::string_view name, AST::Type result,
-                                        std::vector<AST::Type> params) {
-            Symbol sym = Symbol::make_function(name, std::move(result),
-                params, {}, SourceLocation{}, nullptr);
-            sym.is_builtin = true;
-            sym_table_.declare(sym);
-        };
-
-        declare_file_builtin("fileopen", file_handle,
-            { AST::Type::make_string(), AST::Type::make_string() });
-        declare_file_builtin("fileclose", AST::Type::make_bool(), { file_handle });
-        declare_file_builtin("fileflush", AST::Type::make_bool(), { file_handle });
-        declare_file_builtin("fileread", AST::Type::make_int(),
-            { file_handle, buffer_ptr, AST::Type::make_int() });
-        declare_file_builtin("filewrite", AST::Type::make_int(),
-            { file_handle, AST::Type::make_string() });
-        declare_file_builtin("filewritebytes", AST::Type::make_int(),
-            { file_handle, buffer_ptr, AST::Type::make_int() });
-        declare_file_builtin("filegetc", AST::Type::make_int(), { file_handle });
-        declare_file_builtin("fileputc", AST::Type::make_int(),
-            { file_handle, AST::Type::make_int() });
-        declare_file_builtin("filereadline", AST::Type::make_string(), { file_handle });
-        declare_file_builtin("filewriteline", AST::Type::make_int(),
-            { file_handle, AST::Type::make_string() });
-        declare_file_builtin("fileseek", AST::Type::make_bool(),
-            { file_handle, AST::Type::make_int(), AST::Type::make_int() });
-        declare_file_builtin("filetell", AST::Type::make_int(), { file_handle });
-        declare_file_builtin("fileeof", AST::Type::make_bool(), { file_handle });
-        declare_file_builtin("fileerror", AST::Type::make_int(), { file_handle });
-        declare_file_builtin("fileremove", AST::Type::make_bool(),
-            { AST::Type::make_string() });
-        declare_file_builtin("filerename", AST::Type::make_bool(),
-            { AST::Type::make_string(), AST::Type::make_string() });
-        declare_file_builtin("fileexists", AST::Type::make_bool(),
-            { AST::Type::make_string() });
-        declare_file_builtin("filesize", AST::Type::make_int(),
-            { AST::Type::make_string() });
-        declare_file_builtin("filecopy", AST::Type::make_bool(),
-            { AST::Type::make_string(), AST::Type::make_string() });
-        declare_file_builtin("filemkdir", AST::Type::make_bool(),
-            { AST::Type::make_string() });
-        declare_file_builtin("fileremovedir", AST::Type::make_bool(),
-            { AST::Type::make_string() });
-
-        auto declare_string_builtin = [&](std::string_view name, AST::Type result,
-                                           std::vector<AST::Type> params) {
-            Symbol sym = Symbol::make_function(name, std::move(result),
-                params, {}, SourceLocation{}, nullptr);
-            sym.is_builtin = true;
-            sym_table_.declare(sym);
-        };
-
-        AST::Type string_ref = AST::Type::make_pointer(
-            std::make_shared<AST::Type>(AST::Type::make_string()));
-        AST::Type str = AST::Type::make_string();
-        AST::Type int_value = AST::Type::make_int();
-        AST::Type char_value = AST::Type::make_char();
-
-        declare_string_builtin("strlen", int_value, { str });
-        declare_string_builtin("strconcat", str, { str, str });
-        declare_string_builtin("strcopy", str, { str });
-        declare_string_builtin("strmove", str, { string_ref });
-        declare_string_builtin("strcompare", int_value, { str, str });
-        declare_string_builtin("strcontains", AST::Type::make_bool(), { str, str });
-        declare_string_builtin("strsubstr", str, { str, int_value, int_value });
-        declare_string_builtin("strfind", int_value, { str, str });
-        declare_string_builtin("strreplace", str, { str, str, str });
-        declare_string_builtin("strupper", str, { str });
-        declare_string_builtin("strlower", str, { str });
-        declare_string_builtin("strtrim", str, { str });
-        declare_string_builtin("strcharat", char_value, { str, int_value });
-        declare_string_builtin("strsetchar", AST::Type::make_bool(),
-            { string_ref, int_value, char_value });
-        declare_string_builtin("strsplitcount", int_value, { str, str });
-        declare_string_builtin("strsplitget", str, { str, str, int_value });
-        declare_string_builtin("strread", str, {});
-        declare_string_builtin("strwrite", AST::Type::make_void(), { str });
-        declare_string_builtin("strwritefile", int_value, { file_handle, str });
+        for (const builtin_catalog::BuiltinFunctionInfo& info :
+            builtin_catalog::kBuiltinFunctions) {
+            std::vector<AST::Type> parameters;
+            parameters.reserve(info.parameters.size());
+            for (builtin_catalog::BuiltinParameterKind kind :
+                info.parameters) {
+                parameters.push_back(
+                    builtin_catalog::parameter_type(kind));
+            }
+            Symbol symbol = Symbol::make_function(
+                builtin_catalog::internal_name(info.name),
+                builtin_catalog::result_type(info.result),
+                std::move(parameters), {}, SourceLocation{}, nullptr);
+            symbol.is_builtin = true;
+            sym_table_.declare(symbol);
+        }
     }
 
     void TypeChecker::note_builtin_reference(const Symbol& symbol) {
         if (symbol.is_builtin) {
-            referenced_builtins_.insert(symbol.name);
+            const builtin_catalog::BuiltinFunctionInfo* info =
+                builtin_catalog::find_internal_function(symbol.name);
+            if (info != nullptr) {
+                referenced_builtins_.insert(std::string(info->name));
+            } else {
+                referenced_builtins_.insert(symbol.name);
+            }
         }
     }
 

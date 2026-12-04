@@ -1,0 +1,21 @@
+// lang__operator__error__013.glt
+// expect error ER 0144
+
+struct Value {
+    int value
+}
+
+int operator + (Value left, Value right) {
+    return left.value + right.value
+}
+
+int compile_sum(Value left, Value right) const {
+    return left + right
+}
+
+int main() {
+    Value left = {1}
+    Value right = {2}
+    output(compile_sum(left, right), "\n")
+    return 0
+}

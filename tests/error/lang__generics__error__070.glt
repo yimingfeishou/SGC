@@ -1,7 +1,7 @@
 // lang__generics__error__070.glt
-// expect error ER 0070
+// expect error ER 0069
 
-generics Token<T> {
+generic Token<T> {
     int Token = 41
 }
 

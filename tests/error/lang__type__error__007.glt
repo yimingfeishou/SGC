@@ -1,0 +1,14 @@
+// lang__type__error__007.glt
+// expect error ER 0101
+
+generic InvalidProperty<int N> {
+    int value() {
+        const if (N.is_trivially_assign == true) return 1
+        const else return 0
+    }
+}
+
+int main() {
+    InvalidProperty<1>
+    return value()
+}

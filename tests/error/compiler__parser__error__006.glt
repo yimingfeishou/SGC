@@ -1,5 +1,5 @@
 // compiler__parser__error__006.glt
-// expect error ER 0019
+// expect error ER 0074
 
 int main() {
     output("value"

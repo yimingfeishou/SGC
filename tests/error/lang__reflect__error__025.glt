@@ -1,0 +1,23 @@
+// lang__reflect__error__025.glt
+// expect error ER 0169
+
+generic Choice<T> {
+    int pick(int primary) {
+        return 1
+    }
+}
+
+generic Choice<int> {
+    int pick(int specialized) {
+        return 2
+    }
+
+    string name() {
+        return reflect<&pick>.structure.pointee.structure.parameter[0].name
+    }
+}
+
+int main() {
+    output(Choice<int>.name())
+    return 0
+}

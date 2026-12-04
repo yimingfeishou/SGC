@@ -1,0 +1,26 @@
+// lang__reflect__pass__035.glt
+// expect output
+// Count*
+// Count*
+// Count
+
+typealias int = Count
+
+generic Box<T> {
+    struct Box {
+        T value
+    }
+}
+
+struct Holder {
+    Count* pointer
+}
+
+Box<Count>.Box boxes = {1}
+
+int main() {
+    output(reflect<Count*>.typename, "\n")
+    output(reflect<Holder>.field_type[0], "\n")
+    output(reflect<Box<Count>.Box>.argument_type[0], "\n")
+    return 0
+}

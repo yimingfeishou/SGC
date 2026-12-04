@@ -1,7 +1,7 @@
 // lang__generics__error__013.glt
-// expect error ER 0137
+// expect error ER 0136
 
-generics Project<T...> {
+generic Project<T...> {
     int first_value() {
         return T[0]
     }

@@ -1,5 +1,5 @@
 // lang__lifecycle__error__001.glt
-// expect error ER 0108
+// expect error ER 0107
 
 struct Sample {
     int value

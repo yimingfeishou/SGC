@@ -1,0 +1,30 @@
+// lang__access__error__007.glt
+// expect error ER 0105
+
+namespace extension {
+    generic Choice<A, B> {
+        int tag() {
+            return 0
+        }
+    }
+
+    generic Choice<float, T*> {
+        int tag() {
+            return 1
+        }
+    }
+}
+
+generic Choice<int, int*> {
+    int tag() {
+        return 2
+    }
+}
+
+access namespace extension
+
+int main() {
+    int value = 7
+    output(Choice<int, int*>.tag(), " ", value)
+    return 0
+}

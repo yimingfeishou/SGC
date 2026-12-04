@@ -1,0 +1,28 @@
+// lang__reflect__pass__010.glt
+// expect output
+// int id = 7
+// int values[3]
+// int values[3]
+// 2
+// id
+// int
+// values
+// int[3]
+// [noctor] [nodtor]
+
+[noctor] [noctor] [nodtor] struct Resource {
+    int id = 7
+    int values[3]
+}
+
+int main() {
+    output(reflect<Resource>.fields, "\n")
+    output(reflect<Resource>.field[1], "\n")
+    output(reflect<Resource>.field_count, "\n")
+    output(reflect<Resource>.field_name[0], "\n")
+    output(reflect<Resource>.field_type[0], "\n")
+    output(reflect<Resource>.field_name[1], "\n")
+    output(reflect<Resource>.field_type[1], "\n")
+    output(reflect<Resource>.annotation, "\n")
+    return 0
+}

@@ -1,0 +1,18 @@
+// lang__generics__pass__121.glt
+// expect output
+// 7
+
+generic Box<T> {
+    struct Item {
+        T value
+    }
+}
+
+int Item = 10
+
+int main() {
+    Box<int>
+    Item item = {7}
+    output(item.value, "\n")
+    return 0
+}

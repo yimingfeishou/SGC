@@ -1,0 +1,5 @@
+namespace imported {
+    struct SharedName {
+        int value
+    }
+}

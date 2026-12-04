@@ -3,7 +3,7 @@
 // 3
 // 1
 
-generics TypeCount<T...> {
+generic TypeCount<T...> {
     emit {
         int count() {
             return T.length
@@ -11,7 +11,7 @@ generics TypeCount<T...> {
     }
 }
 
-generics NameIt<T...> {
+generic NameIt<T...> {
     emit "int size_of_" + T.typename + "() {\n"
     emit "    return " + T.length + "\n"
     emit "}\n"

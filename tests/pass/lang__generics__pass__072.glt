@@ -34,7 +34,7 @@ struct active_arg {
     }
 }
 
-generics NamedApply<First, Rest...> {
+generic NamedApply<First, Rest...> {
     Person apply(Person p, First first, Rest... rest) {
         const if (First.is_same<name_arg> == true) {
             p.name = first.value

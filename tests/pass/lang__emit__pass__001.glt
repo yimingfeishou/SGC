@@ -2,7 +2,7 @@
 // expect output
 // 689
 
-generics EmitStatements<T> {
+generic EmitStatements<T> {
     T block_condition() {
         emit {
             int block_branch = 1

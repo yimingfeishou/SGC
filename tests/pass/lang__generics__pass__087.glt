@@ -1,0 +1,51 @@
+// lang__generics__pass__087.glt
+// expect output
+// true true 1 1 true false true
+
+struct PropertyProbe {
+    int value
+}
+
+generic BoolProperty<T, U> {
+    emit "bool is_bool_value() {\n"
+    emit "    return ", T.is_bool, "\n"
+    emit "}"
+
+    bool direct_condition() {
+        if (T.is_integer) {
+            return true
+        }
+        return false
+    }
+
+    int bool_overload(bool value) {
+        return 1
+    }
+
+    int bool_overload(int value) {
+        return 2
+    }
+
+    int selected_overload() {
+        return bool_overload(T.is_integer)
+    }
+
+    emit "bool same_value() {\n"
+    emit "    return ", T.is_same<U>, "\n"
+    emit "}"
+
+    emit "bool member_value() {\n"
+    emit "    return ", T.has_member<"value">, "\n"
+    emit "}"
+}
+
+int main() {
+    output(BoolProperty<bool, bool>.is_bool_value(), " ")
+    output(BoolProperty<int, int>.direct_condition(), " ")
+    output(BoolProperty<int, int>.selected_overload(), " ")
+    output(BoolProperty<lint, lint>.selected_overload(), " ")
+    output(BoolProperty<int, int>.same_value(), " ")
+    output(BoolProperty<int, lint>.same_value(), " ")
+    output(BoolProperty<PropertyProbe, PropertyProbe>.member_value())
+    return 0
+}

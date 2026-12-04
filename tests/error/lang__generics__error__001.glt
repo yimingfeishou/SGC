@@ -1,7 +1,7 @@
 // lang__generics__error__001.glt
 // expect error ER 0003
 
-generics Probe<T> {
+generic Probe<T> {
     T zero() {
         T dummy
         if (T.is_string == true) {

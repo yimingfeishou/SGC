@@ -4,7 +4,7 @@
 // len=1 get0=true
 // resize3=false false
 
-guide "generics.glt"
+guide "generic.glt"
 access namespace sl
 
 int main() {

@@ -1,0 +1,57 @@
+// lang__reflect__pass__030.glt
+// expect output
+// int,struct,array,
+// Sample:int,struct,array,
+// Sample:int,struct,array,
+// ioo
+
+struct Leaf {
+    int value
+}
+
+struct Sample {
+    int id
+    Leaf info
+    Leaf items[2]
+}
+
+string local_categories(reflect r) const {
+    string result = ""
+    for (int i = 0; i < r.field_count; i++) {
+        const reflect field = r.structure.field[i].type
+        result = result + field.type_category + ","
+    }
+    return result
+}
+
+string schema(reflect r) const {
+    return r.typename + ":" + local_categories(r)
+}
+
+generic Probe<T: struct> {
+    emit "string probe_" + T.typename + "() {\n"
+    emit "    return \""
+    const for (int i = 0; i < reflect<T>.field_count; i++) {
+        const if (builtin::strcompare(reflect<T>.structure.field[i].type.type_category, "int") == 0) {
+            emit "i"
+        } const else {
+            emit "o"
+        }
+    }
+    emit "\"\n"
+    emit "}\n"
+}
+
+Probe<Sample>
+
+const string categories = local_categories(reflect<Sample>)
+const string direct_description = schema(reflect<Sample>)
+const string description = reflect<Sample>.schema()
+
+int main() {
+    output(categories, "\n")
+    output(direct_description, "\n")
+    output(description, "\n")
+    output(probe_Sample(), "\n")
+    return 0
+}

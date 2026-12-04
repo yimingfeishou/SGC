@@ -15,28 +15,28 @@ int main() {
         string path = "io_focus_tmp.txt"
         int outer = 0
         while (outer < 20) {
-            file* wf = fileopen(path, "w")
+            file* wf = builtin::fileopen(path, "w")
             if (wf != null) {
                 int i = 0
                 while (i < 2000) {
-                    filewriteline(wf, "line content")
+                    builtin::filewriteline(wf, "line content")
                     i++
                 }
-                fileflush(wf)
-                fileclose(wf)
+                builtin::fileflush(wf)
+                builtin::fileclose(wf)
             }
-            file* rf = fileopen(path, "r")
+            file* rf = builtin::fileopen(path, "r")
             if (rf != null) {
                 int total = 0
-                while (!fileeof(rf)) {
-                    string line = filereadline(rf)
-                    total = total + strlen(line)
+                while (!builtin::fileeof(rf)) {
+                    string line = builtin::filereadline(rf)
+                    total = total + builtin::strlen(line)
                 }
-                fileclose(rf)
+                builtin::fileclose(rf)
             }
             outer++
         }
-        fileremove(path)
+        builtin::fileremove(path)
         printf("IO write+read+eof      : %llu ms\n", GetTickCount64() - t0)
     }
 
@@ -44,31 +44,31 @@ int main() {
     {
         luint t0 = GetTickCount64()
         string path = "io_focus_tmp2.txt"
-        file* wf = fileopen(path, "w")
+        file* wf = builtin::fileopen(path, "w")
         if (wf != null) {
             int i = 0
             while (i < 2000) {
-                filewriteline(wf, "line content")
+                builtin::filewriteline(wf, "line content")
                 i++
             }
-            fileclose(wf)
+            builtin::fileclose(wf)
         }
         int hits = 0
         int outer = 0
         while (outer < 20) {
-            file* rf = fileopen(path, "r")
+            file* rf = builtin::fileopen(path, "r")
             if (rf != null) {
                 int i = 0
                 while (i < 2000) {
-                    bool e = fileeof(rf)
+                    bool e = builtin::fileeof(rf)
                     if (e) { hits = hits + 1 }
                     i++
                 }
-                fileclose(rf)
+                builtin::fileclose(rf)
             }
             outer++
         }
-        fileremove(path)
+        builtin::fileremove(path)
         printf("IO eof probe x40000    : %llu ms\n", GetTickCount64() - t0)
         if (hits > 0) { printf("IO eof hits %d\n", 0lu) }
     }
@@ -79,18 +79,18 @@ int main() {
         string path = "io_focus_tmp3.txt"
         int outer = 0
         while (outer < 200) {
-            file* wf = fileopen(path, "w")
+            file* wf = builtin::fileopen(path, "w")
             if (wf != null) {
-                filewriteline(wf, "line content")
-                fileclose(wf)
+                builtin::filewriteline(wf, "line content")
+                builtin::fileclose(wf)
             }
-            bool exists = fileexists(path)
-            int sz = filesize(path)
+            bool exists = builtin::fileexists(path)
+            int sz = builtin::filesize(path)
             string path2 = "io_focus_copy.txt"
-            bool copied = filecopy(path, path2)
-            bool renamed = filerename(path2, "io_focus_renamed.txt")
-            bool removed = fileremove("io_focus_renamed.txt")
-            bool removed2 = fileremove(path)
+            bool copied = builtin::filecopy(path, path2)
+            bool renamed = builtin::filerename(path2, "io_focus_renamed.txt")
+            bool removed = builtin::fileremove("io_focus_renamed.txt")
+            bool removed2 = builtin::fileremove(path)
             if (!exists || sz < 0 || !copied || !renamed || !removed || !removed2) {
                 printf("IO meta fail\n", 0lu)
             }

@@ -1,0 +1,21 @@
+// lang__const_for__pass__003.glt
+// expect output
+// 4
+
+generic LoopFlow<T> {
+    int sum() {
+        int total = 0
+        const for (int i = 0; i < 5; i++) {
+            const if (i == 2) const continue
+            const if (i == 4) const break
+            total = total + i
+        }
+        return total
+    }
+}
+
+int main() {
+    LoopFlow<int>
+    output(sum())
+    return 0
+}

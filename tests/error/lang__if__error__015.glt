@@ -1,7 +1,7 @@
 // lang__if__error__015.glt
-// expect error ER 0143
+// expect error ER 0142
 
-generics Bad<T> {
+generic Bad<T> {
     emit "@cond BRANCH = 1\n"
     emit "@if (BRANCH == 1) {\n"
     emit "T selected() {\n"

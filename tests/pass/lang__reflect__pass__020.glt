@@ -1,0 +1,31 @@
+// lang__reflect__pass__020.glt
+// expect output
+// 9 2 int
+
+struct Source {
+    int id = 7
+    string name
+}
+
+generic BuildMirror<T: struct> {
+    emit "struct Snapshot {\n"
+    emit reflect<T>.fields
+    emit "\n}\n"
+    emit "int snapshot_id(Snapshot value) {\n"
+    emit "    return value.", reflect<T>.field_name[0], "\n"
+    emit "}\n"
+    emit "int snapshot_fields() {\n"
+    emit "    return ", reflect<T>.field_count, "\n"
+    emit "}\n"
+    emit "string snapshot_first_type() {\n"
+    emit "    return \"", reflect<T>.structure.field[0].type.typename, "\"\n"
+    emit "}\n"
+}
+
+BuildMirror<Source>
+
+int main() {
+    Snapshot value = {9, "name"}
+    output(snapshot_id(value), " ", snapshot_fields(), " ", snapshot_first_type(), "\n")
+    return 0
+}

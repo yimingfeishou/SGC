@@ -1,0 +1,36 @@
+// lang__type__pass__010.glt
+// expect output
+// 41 40 42 4 104
+// 31 31
+
+typealias int(int, int)* = binary_callable
+
+generic Profile<T> {
+    int category_mask() {
+        int result = 0
+        if (T.is_integer) result += 1
+        if (T.is_floating_point) result += 2
+        if (T.is_special) result += 4
+        if (T.is_scalar) result += 8
+        if (T.is_aggregate) result += 16
+        if (T.is_trivial) result += 32
+        if (T.is_pointer) result += 64
+        return result
+    }
+
+    int trivial_operations() {
+        int result = 0
+        if (T.is_trivially_construct) result += 1
+        if (T.is_trivially_destruct) result += 2
+        if (T.is_trivially_copy) result += 4
+        if (T.is_trivially_move) result += 8
+        if (T.is_trivially_assign) result += 16
+        return result
+    }
+}
+
+int main() {
+    output(Profile<int>.category_mask(), " ", Profile<bool>.category_mask(), " ", Profile<float>.category_mask(), " ", Profile<string>.category_mask(), " ", Profile<binary_callable>.category_mask(), "\n")
+    output(Profile<int>.trivial_operations(), " ", Profile<binary_callable>.trivial_operations())
+    return 0
+}

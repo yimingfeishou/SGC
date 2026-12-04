@@ -1,7 +1,7 @@
 // lang__generics__pass__034.glt
 // expect output
 
-generics Box<T> {
+generic Box<T> {
     struct Example {
         T value
     }
