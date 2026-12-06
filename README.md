@@ -27,8 +27,6 @@ Compiling this project requires a compiler that supports the C++20 standard or a
 ```text
 sgc --compile --input "file.glt" --output "program.exe"
 sgc --compile --input "file.glt" --output "program.exe" --optimization-level <0-4>
-sgc --compile --input "file.glt" --output "program.exe" -OL <0-4>
-sgc --compile --input "file.glt" --output "program.exe" -DS <0-2>
 sgc --compile --input "file.glt" --output "program.exe" --debug
 sgc --compile --input "file.glt" --output "program.exe" --release
 sgc --help
@@ -88,8 +86,6 @@ SGC 是一个全新语言 Gallt 编译器前端。后端复用 LLVM 的 clang/ll
 ```text
 sgc --compile --input "file.glt" --output "program.exe"
 sgc --compile --input "file.glt" --output "program.exe" --optimization-level <0-4>
-sgc --compile --input "file.glt" --output "program.exe" -OL <0-4>
-sgc --compile --input "file.glt" --output "program.exe" -DS <0-2>
 sgc --compile --input "file.glt" --output "program.exe" --debug
 sgc --compile --input "file.glt" --output "program.exe" --release
 sgc --help
