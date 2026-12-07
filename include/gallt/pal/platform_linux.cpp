@@ -61,7 +61,9 @@ namespace pal {
             for (const char* env : { "SGC_LLVM_BIN", "LLVM_BIN" }) {
                 std::string dir = environment_variable(env);
                 if (dir.empty()) { continue; }
-                if (file_exists(dir)) { dir = parent_path(dir); }
+                if (!directory_exists(dir) && file_exists(dir)) {
+                    dir = parent_path(dir);
+                }
                 std::string candidate = join_path(dir, tool_name);
                 if (is_executable_file(candidate)) { return candidate; }
             }
