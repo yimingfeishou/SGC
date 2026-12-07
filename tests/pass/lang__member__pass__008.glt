@@ -3,7 +3,7 @@
 // 03
 
 struct Inner {
-    int v
+    int v = 0
 }
 
 struct Outer {

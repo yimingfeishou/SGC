@@ -1,0 +1,34 @@
+// integ__lifecycle__pass__004.glt
+// expect exit 0
+
+int fib(int n) {
+    if (n < 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+int add(int left, int right) {
+    return left + right
+}
+
+int main() {
+    int value = 42
+    int* pointer = &value
+    if (*pointer != 42) { return 1 }
+    int* array = heap(int, 100)
+    if (array == null) { return 2 }
+    for (int i = 0; i < 100; i++) { array[i] = i * 3 }
+    lint sum = 0l
+    int* cursor = array
+    int* end = array + 100
+    while (cursor < end) {
+        sum = sum + cast<lint>(*cursor)
+        cursor++
+    }
+    free(array)
+    if (sum != 14850l) { return 3 }
+    int (int)* recursive = &fib
+    int (int, int)* binary = &add
+    if (recursive(20) != 6765) { return 4 }
+    if (binary(2, 3) != 5) { return 5 }
+    return 0
+}

@@ -1,0 +1,32 @@
+// sl__str_parse__pass__004.glt
+// expect exit 0
+
+guide "common.glt"
+access namespace sl
+
+int main() {
+    if (!string_equals(int_to_string(0), "0")) { return 1 }
+    if (!string_equals(int_to_string(2147483647), "2147483647")) { return 2 }
+    if (!string_equals(int_to_string(-2147483648), "-2147483648")) { return 3 }
+    if (!string_equals(lint_to_string(9223372036854775807l), "9223372036854775807")) { return 4 }
+    if (!string_equals(uint_to_string(4294967295u), "4294967295")) { return 5 }
+    if (!string_equals(luint_to_string(18446744073709551615lu), "18446744073709551615")) { return 6 }
+    if (!string_equals(double_to_string(3.14159, 2), "3.14")) { return 7 }
+    if (!string_equals(double_to_string(2.5), "2.500000")) { return 8 }
+    if (!string_equals(double_to_string(-0.25, 4), "-0.2500")) { return 9 }
+    if (!string_equals(double_to_string(9.9999999, 6), "10.000000")) { return 10 }
+    if (!string_equals(bool_to_string(true), "true")) { return 11 }
+    if (!string_equals(bool_to_string(false), "false")) { return 12 }
+    int parsed_int = 0
+    if (!parse_int(int_to_string(-123456), &parsed_int) || parsed_int != -123456) { return 13 }
+    lint parsed_lint = 0l
+    if (!parse_lint(lint_to_string(-9223372036854775807l), &parsed_lint)) { return 14 }
+    if (parsed_lint != -9223372036854775807l) { return 15 }
+    uint parsed_uint = 0u
+    if (!parse_uint(uint_to_string(4294967295u), &parsed_uint)) { return 16 }
+    if (parsed_uint != 4294967295u) { return 17 }
+    double parsed_double = 0.0
+    if (!parse_double(double_to_string(-12.5, 3), &parsed_double)) { return 18 }
+    if (parsed_double != -12.5) { return 19 }
+    return 0
+}

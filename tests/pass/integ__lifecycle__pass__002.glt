@@ -1,0 +1,23 @@
+// integ__lifecycle__pass__002.glt
+// expect exit 0
+
+int main() {
+    int hex = 0xFF
+    int octal = 017
+    lint large = 9223372036854775807l
+    uint unsigned_value = 4294967295u
+    double real = 2.718281828
+    char letter = 'A'
+    string text = "hello"
+    int sum = hex + octal + cast<int>(large % 100l)
+    sum = sum + cast<int>(unsigned_value % 100u)
+    sum = sum + cast<int>(real) + cast<int>(letter) + builtin::strlen(text)
+    if (sum <= 0) { return 1 }
+    lint loop_sum = 0l
+    for (int i = 0; i < 1000; i++) {
+        if (i % 2 == 0) { loop_sum = loop_sum + 1l }
+        else { loop_sum = loop_sum + 2l }
+    }
+    if (loop_sum != 1500l) { return 2 }
+    return 0
+}

@@ -90,6 +90,69 @@ namespace gallt {
         }
     }
 
+    bool CodeGenerator::type_is_trivial(const AST::Type& type) const {
+        auto definition = [this](const AST::Type& candidate) {
+            return lookup_struct_definition(candidate);
+        };
+
+        return lifecycle_transfer::is_trivial_operation(type,
+                lifecycle_transfer::TrivialOperation::Construct,
+                definition) &&
+            lifecycle_transfer::is_trivial_operation(type,
+                lifecycle_transfer::TrivialOperation::Destruct,
+                definition) &&
+            lifecycle_transfer::is_trivial_operation(type,
+                lifecycle_transfer::TrivialOperation::Copy,
+                definition) &&
+            lifecycle_transfer::is_trivial_operation(type,
+                lifecycle_transfer::TrivialOperation::Move,
+                definition) &&
+            lifecycle_transfer::is_trivial_operation(type,
+                lifecycle_transfer::TrivialOperation::Assign,
+                definition);
+    }
+
+    bool CodeGenerator::type_has_observable_transfer(
+        const AST::Type& type) const {
+        if (type.kind == TypeKind::Array && type.element_type) {
+            return type_has_observable_transfer(*type.element_type);
+        }
+        if (type.kind != TypeKind::Struct) { return false; }
+
+        const AST::StructDefinition* def = lookup_struct_definition(type);
+        if (def == nullptr) { return false; }
+        if (!def->destructor_name.empty() ||
+            !def->copy_constructor_name.empty() ||
+            !def->move_constructor_name.empty() ||
+            !def->copy_assignment_name.empty() ||
+            !def->move_assignment_name.empty()) {
+            return true;
+        }
+        for (const auto& member : def->members) {
+            if (type_has_observable_transfer(member.type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool CodeGenerator::type_contains_pointer(const AST::Type& type) const {
+        if (type.kind == TypeKind::Pointer) { return true; }
+        if (type.kind == TypeKind::Array && type.element_type) {
+            return type_contains_pointer(*type.element_type);
+        }
+        if (type.kind != TypeKind::Struct) { return false; }
+
+        const AST::StructDefinition* def = lookup_struct_definition(type);
+        if (def == nullptr) { return false; }
+        for (const auto& member : def->members) {
+            if (type_contains_pointer(member.type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool CodeGenerator::deep_copyable_pointee(const AST::Type& pointer_type) const {
         if (pointer_type.kind != TypeKind::Pointer || !pointer_type.pointee_type) { return false; }
         const AST::Type& pointee = *pointer_type.pointee_type;
@@ -107,10 +170,19 @@ namespace gallt {
 
     void CodeGenerator::emit_memberwise_copy(const AST::Type& type, const std::string& dst,
         const std::string& src, bool is_assignment) {
+        if ((type.kind == TypeKind::Struct || type.kind == TypeKind::Array) &&
+            type_is_trivial(type)) {
+            emit_shallow_copy(type, dst, src);
+            return;
+        }
+
         require_lifecycle_functions(type);
 
         if (type.kind == TypeKind::String) {
-            emit_line("call void @gallt_string_assign(ptr " + dst + ", ptr " + src + ")");
+            emit_line("call void " +
+                std::string(is_assignment ? "@gallt_string_assign"
+                                          : "@gallt_string_copy") +
+                "(ptr " + dst + ", ptr " + src + ")");
             return;
         }
 
@@ -172,9 +244,21 @@ namespace gallt {
 
     void CodeGenerator::emit_memberwise_move(const AST::Type& type, const std::string& dst,
         const std::string& src, bool is_assignment) {
+        if ((type.kind == TypeKind::Struct || type.kind == TypeKind::Array) &&
+            type_is_trivial(type) && !type_contains_pointer(type)) {
+            emit_shallow_copy(type, dst, src);
+            return;
+        }
+
         require_lifecycle_functions(type);
 
         if (type.kind == TypeKind::String) {
+            if (!is_assignment) {
+                emit_line("call void @gallt_string_move(ptr " + dst + ", ptr " +
+                    src + ")");
+                return;
+            }
+
             emit_line("call void @gallt_string_destroy(ptr " + dst + ")");
             std::string value = new_temp("mv_string");
             emit_line(value + " = load %struct.gallt.string, ptr " + src);
@@ -425,7 +509,6 @@ namespace gallt {
         if (source.empty()) { return std::string(); }
 
         std::string storage = emit_alloca(llvm_type(type), "paramvalue");
-        emit_line("store " + llvm_type(type) + " zeroinitializer, ptr " + storage);
 
         if (move) {
             emit_memberwise_move(type, storage, source, false);
@@ -517,6 +600,15 @@ namespace gallt {
             }
         }
         const bool is_move = lifecycle_transfer::is_move_source(expr);
+
+        if (is_struct_returning_call(source_expr) &&
+            !type_has_observable_transfer(type)) {
+            pending_sret_destination_ = sret;
+            ExprValue value = gen_expr(source_expr);
+            pending_sret_destination_.clear();
+            (void)value;
+            return;
+        }
 
         AST::Type source_type;
         std::string source_address = operand_address(source_expr, &source_type);

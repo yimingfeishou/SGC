@@ -20,7 +20,7 @@ namespace gallt {
             { ErrorCode::BinaryOperatorTypeMismatch, "binary operator '[operator]' operand type mismatch: '[type1]' and '[type2]' are not supported" },
             { ErrorCode::UnaryOperatorTypeMismatch, "unary operator '[operator]' operand type '[type]' is not supported" },
             { ErrorCode::FunctionReturnTypeMismatch, "function return type mismatch: declared '[type]', returned '[type2]'" },
-            { ErrorCode::MissingReturnStatement, "non-void function '[function]' is missing a return statement" },
+            { ErrorCode::MissingReturnStatement, "non-void compile-time function expression '[function]' is missing a return statement" },
             { ErrorCode::VoidFunctionReturnsValue, "void function '[function]' cannot return a value" },
             { ErrorCode::UndefinedFunction, "function '[function]' is undefined" },
             { ErrorCode::RedefinedFunction, "redefinition of function '[function]'" },

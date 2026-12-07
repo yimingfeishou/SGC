@@ -2,6 +2,8 @@
 // expect output
 // alpha beta gamma delta epsilon
 
+guide "../support/zero_memory.glt"
+
 generic Mover<T: string> {
     struct Buffer {
         T* data
@@ -44,6 +46,8 @@ int main() {
     if (a.data == null || b.data == null) {
         return 4
     }
+    zero_memory(cast<void*>(a.data), size(string) * 3)
+    zero_memory(cast<void*>(b.data), size(string) * 3)
     a.data[0] = "alpha"
     a.data[1] = "beta gamma delta"
     a.data[2] = "epsilon"

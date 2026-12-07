@@ -1,0 +1,19 @@
+// lang__lifecycle__pass__050.glt
+// expect output
+// 1
+
+namespace n {
+    struct S {
+        int value
+
+        constructor () {
+            value = 1
+        }
+    }
+}
+
+int main() {
+    n::S value
+    output(value.value)
+    return 0
+}

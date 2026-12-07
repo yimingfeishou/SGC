@@ -1,0 +1,11 @@
+// ub__return__error__001.glt
+// expect exit 0
+
+int fn() {
+    int x = 1
+}
+
+int main() {
+    fn()
+    return 0
+}

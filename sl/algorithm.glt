@@ -45,6 +45,18 @@ addition namespace sl {
         }
     }
 
+    // Reports whether a `range` has the base traversal callbacks and the
+    // optional element callbacks required by an algorithm.
+    bool __iterator_range_ready(iterator_interface* range, bool needs_read, bool needs_write) {
+        return range != null && range->seek != null && range->valid != null && range->next != null && (!needs_read || range->read != null) && (!needs_write || range->write != null)
+    }
+
+    // Reports whether a `range` can be reversed through `swap` or the
+    // read/write fallback.
+    bool __iterator_reversible_range_ready(iterator_interface* range) {
+        return __iterator_range_ready(range, false, false) && range->reversible && (range->swap != null || (range->read != null && range->write != null))
+    }
+
     // Adapts dynamic-array iterators to the common `range` interface with
     // random access, writable elements, and `reversible` traversal.
     generic dynamic_array_range_generic<T> {
@@ -189,7 +201,7 @@ addition namespace sl {
         // Returns the relative `index` of the first element for which `compare`
         // reports equality, or -1 when the `range` is invalid or unmatched.
         int find(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || compare == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || size <= 0) {
                 return -1
             }
             range->seek(range->context, range->start)
@@ -209,7 +221,7 @@ addition namespace sl {
         // valid
         // element satisfies it.
         int find_if(iterator_interface* range, int size, bool pred(T)*) {
-            if (range == null || pred == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || pred == null || size <= 0) {
                 return -1
             }
             range->seek(range->context, range->start)
@@ -228,7 +240,7 @@ addition namespace sl {
         // Returns the last matching relative `index`. The most recent match is
         // retained if traversal becomes invalid before completion.
         int find_last(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || compare == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || size <= 0) {
                 return -1
             }
             range->seek(range->context, range->start)
@@ -261,7 +273,7 @@ addition namespace sl {
         // the
         // target. An empty `range` produces zero.
         int lower_bound(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || compare == null || !range->random_access) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || !range->random_access) {
                 return -1
             }
             if (size <= 0) {
@@ -283,7 +295,7 @@ addition namespace sl {
         // Returns the first `index` whose element compares greater than the
         // target. An empty `range` produces zero.
         int upper_bound(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || compare == null || !range->random_access) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || !range->random_access) {
                 return -1
             }
             if (size <= 0) {
@@ -305,7 +317,7 @@ addition namespace sl {
         // Returns an `index` of an equal element, or -1 when no match exists.
         // The implementation preserves the first matching lower-bound `result`.
         int binary_search(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (size <= 0 || range == null || compare == null || !range->random_access) {
+            if (size <= 0 || !__iterator_range_ready(range, true, false) || compare == null || !range->random_access) {
                 return -1
             }
             int low = 0
@@ -332,7 +344,7 @@ addition namespace sl {
             if (first == null || last == null) {
                 return false
             }
-            if (range == null || compare == null || !range->random_access) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || !range->random_access) {
                 return false
             }
             if (size <= 0) {
@@ -362,7 +374,7 @@ addition namespace sl {
 
         // Counts elements for which `compare` reports equality with `value`.
         int count_value(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || compare == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || size <= 0) {
                 return 0
             }
             range->seek(range->context, range->start)
@@ -381,7 +393,7 @@ addition namespace sl {
 
         // Counts elements accepted by the supplied predicate.
         int count_if(iterator_interface* range, int size, bool pred(T)*) {
-            if (range == null || pred == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || pred == null || size <= 0) {
                 return 0
             }
             range->seek(range->context, range->start)
@@ -407,7 +419,7 @@ addition namespace sl {
             if (size <= 0) {
                 return true
             }
-            if (range == null) {
+            if (!__iterator_range_ready(range, true, false)) {
                 return false
             }
             range->seek(range->context, range->start)
@@ -425,7 +437,7 @@ addition namespace sl {
 
         // Reports whether at least one valid element is accepted by `pred`.
         bool any_of(iterator_interface* range, int size, bool pred(T)*) {
-            if (pred == null || size <= 0 || range == null) {
+            if (pred == null || size <= 0 || !__iterator_range_ready(range, true, false)) {
                 return false
             }
             range->seek(range->context, range->start)
@@ -451,7 +463,7 @@ addition namespace sl {
             if (size <= 0) {
                 return true
             }
-            if (range == null) {
+            if (!__iterator_range_ready(range, true, false)) {
                 return false
             }
             range->seek(range->context, range->start)
@@ -473,7 +485,7 @@ addition namespace sl {
         // Copies from the beginning until either `range` ends or an operation
         // fails, returning the number of successful writes.
         int copy_range(iterator_interface* dst, int dst_size, iterator_interface* src, int src_size) {
-            if (dst == null || src == null || dst_size <= 0 || src_size <= 0) {
+            if (!__iterator_range_ready(dst, false, true) || !__iterator_range_ready(src, true, false) || dst_size <= 0 || src_size <= 0) {
                 return 0
             }
             int count = dst_size
@@ -502,7 +514,7 @@ addition namespace sl {
         // Copies from the end toward the beginning to support overlapping
         // destinations. Any positioning or `write` failure returns -1.
         int copy_range_backward(iterator_interface* dst, int dst_size, iterator_interface* src, int src_size) {
-            if (dst == null || src == null || dst_size <= 0 || src_size <= 0) {
+            if (!__iterator_range_ready(dst, false, true) || !__iterator_range_ready(src, true, false) || dst_size <= 0 || src_size <= 0) {
                 return 0
             }
             int count = dst_size
@@ -528,7 +540,7 @@ addition namespace sl {
 
         // Writes `value` to each valid element in the logical `range`.
         void fill(iterator_interface* range, int size, T value) {
-            if (range == null || size <= 0) {
+            if (!__iterator_range_ready(range, false, true) || size <= 0) {
                 return
             }
             range->seek(range->context, range->start)
@@ -547,7 +559,7 @@ addition namespace sl {
         // boundary or
         // on the first invalid callback `result`.
         void fill_n(iterator_interface* range, int size, int count, T value) {
-            if (range == null || size <= 0 || count <= 0) {
+            if (!__iterator_range_ready(range, false, true) || size <= 0 || count <= 0) {
                 return
             }
             int limit = size
@@ -573,7 +585,7 @@ addition namespace sl {
         // Replaces each valid element with `fn`(element) until traversal
         // ends.
         void transform(iterator_interface* range, int size, T fn(T)*) {
-            if (range == null || fn == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, true) || fn == null || size <= 0) {
                 return
             }
             range->seek(range->context, range->start)
@@ -597,7 +609,7 @@ addition namespace sl {
         // the
         // number of successful writes.
         int transform_to(iterator_interface* dst, int dst_size, iterator_interface* src, int src_size, T fn(T)*) {
-            if (dst == null || src == null || fn == null || dst_size <= 0 || src_size <= 0) {
+            if (!__iterator_range_ready(dst, false, true) || !__iterator_range_ready(src, true, false) || fn == null || dst_size <= 0 || src_size <= 0) {
                 return 0
             }
             int count = dst_size
@@ -669,7 +681,7 @@ addition namespace sl {
 
         // Reverses a `reversible` logical `range` in place.
         void reverse(iterator_interface* range, int size) {
-            if (range == null || !range->reversible || size <= 1) {
+            if (!__iterator_reversible_range_ready(range) || size <= 1) {
                 return
             }
             __reverse_section(range, 0, size)
@@ -679,7 +691,7 @@ addition namespace sl {
         // a
         // non-reversible `range` are rejected.
         bool rotate(iterator_interface* range, int size, int middle) {
-            if (range == null || !range->reversible) {
+            if (!__iterator_reversible_range_ready(range)) {
                 return false
             }
             if (size < 0 || middle < 0 || middle > size) {
@@ -697,7 +709,7 @@ addition namespace sl {
         // Replaces matching elements and returns the number of successful
         // writes.
         int replace(iterator_interface* range, int size, T old_value, T new_value, int compare(T, T)*) {
-            if (range == null || compare == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, true) || compare == null || size <= 0) {
                 return 0
             }
             range->seek(range->context, range->start)
@@ -721,7 +733,7 @@ addition namespace sl {
         // Compacts non-matching elements toward the front and returns the new
         // logical length. A `null` comparator leaves the `range` unchanged.
         int remove_value(iterator_interface* range, int size, T value, int compare(T, T)*) {
-            if (range == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, true) || size <= 0) {
                 return 0
             }
             if (compare == null) {
@@ -761,7 +773,7 @@ addition namespace sl {
         // Stores the minimum valid element selected by `compare`. An invalid
         // first element prevents any `result` from being written.
         bool min_value(iterator_interface* range, int size, int compare(T, T)*, T* out) {
-            if (range == null || compare == null || out == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || out == null || size <= 0) {
                 return false
             }
             range->seek(range->context, range->start)
@@ -787,7 +799,7 @@ addition namespace sl {
         // Stores the maximum valid element selected by `compare`. An invalid
         // first element prevents any `result` from being written.
         bool max_value(iterator_interface* range, int size, int compare(T, T)*, T* out) {
-            if (range == null || compare == null || out == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || compare == null || out == null || size <= 0) {
                 return false
             }
             range->seek(range->context, range->start)
@@ -814,7 +826,7 @@ addition namespace sl {
         // as the
         // initial accumulator and returning it unchanged for an empty `range`.
         T accumulate(iterator_interface* range, int size, T init, T fn(T, T)*) {
-            if (range == null || fn == null || size <= 0) {
+            if (!__iterator_range_ready(range, true, false) || fn == null || size <= 0) {
                 return init
             }
             range->seek(range->context, range->start)

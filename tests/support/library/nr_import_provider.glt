@@ -1,8 +1,3 @@
-// Provider library for the --no-runtime / -NR import test.
-// Build with: sgc --compile --input nr_import_provider.glt --output nr_import_provider.lib -NR
-// The library owns a global, a struct type and text helpers, so importing it
-// exercises the symbol classes that used to collide with the importing program.
-
 struct Packet {
     int id
     int weight

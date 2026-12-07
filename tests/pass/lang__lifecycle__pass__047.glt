@@ -1,0 +1,19 @@
+// lang__lifecycle__pass__047.glt
+// expect output
+// 0 5
+
+struct Sample {
+    int value
+
+    copy_constructor (Sample* other) {
+        value = other->value
+        other->value = 0
+    }
+}
+
+int main() {
+    Sample first = {5}
+    Sample second = copy(first)
+    output(first.value, " ", second.value)
+    return 0
+}

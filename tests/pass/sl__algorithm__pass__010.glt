@@ -1,0 +1,81 @@
+// sl__algorithm__pass__010.glt
+// expect output
+// -1 -1 -1 -1 -1 -1 false
+// 0 0 false false false
+// 0 0 0 false 0 0
+// false false 7 13 11 12
+
+guide "algorithm.glt"
+guide "generic.glt"
+access namespace sl
+
+int compare_int(int left, int right) {
+    if (left < right) {
+        return -1
+    }
+    if (left > right) {
+        return 1
+    }
+    return 0
+}
+
+bool positive(int value) {
+    return value > 0
+}
+
+int add_int(int left, int right) {
+    return left + right
+}
+
+int increment(int value) {
+    return value + 1
+}
+
+int main() {
+    find_generic<int>
+    binary_search_generic<int>
+    count_generic<int>
+    copy_range_generic<int>
+    transform_generic<int>
+    min_value_generic<int>
+
+    iterator_interface incomplete
+    int first = 11
+    int last = 12
+    int output_value = 13
+
+    int copied = copy_range(&incomplete, 1, &incomplete, 1)
+    int copied_backward = copy_range_backward(&incomplete, 1, &incomplete, 1)
+    int transformed = transform_to(&incomplete, 1, &incomplete, 1, &increment)
+    fill(&incomplete, 1, 9)
+    fill_n(&incomplete, 1, 1, 9)
+    transform(&incomplete, 1, &increment)
+    reverse(&incomplete, 2)
+    bool rotated = rotate(&incomplete, 2, 1)
+    int replaced = replace(&incomplete, 1, 0, 1, &compare_int)
+    int removed = remove_value(&incomplete, 1, 0, &compare_int)
+    bool has_minimum = min_value(&incomplete, 1, &compare_int, &output_value)
+    bool has_maximum = max_value(&incomplete, 1, &compare_int, &output_value)
+    int total = accumulate(&incomplete, 1, 7, &add_int)
+
+    output(find(&incomplete, 1, 0, &compare_int), " ")
+    output(find_if(&incomplete, 1, &positive), " ")
+    output(find_last(&incomplete, 1, 0, &compare_int), " ")
+    output(lower_bound(&incomplete, 1, 0, &compare_int), " ")
+    output(upper_bound(&incomplete, 1, 0, &compare_int), " ")
+    output(binary_search(&incomplete, 1, 0, &compare_int), " ")
+    output(equal_range(&incomplete, 1, 0, &compare_int, &first, &last), "\n")
+
+    output(count_value(&incomplete, 1, 0, &compare_int), " ")
+    output(count_if(&incomplete, 1, &positive), " ")
+    output(all_of(&incomplete, 1, &positive), " ")
+    output(any_of(&incomplete, 1, &positive), " ")
+    output(none_of(&incomplete, 1, &positive), "\n")
+
+    output(copied, " ", copied_backward, " ", transformed, " ")
+    output(rotated, " ", replaced, " ", removed, "\n")
+
+    output(has_minimum, " ", has_maximum, " ", total, " ")
+    output(output_value, " ", first, " ", last)
+    return 0
+}

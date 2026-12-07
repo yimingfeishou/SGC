@@ -1,0 +1,29 @@
+@if (is_defined("WINDOWS_PLATFORM"))
+extern void* __acrt_iob_func from libucrt (int index)
+extern int fputs from libucrt (string text, void* stream)
+@endif
+
+void ucrt_write(string text) {
+    @if (is_defined("WINDOWS_PLATFORM"))
+    fputs(text, __acrt_iob_func(1))
+    @else
+    output(text)
+    @endif
+}
+
+void ucrt_write(string format, luint value) {
+    int marker = builtin::strfind(format, "%")
+    if (marker < 0) {
+        ucrt_write(format)
+        return
+    }
+
+    int spec_length = 2
+    if (marker + 2 < builtin::strlen(format) && builtin::strcharat(format, marker + 1) == 'l') {
+        spec_length = 3
+    }
+
+    string prefix = builtin::strsubstr(format, 0, marker)
+    string suffix = builtin::strsubstr(format, marker + spec_length, builtin::strlen(format) - marker - spec_length)
+    output(prefix, value, suffix)
+}

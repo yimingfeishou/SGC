@@ -1,0 +1,27 @@
+// sl__rand__pass__004.glt
+// expect exit 0
+
+guide "math.glt"
+access namespace sl
+
+int main() {
+    srand(7lu)
+    int values[6] = {1, 2, 3, 4, 5, 6}
+    shuffle_generic<int>
+    shuffle(values, 6)
+    int total = 0
+    bool seen[7] = {false, false, false, false, false, false, false}
+    for (int i = 0; i < 6; i++) {
+        total = total + values[i]
+        seen[values[i]] = true
+    }
+    if (total != 21) { return 1 }
+    for (int i = 1; i <= 6; i++) {
+        if (!seen[i]) { return 2 }
+    }
+    int single[1] = {9}
+    shuffle(single, 1)
+    if (single[0] != 9) { return 3 }
+    shuffle(single, 0)
+    return 0
+}

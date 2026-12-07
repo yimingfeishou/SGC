@@ -4,6 +4,7 @@
 #include "type_checker_detail.hpp"
 #include "../parser/ast_visitor.hpp"
 #include "constant_folding.hpp"
+#include "lifecycle_transfer.hpp"
 #include "../lexer/lexer.hpp"
 #include "../parser/parser.hpp"
 #include <algorithm>
@@ -355,101 +356,10 @@ namespace gallt {
             }
             return false;
         };
-        enum class TrivialOperation {
-            Construct,
-            Destruct,
-            Copy,
-            Move,
-            Assign
-        };
-        auto has_special_member = [&](const AST::StructDefinition* definition,
-            AST::SpecialMemberFunction::Kind kind) {
-            for (const auto& member : definition->special_members) {
-                if (member != nullptr && member->kind == kind) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        std::unordered_set<const AST::StructDefinition*> active_structs;
-        std::function<bool(const AST::Type&, TrivialOperation)> is_trivially =
-            [&](const AST::Type& candidate, TrivialOperation operation) -> bool {
-            if (candidate.is_scalar()) {
-                return true;
-            }
-            if (candidate.kind == TypeKind::Function) { return false; }
-            if (candidate.kind == TypeKind::File) { return true; }
-            if (candidate.kind == TypeKind::Array) {
-                return candidate.element_type &&
-                    is_trivially(*candidate.element_type, operation);
-            }
-            if (candidate.kind != TypeKind::Struct) { return false; }
-            const AST::StructDefinition* definition =
-                struct_definition(candidate);
-            if (definition == nullptr) {
-                return false;
-            }
-            switch (operation) {
-            case TrivialOperation::Construct:
-                if (definition->no_ctor ||
-                    is_constructed(candidate) ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::Constructor)) {
-                    return false;
-                }
-                for (const auto& member : definition->members) {
-                    if (member.initializer != nullptr) {
-                        return false;
-                    }
-                }
-                break;
-            case TrivialOperation::Destruct:
-                if (definition->no_dtor ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::Destructor)) {
-                    return false;
-                }
-                break;
-            case TrivialOperation::Copy:
-                if (definition->no_copy ||
-                    definition->no_copy_ctor ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::CopyConstructor)) {
-                    return false;
-                }
-                break;
-            case TrivialOperation::Move:
-                if (definition->no_move ||
-                    definition->no_move_ctor ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::MoveConstructor)) {
-                    return false;
-                }
-                break;
-            case TrivialOperation::Assign:
-                if (definition->no_copy ||
-                    definition->no_copy_assign ||
-                    definition->no_move ||
-                    definition->no_move_assign ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::CopyAssignment) ||
-                    has_special_member(definition,
-                        AST::SpecialMemberFunction::Kind::MoveAssignment)) {
-                    return false;
-                }
-                break;
-            }
-            if (!active_structs.insert(definition).second) {
-                return false;
-            }
-            for (const auto& member : definition->members) {
-                if (!is_trivially(member.type, operation)) {
-                    active_structs.erase(definition);
-                    return false;
-                }
-            }
-            active_structs.erase(definition);
-            return true;
+        auto is_trivially = [&](const AST::Type& candidate,
+            lifecycle_transfer::TrivialOperation operation) {
+            return lifecycle_transfer::is_trivial_operation(candidate,
+                operation, struct_definition);
         };
 
         if (property == "is_integer") {
@@ -503,31 +413,41 @@ namespace gallt {
             return true;
         }
         if (property == "is_trivially_construct") {
-            out = is_trivially(type, TrivialOperation::Construct);
+            out = is_trivially(type,
+                lifecycle_transfer::TrivialOperation::Construct);
             return true;
         }
         if (property == "is_trivially_destruct") {
-            out = is_trivially(type, TrivialOperation::Destruct);
+            out = is_trivially(type,
+                lifecycle_transfer::TrivialOperation::Destruct);
             return true;
         }
         if (property == "is_trivially_copy") {
-            out = is_trivially(type, TrivialOperation::Copy);
+            out = is_trivially(type,
+                lifecycle_transfer::TrivialOperation::Copy);
             return true;
         }
         if (property == "is_trivially_move") {
-            out = is_trivially(type, TrivialOperation::Move);
+            out = is_trivially(type,
+                lifecycle_transfer::TrivialOperation::Move);
             return true;
         }
         if (property == "is_trivially_assign") {
-            out = is_trivially(type, TrivialOperation::Assign);
+            out = is_trivially(type,
+                lifecycle_transfer::TrivialOperation::Assign);
             return true;
         }
         if (property == "is_trivial") {
-            out = is_trivially(type, TrivialOperation::Construct) &&
-                is_trivially(type, TrivialOperation::Destruct) &&
-                is_trivially(type, TrivialOperation::Copy) &&
-                is_trivially(type, TrivialOperation::Move) &&
-                is_trivially(type, TrivialOperation::Assign);
+            out = is_trivially(type,
+                    lifecycle_transfer::TrivialOperation::Construct) &&
+                is_trivially(type,
+                    lifecycle_transfer::TrivialOperation::Destruct) &&
+                is_trivially(type,
+                    lifecycle_transfer::TrivialOperation::Copy) &&
+                is_trivially(type,
+                    lifecycle_transfer::TrivialOperation::Move) &&
+                is_trivially(type,
+                    lifecycle_transfer::TrivialOperation::Assign);
             return true;
         }
         return false;

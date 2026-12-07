@@ -1,8 +1,3 @@
-// Provider library for the --gallt-abi / -GA test.
-// Build with: sgc --compile --input gallt_abi_provider.glt --output gallt_abi_provider.lib -NR
-// Interface shapes: scalars, small struct return, struct parameter,
-// string parameter (by value) and string return.
-
 struct Pair {
     int first
     int second

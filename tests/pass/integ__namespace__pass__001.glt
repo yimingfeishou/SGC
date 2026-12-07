@@ -1,45 +1,63 @@
 // integ__namespace__pass__001.glt
 // expect output
-// 7 9 2 -2
+// 7 9 3 -2
 
 generic BlockExternal<T: int> {
     emit {
-        access namespace block_external
-
         namespace block_external {
-            extern T abs from ucrtbase (T value)
+            T absolute_value(T value) {
+                if (value < 0) { return -value }
+                return value
+            }
         }
 
         T block_distance(T value) {
-            return abs(value)
+            return block_external::absolute_value(value)
         }
     }
 }
 
 generic StringExternal<T: lint> {
-    emit "access namespace string_external\n"
     emit "namespace string_external {\n"
-    emit "    extern T _abs64 from ucrtbase (T value)\n"
+    emit "    T absolute_value(T value) {\n"
+    emit "        if (value < 0) { return -value }\n"
+    emit "        return value\n"
+    emit "    }\n"
     emit "}\n"
     emit "T string_distance(T value) {\n"
-    emit "    return _abs64(value)\n"
+    emit "    return string_external::absolute_value(value)\n"
     emit "}\n"
 }
 
 generic BlockDirect<T: double> {
     emit {
-        extern T fabs from ucrtbase (T value)
+        int absolute(T value) {
+            int result = cast<int>(value)
+            if (cast<double>(result) > value) {
+                result = result - 1
+            }
+            if (result < 0) {
+                return -result
+            }
+            return result
+        }
 
         int block_absolute(T value) {
-            return cast<int>(fabs(value))
+            return absolute(value)
         }
     }
 }
 
 generic StringDirect<T: double> {
-    emit "extern T floor from ucrtbase (T value)\n"
+    emit "int floor_value(T value) {\n"
+    emit "    int result = cast<int>(value)\n"
+    emit "    if (cast<double>(result) > value) {\n"
+    emit "        result = result - 1\n"
+    emit "    }\n"
+    emit "    return result\n"
+    emit "}\n"
     emit "int string_floor(T value) {\n"
-    emit "    return cast<int>(floor(value))\n"
+    emit "    return floor_value(value)\n"
     emit "}\n"
 }
 

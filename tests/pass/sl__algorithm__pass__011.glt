@@ -1,0 +1,32 @@
+// sl__algorithm__pass__011.glt
+// expect output
+// 3 11 12 13 0
+
+guide "algorithm.glt"
+guide "generic.glt"
+access namespace sl
+
+int add_ten(int value) {
+    return value + 10
+}
+
+int main() {
+    dynamic_array_generic<int>
+    dynamic_array_range_generic<int>
+    transform_generic<int>
+    dynamic_array source = dynamic_array(3)
+    push(&source, 1)
+    push(&source, 2)
+    push(&source, 3)
+    dynamic_array target = dynamic_array(4)
+    push(&target, 0)
+    push(&target, 0)
+    push(&target, 0)
+    push(&target, 0)
+    iterator source_iterator = begin(&source)
+    iterator target_iterator = begin(&target)
+    iterator_interface source_range = make_dynamic_range(&source_iterator)
+    iterator_interface target_range = make_dynamic_range(&target_iterator)
+    output(transform_to(&target_range, length(&target), &source_range, length(&source), &add_ten), " ", get(&target, 0), " ", get(&target, 1), " ", get(&target, 2), " ", get(&target, 3))
+    return 0
+}

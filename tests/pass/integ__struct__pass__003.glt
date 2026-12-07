@@ -1,0 +1,21 @@
+// integ__struct__pass__003.glt
+// expect exit 0
+
+struct PlainStruct {
+    int a
+    double b
+    char c
+    bool flag
+}
+
+int main() {
+    PlainStruct source = {1, 2.5, 'x', true}
+    PlainStruct copy = source
+    if (copy.a != 1) { return 1 }
+    if (cast<int>(copy.b) != 2) { return 2 }
+    if (copy.c != 'x') { return 3 }
+    if (!copy.flag) { return 4 }
+    copy.a = 9
+    if (source.a != 1) { return 5 }
+    return 0
+}

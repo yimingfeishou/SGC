@@ -1,0 +1,56 @@
+// compiler__diagnostics__error__059.glt
+// expect error ER 0001
+
+int main() {
+    undefined_thing_100
+    undefined_thing_101
+    undefined_thing_102
+    undefined_thing_103
+    undefined_thing_104
+    undefined_thing_105
+    undefined_thing_106
+    undefined_thing_107
+    undefined_thing_108
+    undefined_thing_109
+    undefined_thing_110
+    undefined_thing_111
+    undefined_thing_112
+    undefined_thing_113
+    undefined_thing_114
+    undefined_thing_115
+    undefined_thing_116
+    undefined_thing_117
+    undefined_thing_118
+    undefined_thing_119
+    undefined_thing_120
+    undefined_thing_121
+    undefined_thing_122
+    undefined_thing_123
+    undefined_thing_124
+    undefined_thing_125
+    undefined_thing_126
+    undefined_thing_127
+    undefined_thing_128
+    undefined_thing_129
+    undefined_thing_130
+    undefined_thing_131
+    undefined_thing_132
+    undefined_thing_133
+    undefined_thing_134
+    undefined_thing_135
+    undefined_thing_136
+    undefined_thing_137
+    undefined_thing_138
+    undefined_thing_139
+    undefined_thing_140
+    undefined_thing_141
+    undefined_thing_142
+    undefined_thing_143
+    undefined_thing_144
+    undefined_thing_145
+    undefined_thing_146
+    undefined_thing_147
+    undefined_thing_148
+    undefined_thing_149
+    return 0
+}

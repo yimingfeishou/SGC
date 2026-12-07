@@ -1,0 +1,18 @@
+// lang__lifecycle__error__027.glt
+// expect exit nonzero
+
+namespace n {
+    int helper() {
+        return 1
+    }
+
+    struct S {
+        int v
+    }
+}
+
+int main() {
+    n::S s
+    int result = n::helper()
+    return result
+}

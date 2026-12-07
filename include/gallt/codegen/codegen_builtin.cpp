@@ -59,6 +59,19 @@ namespace gallt {
         return builtin_function_reference(name);
     }
 
+    const AST::FunctionDefinition* CodeGenerator::function_for_reference(
+        const std::string& reference) const {
+        for (const auto& top : program_->top_levels) {
+            auto* function = dynamic_cast<AST::FunctionDefinition*>(top.get());
+            if (function != nullptr &&
+                source_function_symbol(function->name) == reference) {
+                return function;
+            }
+        }
+
+        return nullptr;
+    }
+
     void CodeGenerator::emit_builtin_function_wrappers() {
         auto emit_sret_wrapper = [&](const std::string& name,
                                      const std::string& callee,
@@ -640,8 +653,6 @@ namespace gallt {
         auto emit_string_result = [&](const std::string& callee,
                                       const std::vector<std::string>& operands) {
             std::string slot = emit_alloca(llvm_type(Type::make_string()), "strresult");
-            emit_line("call void @llvm.memset.p0.i64(ptr " + slot +
-                ", i8 0, i64 32, i1 false)");
             std::string text = "call void @" + callee + "(ptr " + slot;
             for (const std::string& operand : operands) {
                 text += ", ptr " + operand;
@@ -702,8 +713,6 @@ namespace gallt {
         if (name == "strsubstr") {
             if (argc != 3) { destroy_temporaries(); return out; }
             std::string slot = emit_alloca(llvm_type(Type::make_string()), "strresult");
-            emit_line("call void @llvm.memset.p0.i64(ptr " + slot +
-                ", i8 0, i64 32, i1 false)");
             emit_line("call void @gallt_string_substr(ptr " + slot + ", ptr " +
                 string_operand(args[0]) + ", i32 " + int_operand(1) + ", i32 " +
                 int_operand(2) + ")");
@@ -776,8 +785,6 @@ namespace gallt {
         if (name == "strsplitget") {
             if (argc != 3) { destroy_temporaries(); return out; }
             std::string slot = emit_alloca(llvm_type(Type::make_string()), "strresult");
-            emit_line("call void @llvm.memset.p0.i64(ptr " + slot +
-                ", i8 0, i64 32, i1 false)");
             emit_line("call void @gallt_string_split_at(ptr " + slot + ", ptr " +
                 string_operand(args[0]) + ", ptr " + string_operand(args[1]) +
                 ", i32 " + int_operand(2) + ")");

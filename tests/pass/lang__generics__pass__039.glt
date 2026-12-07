@@ -9,7 +9,7 @@ generic Box<T> {
 }
 generic Box<int> {
     struct Box {
-        int value
+        int value = 0
     }
 }
 int main() {

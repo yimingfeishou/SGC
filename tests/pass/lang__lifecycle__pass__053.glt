@@ -1,0 +1,47 @@
+// lang__lifecycle__pass__053.glt
+// expect exit 0
+
+struct Buffer {
+    int* data
+    int size
+
+    constructor (int capacity) {
+        size = capacity
+        data = heap(int, capacity)
+    }
+
+    destructor () {
+        if (data != null) {
+            free(data)
+            data = null
+        }
+    }
+
+    copy_constructor (Buffer* other) {
+        size = other->size
+        data = heap(int, size)
+        for (int i = 0; i < size; i++) {
+            data[i] = other->data[i]
+        }
+    }
+
+    move_constructor (Buffer* other) {
+        data = other->data
+        size = other->size
+        other->data = null
+        other->size = 0
+    }
+}
+
+int main() {
+    Buffer source = Buffer(4)
+    source.data[0] = 1
+    Buffer copied = copy(source)
+    if (copied.data[0] != 1) { return 1 }
+    if (copied.data == source.data) { return 2 }
+    Buffer moved = move(source)
+    if (moved.data[0] != 1) { return 3 }
+    if (source.data != null) { return 4 }
+    if (source.size != 0) { return 5 }
+    return 0
+}

@@ -1,0 +1,26 @@
+// integ__lifecycle__pass__008.glt
+// expect exit 0
+
+const int GLOBAL_CONST = 42
+int global_counter = 0
+luint global_state = 123456789lu
+
+namespace bench_ns {
+    int add(int left, int right) {
+        return left + right
+    }
+
+    const int NS_CONST = 100
+}
+
+int main() {
+    if (bench_ns::add(1, 2) != 3) { return 1 }
+    if (bench_ns::NS_CONST != 100) { return 2 }
+    for (int i = 0; i < 1000; i++) {
+        global_counter = global_counter + 1
+        global_state = global_state + 1lu
+    }
+    if (global_counter != 1000) { return 3 }
+    if (GLOBAL_CONST != 42) { return 4 }
+    return global_state == 123457789lu ? 0 : 5
+}

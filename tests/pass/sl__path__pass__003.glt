@@ -1,0 +1,28 @@
+// sl__path__pass__003.glt
+// expect exit 0
+
+guide "common.glt"
+access namespace sl
+
+int main() {
+    char source[6] = {'a', 'b', 'c', 'd', 'e', 'f'}
+    char target[6] = {'0', '0', '0', '0', '0', '0'}
+    mem_copy(target, source, 6)
+    if (target[0] != 'a' || target[5] != 'f') { return 1 }
+    mem_fill(target, 65, 6)
+    if (target[0] != 'A' || target[5] != 'A') { return 2 }
+    mem_fill(target, 66, 2)
+    if (target[0] != 'B' || target[1] != 'B') { return 3 }
+    if (target[2] != 'A') { return 4 }
+    char equal_left[4] = {'a', 'b', 'c', 'd'}
+    char equal_right[4] = {'a', 'b', 'c', 'd'}
+    char greater[4] = {'a', 'b', 'c', 'e'}
+    if (mem_compare(equal_left, equal_right, 4) != 0) { return 5 }
+    if (mem_compare(equal_left, greater, 4) != -1) { return 6 }
+    if (mem_compare(greater, equal_left, 4) != 1) { return 7 }
+    if (mem_compare(equal_left, greater, 0) != 0) { return 8 }
+    char high[1] = {'\x80'}
+    char low[1] = {'z'}
+    if (mem_compare(low, high, 1) != -1) { return 9 }
+    return 0
+}

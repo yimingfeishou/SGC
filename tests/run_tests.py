@@ -31,6 +31,24 @@ COMPILERS = {
 ERROR_RE = re.compile(r"\bER\s*(\d{4})\b", re.IGNORECASE)
 CLIB_RE = re.compile(r'(?m)^\s*clib\s*\(\s*"([^"]+)"\s*\)')
 FILENAME_RE = re.compile(r"^[a-z]+__[a-z0-9_]+__(?:pass|error)__\d{3}\.glt$")
+RUNTIME_LINK_RE = re.compile(
+    r"(?m)^// sgc-runtime-link (static|dynamic|none)$")
+LINKER_RE = re.compile(r"(?m)^// sgc-linker (static|dynamic)$")
+CRT_MODE_RE = re.compile(r"(?m)^// sgc-crt (static|dynamic)$")
+
+
+def llvm_directory() -> Path:
+    if LLVM_BIN.is_file():
+        return LLVM_BIN.parent
+    return LLVM_BIN
+
+
+def llvm_tool(name: str) -> Path | None:
+    candidate = llvm_directory() / name
+    if candidate.is_file():
+        return candidate
+    located = shutil.which(name)
+    return Path(located) if located else None
 
 
 @dataclass
@@ -79,10 +97,79 @@ def ensure_allowed(path: Path) -> None:
 
 def environment() -> dict[str, str]:
     env = os.environ.copy()
-    env["PATH"] = str(LLVM_BIN) + os.pathsep + env.get("PATH", "")
+    env["PATH"] = str(llvm_directory()) + os.pathsep + env.get("PATH", "")
     env["SGC_STDLIB"] = str(STDLIB)
     env["SGC_SL"] = str(STDLIB)
     return env
+
+
+def runtime_library(compiler: Path) -> Path:
+    configured = os.environ.get("SGC_RUNTIME")
+    root = Path(configured) if configured else compiler.parent / "runtime"
+    names = (
+        ("gallt_runtime_windows_x64.dll",)
+        if sys.platform.startswith("win")
+        else ("libgallt_runtime_linux_x64.so",)
+    )
+    for name in names:
+        candidate = root / name
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Gallt runtime library not found under {root}")
+
+
+def deploy_runtime(compiler_name: str, group: str) -> None:
+    source = runtime_library(COMPILERS[compiler_name])
+    destination = RESULTS / compiler_name / group
+    ensure_allowed(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination / source.name)
+
+
+def crt_link_error(exe: Path, expected: str) -> str:
+    tool = llvm_tool(
+        "llvm-readobj.exe" if sys.platform.startswith("win")
+        else "llvm-readobj"
+    )
+    if tool is None:
+        return "llvm-readobj not found"
+    if sys.platform.startswith("win"):
+        argument = "--coff-imports"
+    elif sys.platform.startswith("linux"):
+        argument = "--needed-libs"
+    else:
+        return ""
+    completed = subprocess.run(
+                [str(tool), argument, str(exe)],
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return "failed to inspect executable linkage"
+    output = completed.stdout.decode("utf-8", errors="replace")
+    if sys.platform.startswith("win"):
+        names = {
+            match.group(1).lower()
+            for match in re.finditer(r"(?m)^\s*Name:\s*(\S+)$", output)
+        }
+        dynamic = any(
+            name in {"vcruntime140.dll", "ucrtbase.dll"}
+            or name.startswith("api-ms-win-crt-")
+            for name in names
+        )
+    else:
+        match = re.search(r"(?ms)NeededLibraries\s*\[\s*(.*?)\s*\]", output)
+        names = set()
+        if match:
+            names = {
+                line.strip().lower()
+                for line in match.group(1).splitlines()
+                if line.strip()
+            }
+        dynamic = any(name.startswith("libc.so") for name in names)
+    if (expected == "dynamic") != dynamic:
+        return f"expected {expected} CRT, libraries are {sorted(names)}"
+    return ""
 
 
 def normalize_text(data: bytes) -> str:
@@ -202,6 +289,11 @@ def compile_program(
             provider = find_provider(library)
             if provider is None:
                 continue
+            provider_output = Path(library).stem
+            if sys.platform.startswith("win"):
+                provider_output += ".lib"
+            else:
+                provider_output += ".a"
             provider_project = work / provider.name
             shutil.copy2(provider, provider_project)
             provider_command = [
@@ -211,8 +303,9 @@ def compile_program(
                 "-i",
                 str(provider_project),
                 "-o",
-                str(work / library),
-                "-n",
+                str(work / provider_output),
+                "--runtime-link",
+                "none",
             ]
             provider_run = subprocess.run(
                 provider_command,
@@ -222,7 +315,7 @@ def compile_program(
                 timeout=compile_timeout,
                 check=False,
             )
-            if provider_run.returncode != 0 or not (work / library).is_file():
+            if provider_run.returncode != 0 or not (work / provider_output).is_file():
                 return Result(
                     compiler=compiler_name,
                     group=group,
@@ -238,6 +331,12 @@ def compile_program(
     flags: list[str] = []
     if group != "error" and any("gallt_abi" in name for name in local_libraries):
         flags.append("-G")
+    runtime_link = RUNTIME_LINK_RE.search(source_text)
+    linker = LINKER_RE.search(source_text)
+    if runtime_link:
+        flags.extend(["--runtime-link", runtime_link.group(1)])
+    if linker:
+        flags.extend(["--linker", linker.group(1)])
 
     command = [
         str(compiler),
@@ -342,6 +441,24 @@ def compile_program(
             stderr=compile_stderr,
         )
 
+    crt_mode = CRT_MODE_RE.search(source_text)
+    if crt_mode:
+        crt_error = crt_link_error(exe, crt_mode.group(1))
+        if crt_error:
+            return Result(
+                compiler=compiler_name,
+                group=group,
+                test=str(test.relative_to(TESTS)),
+                outcome="fail",
+                duration_ms=int((time.monotonic() - started) * 1000),
+                compile_rc=compiled.returncode,
+                compiled=True,
+                detail=crt_error,
+                stdout=compile_stdout,
+                stderr=compile_stderr,
+                exe=str(exe),
+            )
+
     stdin_fixture = test.with_suffix(".stdin")
     stdin_bytes = stdin_fixture.read_bytes() if stdin_fixture.is_file() else None
     try:
@@ -440,6 +557,10 @@ def run_all(args: argparse.Namespace) -> int:
     if not tests:
         print("no tests selected")
         return 2
+
+    for compiler_name in compilers:
+        for group in sorted({group for group, _ in tests}):
+            deploy_runtime(compiler_name, group)
 
     results: list[Result] = []
     total = len(tests) * len(compilers)

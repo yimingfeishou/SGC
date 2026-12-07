@@ -1,0 +1,39 @@
+// integ__struct__pass__004.glt
+// expect exit 0
+
+struct LifecycleStruct {
+    int value
+    string name
+
+    constructor () {
+        value = 0
+        name = ""
+    }
+
+    constructor (int initial, string text) {
+        value = initial
+        name = text
+    }
+
+    copy_constructor (LifecycleStruct* other) {
+        value = other->value
+        name = other->name
+    }
+
+    move_constructor (LifecycleStruct* other) {
+        value = other->value
+        name = move(other->name)
+        other->value = 0
+    }
+}
+
+int main() {
+    LifecycleStruct source = LifecycleStruct(1, "hello")
+    LifecycleStruct copied = copy(source)
+    LifecycleStruct moved = move(copied)
+    if (source.value != 1) { return 1 }
+    if (moved.value != 1) { return 2 }
+    if (builtin::strcompare(moved.name, "hello") != 0) { return 3 }
+    if (builtin::strlen(copied.name) != 0) { return 4 }
+    return 0
+}

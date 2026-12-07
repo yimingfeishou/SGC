@@ -1,0 +1,23 @@
+// sl__str_parse__pass__003.glt
+// expect exit 0
+
+guide "common.glt"
+access namespace sl
+
+int main() {
+    double value = 0.0
+    if (!parse_double("3.25", &value) || value != 3.25) { return 1 }
+    if (!parse_double("  -0.5 ", &value) || value != -0.5) { return 2 }
+    if (!parse_double(".5", &value) || value != 0.5) { return 3 }
+    if (!parse_double("2.", &value) || value != 2.0) { return 4 }
+    if (!parse_double("1.5e3", &value) || value != 1500.0) { return 5 }
+    if (!parse_double("2E-2", &value) || value != 0.02) { return 6 }
+    if (!parse_double("+7", &value) || value != 7.0) { return 7 }
+    double kept = 8.5
+    if (parse_double("", &kept) || kept != 8.5) { return 8 }
+    if (parse_double("abc", &kept) || kept != 8.5) { return 9 }
+    if (parse_double("1e", &kept) || kept != 8.5) { return 10 }
+    if (parse_double("1.2.3", &kept) || kept != 8.5) { return 11 }
+    if (parse_double("1.0x", &kept) || kept != 8.5) { return 12 }
+    return 0
+}

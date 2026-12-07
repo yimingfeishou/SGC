@@ -18,6 +18,8 @@ namespace gallt {
 
     void CodeGenerator::emit_destroy_string_at(const AST::Type& type,
         const std::string& address) {
+        if (type_is_trivial(type)) { return; }
+
         if (type.kind == TypeKind::String) {
             emit_line("call void @gallt_string_destroy(ptr " + address + ")");
             return;
@@ -70,6 +72,39 @@ namespace gallt {
         }
     }
 
+    void CodeGenerator::emit_initialize_string_members(const AST::Type& type,
+        const std::string& address) {
+        if (type.kind == TypeKind::String) {
+            emit_line("store %struct.gallt.string zeroinitializer, ptr " +
+                address);
+            return;
+        }
+
+        if (type.kind == TypeKind::Array && type.element_type) {
+            const std::string array_ir = llvm_type(type);
+            const std::size_t count = type.array_size.value_or(0);
+            for (std::size_t i = 0; i < count; ++i) {
+                std::string element = new_temp("init_string_elem");
+                emit_line(element + " = getelementptr " + array_ir +
+                    ", ptr " + address + ", i64 0, i64 " +
+                    std::to_string(i));
+                emit_initialize_string_members(*type.element_type, element);
+            }
+            return;
+        }
+
+        if (type.kind != TypeKind::Struct) { return; }
+        const AST::StructDefinition* def = lookup_struct_definition(type);
+        if (def == nullptr) { return; }
+        const std::string struct_ir = llvm_type(type);
+        for (std::size_t i = 0; i < def->members.size(); ++i) {
+            std::string field = new_temp("init_string_field");
+            emit_line(field + " = getelementptr " + struct_ir + ", ptr " +
+                address + ", i32 0, i32 " + std::to_string(i));
+            emit_initialize_string_members(def->members[i].type, field);
+        }
+    }
+
     void CodeGenerator::emit_string_assign(const std::string& dest_address, const ExprValue& source) {
         std::string src_addr = !source.address.empty() ? source.address : source.value;
         emit_line("call void @gallt_string_assign(ptr " + dest_address +
@@ -89,7 +124,14 @@ namespace gallt {
         }
 
         if (dest_type.kind == TypeKind::String) {
-            emit_string_assign(dest_address, source);
+            if (is_assignment) {
+                emit_string_assign(dest_address, source);
+            } else {
+                std::string src_addr = !source.address.empty()
+                    ? source.address : source.value;
+                emit_line("call void @gallt_string_copy(ptr " + dest_address +
+                    ", ptr " + src_addr + ")");
+            }
             destroy_owned_string(source);
             return;
         }
@@ -283,11 +325,8 @@ namespace gallt {
         if (callee.empty()) {
             callee = source_function_symbol(ctor_name);
         }
-        AST::FunctionDefinition* ctor_def = nullptr;
-        auto found = function_by_name_.find(ctor_name);
-        if (found != function_by_name_.end()) {
-            ctor_def = found->second;
-        }
+        const AST::FunctionDefinition* ctor_def =
+            function_for_reference(callee);
         std::vector<AST::Expression*> call_arguments = arguments;
         collect_constructor_defaults(ctor_name, call_arguments);
         std::string call_text = "call void " + callee + "(ptr " + address;
@@ -426,10 +465,6 @@ namespace gallt {
                 }
             }
 
-            if (!handled) {
-                emit_line("store " + llvm_type(member.type) +
-                    " zeroinitializer, ptr " + field_ptr);
-            }
         }
     }
 
@@ -516,9 +551,6 @@ namespace gallt {
                 AST::ArrayInitializer empty(init->location,
                     std::vector<std::unique_ptr<AST::Initializer>>{});
                 emit_struct_brace_initialization(element_ptr, element_type, &empty);
-            } else {
-                emit_line("store " + llvm_type(element_type) +
-                    " zeroinitializer, ptr " + element_ptr);
             }
         }
     }

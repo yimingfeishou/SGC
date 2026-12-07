@@ -1,0 +1,25 @@
+// sl__dynamic_array__pass__004.glt
+// expect exit 0
+
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    dynamic_array_generic<string>
+    dynamic_array target = dynamic_array(2)
+    push(&target, "a")
+    push(&target, "b")
+    if (!append_array(&target, &target)) { return 1 }
+    if (length(&target) != 4) { return 2 }
+    if (builtin::strcompare(get(&target, 3), "b") != 0) { return 3 }
+    dynamic_array source = dynamic_array(2)
+    push(&source, "p")
+    push(&source, "q")
+    if (!copy_to(&target, &source)) { return 4 }
+    if (length(&target) != 2) { return 5 }
+    if (builtin::strcompare(get(&target, 0), "p") != 0) { return 6 }
+    if (builtin::strcompare(get(&target, 1), "q") != 0) { return 7 }
+    if (copy_to(null, &source)) { return 8 }
+    if (copy_to(&target, null)) { return 9 }
+    return 0
+}

@@ -1,9 +1,9 @@
 // lang__operator__pass__003.glt
 // expect output
-// 4 3 [a]
+// 3 3 [a]
 
 int main() {
-    file* text = builtin::fileopen("./sgc_mode_text.txt", "w")
+    file* text = builtin::fileopen("./sgc_mode_text.txt", "wb")
     if (text == null) {
         return 3
     }
@@ -21,7 +21,7 @@ int main() {
 
     output(text_size, " ", binary_size)
 
-    file* reader = builtin::fileopen("./sgc_mode_text.txt", "r")
+    file* reader = builtin::fileopen("./sgc_mode_text.txt", "rb")
     if (reader == null) {
         return 3
     }

@@ -636,14 +636,16 @@ namespace gallt {
         scopes_.back()[decl->name] = std::move(info);
         emit_debug_local_variable(decl->name, decl->type, address, decl->location);
 
-        if (type_needs_cleanup(decl->type)) {
-            register_string_cleanup(address, decl->type);
+        if (decl->type.kind == TypeKind::String &&
+            decl->initializer == nullptr) {
+            emit_initialize_string_members(decl->type, address);
+        } else if (decl->type.kind != TypeKind::String &&
+            type_contains_string(decl->type)) {
+            emit_initialize_string_members(decl->type, address);
         }
 
-        if (type_contains_string(decl->type)) {
-            std::string n = std::to_string(type_size(decl->type));
-            emit_line("call void @llvm.memset.p0.i64(ptr " + address +
-                ", i8 0, i64 " + n + ", i1 false)");
+        if (type_needs_cleanup(decl->type)) {
+            register_string_cleanup(address, decl->type);
         }
 
         if (declaration_is_const && decl->address_taken &&

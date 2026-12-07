@@ -1,5 +1,5 @@
 // integ__parser__error__001.glt
-// expect error ER 0019
+// expect error ER 0074
 
 clib("../string.lib")
 

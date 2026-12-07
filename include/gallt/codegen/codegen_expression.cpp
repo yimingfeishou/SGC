@@ -544,15 +544,6 @@ namespace gallt {
             std::string predicate = truth_condition(condition.value, condition.type);
             std::string slot = emit_alloca(llvm_type(v.type), "cond_slot");
 
-            if (v.type.kind == TypeKind::String) {
-                emit_line("call void @llvm.memset.p0.i64(ptr " + slot +
-                    ", i8 0, i64 32, i1 false)");
-            } else if (v.type.kind == TypeKind::Struct || v.type.kind == TypeKind::Array) {
-                emit_line("call void @llvm.memset.p0.i64(ptr " + slot +
-                    ", i8 0, i64 " + std::to_string(type_size(v.type)) +
-                    ", i1 false)");
-            }
-
             std::string then_label = new_label("condthen");
             std::string else_label = new_label("condelse");
             std::string end_label = new_label("condend");
@@ -1124,8 +1115,6 @@ namespace gallt {
 
                 std::string ptr = new_temp("strdata");
                 std::size_t array_len = bytes.empty() ? 1u : bytes.size();
-                emit_line("call void @llvm.memset.p0.i64(ptr " + temp +
-                    ", i8 0, i64 32, i1 false)");
                 emit_line(ptr + " = getelementptr [" + std::to_string(array_len) +
                     " x i8], ptr @" + global + ", i64 0, i64 0");
                 emit_line("call void @gallt_string_init(ptr " + temp +
@@ -1249,17 +1238,12 @@ namespace gallt {
                 }
                 std::string callee = function_reference(ctor_name);
                 if (!callee.empty()) {
+                    const AST::FunctionDefinition* ctor_def =
+                        function_for_reference(callee);
                     std::vector<AST::Expression*> ctor_args;
 
                     for (auto& arg : expr->construct_args) { ctor_args.push_back(arg.get()); }
                     collect_constructor_defaults(ctor_name, ctor_args);
-
-                    AST::FunctionDefinition* ctor_def = nullptr;
-
-                    if (auto found = function_by_name_.find(ctor_name);
-                        found != function_by_name_.end()) {
-                        ctor_def = found->second;
-                    }
 
                     std::string call_text = "call void " + callee + "(ptr " + storage;
                     std::vector<std::string> owned_ctor_args;
@@ -1318,7 +1302,6 @@ namespace gallt {
             }
 
             std::string temp = emit_alloca(llvm_type(operand_type), "copy_move_temp");
-            emit_line("store " + llvm_type(operand_type) + " zeroinitializer, ptr " + temp);
 
             switch (expr->copy_move_kind) {
             case AST::PrimaryExpression::CopyMoveKind::Copy:
@@ -1809,8 +1792,6 @@ namespace gallt {
 
                 std::string cast_temp = emit_alloca(llvm_type(cast_target_type),
                     "cast_temp");
-                emit_line("store " + llvm_type(cast_target_type) +
-                    " zeroinitializer, ptr " + cast_temp);
                 emit_memberwise_copy(cast_target_type, cast_temp,
                     source_address, false);
                 if (type_needs_cleanup(cast_target_type)) {
@@ -1998,16 +1979,22 @@ namespace gallt {
                     expr->arguments.empty()) {
                     require_lifecycle_functions(def);
                     AST::Type temp_type = AST::Type::make_struct(direct->identifier);
-                    std::string storage = emit_alloca(llvm_type(temp_type), "value_temp");
-                    emit_line("store " + llvm_type(temp_type) +
-                        " zeroinitializer, ptr " + storage);
+                    const bool direct_destination =
+                        !pending_sret_destination_.empty() &&
+                        !type_has_observable_transfer(temp_type);
+                    std::string storage = direct_destination
+                        ? pending_sret_destination_
+                        : emit_alloca(llvm_type(temp_type), "value_temp");
+                    if (direct_destination) {
+                        pending_sret_destination_.clear();
+                    }
                     std::string callee = function_reference(
                         lifecycle_symbol(def, LifecycleKind::Constructor));
                     if (!callee.empty()) {
                         emit_line("call void " + callee + "(ptr " + storage + ")");
                     }
 
-                    if (def->needs_destruction) {
+                    if (def->needs_destruction && !direct_destination) {
                         CleanupRecord record;
                         record.type = temp_type;
                         record.address = storage;
@@ -2027,13 +2014,19 @@ namespace gallt {
                     const AST::StructDefinition* def = ctor_def;
                     require_lifecycle_functions(def);
                     AST::Type temp_type = AST::Type::make_struct(direct->identifier);
-                    std::string storage = emit_alloca(llvm_type(temp_type), "value_temp");
-                    emit_line("store " + llvm_type(temp_type) +
-                        " zeroinitializer, ptr " + storage);
-                    std::string resolved_ctor_name;
+                    const bool direct_destination =
+                        !pending_sret_destination_.empty() &&
+                        !type_has_observable_transfer(temp_type);
+                    std::string storage = direct_destination
+                        ? pending_sret_destination_
+                        : emit_alloca(llvm_type(temp_type), "value_temp");
+                    if (direct_destination) {
+                        pending_sret_destination_.clear();
+                    }
+                    const AST::FunctionDefinition* resolved_ctor = nullptr;
                     if (auto resolved = resolved_functions_.find(direct);
                         resolved != resolved_functions_.end() && resolved->second != nullptr) {
-                        resolved_ctor_name = resolved->second->name;
+                        resolved_ctor = resolved->second;
                     }
 
                     std::size_t index = 0;
@@ -2060,16 +2053,21 @@ namespace gallt {
                         }
                     }
 
-                    std::string ctor_name = resolved_ctor_name.empty()
-                        ? def->constructor_names[index] : resolved_ctor_name;
+                    std::string ctor_name = resolved_ctor == nullptr
+                        ? def->constructor_names[index] : resolved_ctor->name;
                     std::string callee = function_reference(ctor_name);
                     if (!callee.empty()) {
                         std::vector<AST::Expression*> ctor_args;
                         for (auto& arg : expr->arguments) { ctor_args.push_back(arg.get()); }
                         collect_constructor_defaults(ctor_name, ctor_args);
                         std::string call_text = "call void " + callee + "(ptr " + storage;
-                        const std::vector<AST::Type>& params =
-                            def->constructor_param_types[index];
+                        std::vector<AST::Type> resolved_params;
+                        if (resolved_ctor != nullptr && !resolved_ctor->parameters.empty()) {
+                            resolved_params.assign(resolved_ctor->parameters.begin() + 1,
+                                resolved_ctor->parameters.end());
+                        }
+                        const std::vector<AST::Type>& params = resolved_ctor != nullptr
+                            ? resolved_params : def->constructor_param_types[index];
 
                         for (std::size_t i = 0; i < ctor_args.size(); ++i) {
                             bool explicit_move = false;
@@ -2096,7 +2094,7 @@ namespace gallt {
                         emit_line(call_text);
                     }
 
-                    if (def->needs_destruction) {
+                    if (def->needs_destruction && !direct_destination) {
                         CleanupRecord record;
                         record.type = temp_type;
                         record.address = storage;
@@ -2266,8 +2264,6 @@ namespace gallt {
                     pending_sret_destination_.clear();
                 } else {
                     sret_storage = emit_alloca(llvm_type(return_type), "sret_temp");
-                    emit_line("store " + llvm_type(return_type) +
-                        " zeroinitializer, ptr " + sret_storage);
                     bool needs_cleanup = type_contains_string(return_type);
                     if (!needs_cleanup) {
                         const AST::StructDefinition* def =
@@ -2490,8 +2486,6 @@ namespace gallt {
         std::string rs = string_value_or_converted(r, &rs_owned);
 
         out.value = emit_alloca(llvm_type(Type::make_string()), "concat_result");
-        emit_line("call void @llvm.memset.p0.i64(ptr " + out.value +
-            ", i8 0, i64 32, i1 false)");
         emit_line("call void @gallt_string_concat(ptr " + out.value +
             ", ptr " + ls + ", ptr " + rs + ")");
 
@@ -2517,8 +2511,6 @@ namespace gallt {
         }
 
         std::string result = emit_alloca(llvm_type(Type::make_string()), "scalarstring");
-        emit_line("call void @llvm.memset.p0.i64(ptr " + result +
-            ", i8 0, i64 32, i1 false)");
         if (owned_temp != nullptr) { *owned_temp = true; }
 
         switch (v.type.kind) {

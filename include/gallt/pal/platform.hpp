@@ -38,7 +38,6 @@ namespace pal {
     bool is_linux() noexcept;
     const char* target_triple() noexcept;
     const char* future_linux_target_triple() noexcept;
-    const char* platform_support_notes() noexcept;
 
     char path_separator() noexcept;
     const char* preferred_library_extension() noexcept;

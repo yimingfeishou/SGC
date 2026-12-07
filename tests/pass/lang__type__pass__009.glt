@@ -1,19 +1,61 @@
 // lang__type__pass__009.glt
 // expect output
-// 0 1 1 0 1
+// 01111
+// 10111
+// 11011
+// 11110
 
-generic ConstProperty<T> {
-    int value() {
-        const if (T.is_const == true) return 1
+[noctor] struct NoConstructor {
+    int value
+}
+
+[nodtor] struct NoDestructor {
+    int value
+}
+
+[nocopyctor] struct NoCopyConstructor {
+    int value
+}
+
+[nocopyassign] struct NoCopyAssignment {
+    int value
+}
+
+generic Traits<T> {
+    int construct() {
+        const if (T.is_trivially_construct == true) return 1
+        const else return 0
+    }
+
+    int destruct() {
+        const if (T.is_trivially_destruct == true) return 1
+        const else return 0
+    }
+
+    int copy() {
+        const if (T.is_trivially_copy == true) return 1
+        const else return 0
+    }
+
+    int move() {
+        const if (T.is_trivially_move == true) return 1
+        const else return 0
+    }
+
+    int assign() {
+        const if (T.is_trivially_assign == true) return 1
         const else return 0
     }
 }
 
+void print_traits(int construct, int destruct, int copy, int move, int assign) {
+    output(construct, destruct, copy, move, assign, "\n")
+}
+
 int main() {
-    output(ConstProperty<int>.value(), " ")
-    output(ConstProperty<const int>.value(), " ")
-    output(ConstProperty<int* const>.value(), " ")
-    output(ConstProperty<const int*>.value(), " ")
-    output(ConstProperty<const string>.value())
+    print_traits(Traits<NoConstructor>.construct(), Traits<NoConstructor>.destruct(), Traits<NoConstructor>.copy(), Traits<NoConstructor>.move(), Traits<NoConstructor>.assign())
+    print_traits(Traits<NoDestructor>.construct(), Traits<NoDestructor>.destruct(), Traits<NoDestructor>.copy(), Traits<NoDestructor>.move(), Traits<NoDestructor>.assign())
+    print_traits(Traits<NoCopyConstructor>.construct(), Traits<NoCopyConstructor>.destruct(), Traits<NoCopyConstructor>.copy(), Traits<NoCopyConstructor>.move(), Traits<NoCopyConstructor>.assign())
+    print_traits(Traits<NoCopyAssignment>.construct(), Traits<NoCopyAssignment>.destruct(), Traits<NoCopyAssignment>.copy(), Traits<NoCopyAssignment>.move(), Traits<NoCopyAssignment>.assign())
     return 0
 }

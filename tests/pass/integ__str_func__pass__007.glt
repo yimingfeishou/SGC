@@ -1,0 +1,20 @@
+// integ__str_func__pass__007.glt
+// expect exit 0
+
+int main() {
+    for (int i = 0; i < 1000; i++) {
+        string text = "Hello World"
+        string lower = "hello world"
+        if (builtin::strcompare(text, lower) >= 0) { return 1 }
+        if (builtin::strfind(text, "World") != 6) { return 2 }
+        if (!builtin::strcontains(text, "lo")) { return 3 }
+        if (!builtin::strcontains(builtin::strsubstr(text, 0, 5), "Hell")) { return 4 }
+        if (!builtin::strcontains(builtin::strupper(text), "WORLD")) { return 5 }
+        if (!builtin::strcontains(builtin::strlower(text), "world")) { return 6 }
+        if (builtin::strlen(builtin::strtrim("  x  ")) != 1) { return 7 }
+        if (builtin::strcharat(text, 0) != 'H') { return 8 }
+        if (builtin::strsplitcount("a;b;c", ";") != 3) { return 9 }
+        if (!builtin::strcontains(builtin::strsplitget("a;b;c", ";", 1), "b")) { return 10 }
+    }
+    return 0
+}

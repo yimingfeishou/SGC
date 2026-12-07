@@ -1,0 +1,18 @@
+// lang__pointer__pass__024.glt
+// expect exit 0
+
+struct Foo {
+    int value
+}
+
+int operator << (Foo* self, string text) {
+    return self->value + builtin::strlen(text)
+}
+
+int main() {
+    Foo* value = heap(Foo)
+    value->value = 0
+    int result = value << "hi"
+    free(value)
+    return result == 2 ? 0 : 1
+}

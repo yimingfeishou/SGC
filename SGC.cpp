@@ -9,9 +9,7 @@
 namespace gallt {
 
     void print_startup_banner() {
-        std::cout << "Standard Gallt Compiler " << kCompilerVersion << "\n";
-        std::cout << "Project repository address: https://github.com/yimingfeishou/SGC\n";
-        std::cout << "Copyright (c) Yimingfeishou\n\n";
+        std::cout << "Standard Gallt Compiler " << kCompilerVersion << "\n\n";
     }
 
     int sgc_main(const std::vector<std::wstring>& arguments) {
@@ -34,6 +32,10 @@ namespace gallt {
             std::cerr << "sgc: " << options.error_message << "\n\n"
                       << help_text();
             return 2;
+        }
+
+        if (options.mode == CommandMode::Version) {
+            options.quiet = true;
         }
 
         if (!options.quiet) {

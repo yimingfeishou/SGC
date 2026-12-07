@@ -1,0 +1,12 @@
+// integ__runtime__pass__004.glt
+// expect output
+// dynamic runtime with dynamic CRT
+
+// sgc-runtime-link dynamic
+// sgc-linker dynamic
+// sgc-crt dynamic
+
+int main() {
+    output("dynamic runtime with dynamic CRT")
+    return 0
+}

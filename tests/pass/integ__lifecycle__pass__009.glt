@@ -1,0 +1,44 @@
+// integ__lifecycle__pass__009.glt
+// expect exit 0
+
+guide "generic.glt"
+guide "math.glt"
+
+int compare_int(int left, int right) {
+    if (left < right) { return -1 }
+    if (left > right) { return 1 }
+    return 0
+}
+
+int main() {
+    {
+        sl::dynamic_array_generic<int>
+        dynamic_array values = dynamic_array(2)
+        push(&values, 3)
+        push(&values, 1)
+        push(&values, 2)
+        if (length(&values) != 3) { return 1 }
+        if (get(&values, 1) != 1) { return 2 }
+    }
+
+    {
+        sl::hash_table_generic<int, int>
+        hash_table table = hash_table(8)
+        set(&table, 1, 10)
+        set(&table, 2, 20)
+        int output_value = 0
+        if (!get(&table, 2, &output_value) || output_value != 20) { return 3 }
+        if (length(&table) != 2) { return 4 }
+    }
+
+    sl::sort_generic<int>
+    int array[3] = {3, 1, 2}
+    sort(array, 3, &compare_int)
+    if (array[0] != 1 || array[1] != 2 || array[2] != 3) { return 5 }
+
+    sl::swap_generic<int>
+    int left = 1
+    int right = 2
+    swap(&left, &right)
+    return left == 2 && right == 1 ? 0 : 6
+}

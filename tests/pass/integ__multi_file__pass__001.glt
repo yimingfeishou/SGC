@@ -3,11 +3,6 @@
 // add=5 pair=4/9 sum=13 len=5 text=positive
 // hi!
 
-// Importing program for the --gallt-abi / -GA test. The extern declarations
-// below use the native Gallt ABI of the provider library: string parameters
-// are passed as gallt_string pointers and struct returns use the same sret
-// convention as the exported definitions.
-
 clib("gallt_abi_provider.lib")
 
 struct Pair {

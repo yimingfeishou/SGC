@@ -1,102 +1,24 @@
 // integ__file__pass__001.glt
 // expect exit 0
 
-// io_focus.glt
-// Focused runtime benchmark: file I/O (T25 of tests/benchmark.glt) split into
-// its two cost centers: the write/read line loop and the eof probe loop.
-
-extern luint GetTickCount64 from kernel32 ()
-extern int printf from libucrt (string format, luint value)
-
 int main() {
-    // write + read line loop
-    {
-        luint t0 = GetTickCount64()
-        string path = "io_focus_tmp.txt"
-        int outer = 0
-        while (outer < 20) {
-            file* wf = builtin::fileopen(path, "w")
-            if (wf != null) {
-                int i = 0
-                while (i < 2000) {
-                    builtin::filewriteline(wf, "line content")
-                    i++
-                }
-                builtin::fileflush(wf)
-                builtin::fileclose(wf)
-            }
-            file* rf = builtin::fileopen(path, "r")
-            if (rf != null) {
-                int total = 0
-                while (!builtin::fileeof(rf)) {
-                    string line = builtin::filereadline(rf)
-                    total = total + builtin::strlen(line)
-                }
-                builtin::fileclose(rf)
-            }
-            outer++
-        }
-        builtin::fileremove(path)
-        printf("IO write+read+eof      : %llu ms\n", GetTickCount64() - t0)
+    string path = "file_read_write_tmp.txt"
+    file* writer = builtin::fileopen(path, "w")
+    if (writer == null) { return 1 }
+    for (int i = 0; i < 100; i++) {
+        if (builtin::filewriteline(writer, "line content") < 0) { return 2 }
     }
+    if (!builtin::fileflush(writer)) { return 3 }
+    if (!builtin::fileclose(writer)) { return 4 }
 
-    // eof probe only
-    {
-        luint t0 = GetTickCount64()
-        string path = "io_focus_tmp2.txt"
-        file* wf = builtin::fileopen(path, "w")
-        if (wf != null) {
-            int i = 0
-            while (i < 2000) {
-                builtin::filewriteline(wf, "line content")
-                i++
-            }
-            builtin::fileclose(wf)
-        }
-        int hits = 0
-        int outer = 0
-        while (outer < 20) {
-            file* rf = builtin::fileopen(path, "r")
-            if (rf != null) {
-                int i = 0
-                while (i < 2000) {
-                    bool e = builtin::fileeof(rf)
-                    if (e) { hits = hits + 1 }
-                    i++
-                }
-                builtin::fileclose(rf)
-            }
-            outer++
-        }
-        builtin::fileremove(path)
-        printf("IO eof probe x40000    : %llu ms\n", GetTickCount64() - t0)
-        if (hits > 0) { printf("IO eof hits %d\n", 0lu) }
+    file* reader = builtin::fileopen(path, "r")
+    if (reader == null) { return 5 }
+    int total = 0
+    while (!builtin::fileeof(reader)) {
+        string line = builtin::filereadline(reader)
+        total = total + builtin::strlen(line)
     }
-
-    // metadata operations
-    {
-        luint t0 = GetTickCount64()
-        string path = "io_focus_tmp3.txt"
-        int outer = 0
-        while (outer < 200) {
-            file* wf = builtin::fileopen(path, "w")
-            if (wf != null) {
-                builtin::filewriteline(wf, "line content")
-                builtin::fileclose(wf)
-            }
-            bool exists = builtin::fileexists(path)
-            int sz = builtin::filesize(path)
-            string path2 = "io_focus_copy.txt"
-            bool copied = builtin::filecopy(path, path2)
-            bool renamed = builtin::filerename(path2, "io_focus_renamed.txt")
-            bool removed = builtin::fileremove("io_focus_renamed.txt")
-            bool removed2 = builtin::fileremove(path)
-            if (!exists || sz < 0 || !copied || !renamed || !removed || !removed2) {
-                printf("IO meta fail\n", 0lu)
-            }
-            outer++
-        }
-        printf("IO metadata x200       : %llu ms\n", GetTickCount64() - t0)
-    }
-    return 0
+    if (!builtin::fileclose(reader)) { return 6 }
+    if (!builtin::fileremove(path)) { return 7 }
+    return total == 1200 ? 0 : 8
 }

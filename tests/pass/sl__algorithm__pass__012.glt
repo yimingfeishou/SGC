@@ -1,0 +1,24 @@
+// sl__algorithm__pass__012.glt
+// expect output
+// 5 4 3 2 1
+// true 3 2 1 5 4 false false true
+
+guide "algorithm.glt"
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    dynamic_array_generic<int>
+    dynamic_array_range_generic<int>
+    transform_generic<int>
+    dynamic_array values = dynamic_array(5)
+    for (int i = 1; i <= 5; i++) { push(&values, i) }
+    iterator it = begin(&values)
+    iterator_interface range = make_dynamic_range(&it)
+    transform_generic<int>.reverse(&range, length(&values))
+    output(get(&values, 0), " ", get(&values, 1), " ", get(&values, 2), " ", get(&values, 3), " ", get(&values, 4), "\n")
+    bool first = transform_generic<int>.rotate(&range, length(&values), 2)
+    output(first, " ", get(&values, 0), " ", get(&values, 1), " ", get(&values, 2), " ", get(&values, 3), " ", get(&values, 4), " ")
+    output(transform_generic<int>.rotate(&range, length(&values), -1), " ", transform_generic<int>.rotate(&range, length(&values), 6), " ", transform_generic<int>.rotate(&range, length(&values), 0))
+    return 0
+}

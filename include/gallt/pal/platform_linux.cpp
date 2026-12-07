@@ -61,6 +61,7 @@ namespace pal {
             for (const char* env : { "SGC_LLVM_BIN", "LLVM_BIN" }) {
                 std::string dir = environment_variable(env);
                 if (dir.empty()) { continue; }
+                if (file_exists(dir)) { dir = parent_path(dir); }
                 std::string candidate = join_path(dir, tool_name);
                 if (is_executable_file(candidate)) { return candidate; }
             }
@@ -90,12 +91,6 @@ namespace pal {
 
     const char* future_linux_target_triple() noexcept {
         return "x86_64-unknown-linux-gnu";
-    }
-
-    const char* platform_support_notes() noexcept {
-        return "linux: path and file operations, console handling, dynamic "
-            "library loading, file mode conversion, file error mapping and "
-            "process spawning via the system linker toolchain are implemented";
     }
 
     std::string to_utf8(const std::wstring& text) {

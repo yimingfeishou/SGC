@@ -1,0 +1,28 @@
+// lang__trig__pass__005.glt
+// expect output
+// c2|f1
+// fd
+// f2
+
+int main() {
+    switch (2) {
+        case (1) { output("c1") }
+        case (2) { output("c2") }
+        case (3) { output("c3") }
+        output("dn")
+    }
+    output("|")
+    switch (1) {
+        case (1) {
+            output("f1\n")
+            fallthrough
+        }
+        output("fd\n")
+        fallthrough
+        case (2) {
+            output("f2\n")
+        }
+        output("fd2\n")
+    }
+    return 0
+}

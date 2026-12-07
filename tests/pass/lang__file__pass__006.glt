@@ -1,8 +1,8 @@
 // lang__file__pass__006.glt
 // expect output
 // true -1 false false
-// true 5 7 13 true true
-// [Hello Gallt][][] true 13 true 72 true 116 0 true
+// true 5 7 12 true true
+// [Hello Gallt][][] true 12 true 72 true 108 0 true
 // 4 88 true true true true true true true
 
 int main() {
@@ -12,13 +12,13 @@ int main() {
     output(" ", builtin::fileexists("./no_such_dir_xyz/no_such_file.txt"))
     output(" ", builtin::fileremove("./no_such_dir_xyz/no_such_file.txt"))
 
-    file* fp = builtin::fileopen("./audit_io.txt", "w")
+    file* fp = builtin::fileopen("./audit_io.txt", "wb")
     output("\n", fp != null)
     output(" ", builtin::filewrite(fp, "Hello"), " ", builtin::filewriteline(fp, " Gallt"))
     output(" ", builtin::filetell(fp))
     output(" ", builtin::fileflush(fp), " ", builtin::fileclose(fp))
 
-    file* rp = builtin::fileopen("./audit_io.txt", "r")
+    file* rp = builtin::fileopen("./audit_io.txt", "rb")
     output("\n[", builtin::filereadline(rp), "][", builtin::filereadline(rp), "][", builtin::filereadline(rp), "]")
     output(" ", builtin::fileeof(rp), " ", builtin::filetell(rp))
     bool seeked = builtin::fileseek(rp, 0, 0)

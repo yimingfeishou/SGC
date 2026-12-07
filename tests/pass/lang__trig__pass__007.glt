@@ -1,0 +1,24 @@
+// lang__trig__pass__007.glt
+// expect output
+// 023|n
+
+int main() {
+    for (int i = 0; i < 6; i++) {
+        switch (i) {
+            case (1) { continue }
+            case (4) { break }
+        }
+        output(i)
+    }
+    output("|")
+    switch (0) {
+        case (0) {
+            switch (7) {
+                case (7) { output("n") }
+            }
+        }
+        output("m")
+    }
+    output("\n")
+    return 0
+}

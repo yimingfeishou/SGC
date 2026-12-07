@@ -1,0 +1,23 @@
+// lang__lifecycle__pass__048.glt
+// expect output
+// 1
+
+namespace n {
+    int helper() {
+        return 1
+    }
+
+    struct S {
+        int value
+
+        constructor () {
+            value = helper()
+        }
+    }
+}
+
+int main() {
+    n::S value
+    output(value.value)
+    return 0
+}

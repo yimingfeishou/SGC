@@ -1,0 +1,21 @@
+// integ__lifecycle__pass__006.glt
+// expect exit 0
+
+guide "common.glt"
+
+int main() {
+    if (!sl::is_digit('7')) { return 1 }
+    if (!sl::is_lower('a')) { return 2 }
+    if (!sl::is_upper('A')) { return 3 }
+    if (!sl::is_alpha('z')) { return 4 }
+    if (!sl::is_alnum('5')) { return 5 }
+    if (!sl::is_space(' ')) { return 6 }
+    if (!sl::is_hex_digit('F')) { return 7 }
+    if (!sl::is_octal_digit('7')) { return 8 }
+    if (sl::to_lower('A') != 'a') { return 9 }
+    if (sl::to_upper('a') != 'A') { return 10 }
+    if (sl::hex_value('a') != 10) { return 11 }
+    if (sl::hex_value('F') != 15) { return 12 }
+    if (sl::hex_value('z') != -1) { return 13 }
+    return 0
+}

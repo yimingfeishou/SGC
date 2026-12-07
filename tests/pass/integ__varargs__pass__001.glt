@@ -2,11 +2,8 @@
 // expect output
 // -2 65535 255 1 1.25 1.25
 
-@if (is_defined("WINDOWS_PLATFORM"))
-extern int printf from libucrt (string format, ...)
-@else
-extern int printf from libc (string format, ...)
-@endif
+guide "common.glt"
+guide "../support/ucrt_stdio.glt"
 
 int main() {
     sint signed_value = cast<sint>(-2)
@@ -16,6 +13,7 @@ int main() {
     float floating_value = cast<float>(1.25)
     double double_value = 1.25
 
-    printf("%d %d %d %d %.2f %.2f\n", signed_value, unsigned_value, unsigned_char_value, boolean_value, floating_value, double_value)
+    output(signed_value, " ", unsigned_value, " ", cast<int>(unsigned_char_value), " ", cast<int>(boolean_value), " ", sl::double_to_string(cast<double>(floating_value), 2), " ", sl::double_to_string(double_value, 2))
+    ucrt_write("\n")
     return 0
 }

@@ -1,0 +1,23 @@
+// integ__struct__pass__002.glt
+// expect exit 0
+
+int fib(int n) {
+    if (n < 2) { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+
+int compare(int left, int right) {
+    if (left < right) { return -1 }
+    if (left > right) { return 1 }
+    return 0
+}
+
+int main() {
+    int (int)* function = &fib
+    int (int, int)* comparator = &compare
+    if (function(20) != 6765) { return 1 }
+    if (comparator(1, 2) != -1) { return 2 }
+    if (comparator(2, 2) != 0) { return 3 }
+    if (comparator(3, 2) != 1) { return 4 }
+    return 0
+}

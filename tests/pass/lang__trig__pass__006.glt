@@ -1,0 +1,37 @@
+// lang__trig__pass__006.glt
+// expect output
+// s33|d2|10200|
+
+int counter = 0
+
+int next() {
+    counter = counter + 1
+    return counter
+}
+
+int jump_table(int value) {
+    switch (value) {
+        case (1) { return 10 }
+        case (2) { return 20 }
+        case (3) { return 30 }
+    }
+    return 0
+}
+
+int main() {
+    switch (3) {
+        case (next()) { output("s1") }
+        case (next()) { output("s2") }
+        case (next()) { output("s3") }
+        case (next()) { output("s4") }
+    }
+    output(counter, "|")
+    switch (2) {
+        case (1) { output("d1") }
+        case (2) { output("d2") }
+        case (2) { output("d3") }
+    }
+    output("|")
+    output(jump_table(1), jump_table(2), jump_table(9), "|")
+    return 0
+}

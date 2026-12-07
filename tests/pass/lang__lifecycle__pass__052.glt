@@ -1,0 +1,26 @@
+// lang__lifecycle__pass__052.glt
+// expect output
+// 1
+
+namespace io {
+    int calls = 0
+
+    void write() {
+        calls = calls + 1
+    }
+
+    struct Buf {
+        int size
+
+        constructor () {
+            size = 0
+            write()
+        }
+    }
+}
+
+int main() {
+    io::Buf value
+    output(io::calls)
+    return 0
+}

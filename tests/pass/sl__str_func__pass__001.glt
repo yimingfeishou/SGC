@@ -10,9 +10,6 @@
 // already wide
 // t32 ok
 
-// t32: sl::string_repeat / string_pad_left / string_pad_right boundary behaviour
-// Guards the doubling construction of string_repeat: count 0, 1, interior,
-// empty source, lengths crossing the inline/heap buffer boundary, and padding.
 guide "common.glt"
 
 int main() {

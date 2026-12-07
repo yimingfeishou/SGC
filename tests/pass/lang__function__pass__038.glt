@@ -12,7 +12,7 @@ int main() {
     string s = "Hello \
     World!"
 
-    output(s) // Hello World!
+    output(s)
 
     return 0
 }

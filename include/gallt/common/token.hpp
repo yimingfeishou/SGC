@@ -36,7 +36,6 @@ namespace gallt {
         Keyword_Guide,
         Keyword_Clib,
         Keyword_Extern,
-        Keyword_From,
         Keyword_Null,
         Keyword_Heap,
         Keyword_Generic,

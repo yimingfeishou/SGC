@@ -8,9 +8,6 @@
 // alpha
 // t32b ok
 
-// t32b: builtin::fileeof / builtin::fileseek interaction at end of file
-// Guards the cheap eof probe: eof flag after reading past the last line,
-// and recovery after rewinding with builtin::fileseek.
 int main() {
     string path = "t32b_rewind.txt"
     file* writer = builtin::fileopen(path, "wb")

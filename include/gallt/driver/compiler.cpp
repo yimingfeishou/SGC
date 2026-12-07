@@ -1,4 +1,3 @@
-
 #include "compiler.hpp"
 #include "../common/diagnostics.hpp"
 #include "../common/token.hpp"
@@ -104,97 +103,66 @@ namespace {
         return pal::normalize_path(library);
     }
 
-    std::string runtime_object_cache_key(const std::string& runtime_source,
-        const std::string& optimization_flag, int debug_symbols_level,
-        const std::optional<bool>& static_link) {
-        std::uint64_t hash = 1469598103934665603ull;
-        const std::string linker_mode = static_link.has_value()
-            ? (*static_link ? "static" : "dynamic")
-            : "default";
-        const std::string parts[] = {
-            runtime_source,
-            optimization_flag,
-            std::to_string(debug_symbols_level),
-            pal::target_triple(),
-            linker_mode,
-        };
+    struct RuntimeInput {
+        RuntimeLinkMode mode = RuntimeLinkMode::None;
+        std::string library;
+    };
 
-        for (const std::string& part : parts) {
-            for (unsigned char byte : part) {
-                hash ^= byte;
-                hash *= 1099511628211ull;
+    std::optional<RuntimeInput> select_runtime_input(
+        const CommandOptions& options) {
+        RuntimeInput selected;
+        selected.mode = options.runtime_link_mode;
+
+        if (selected.mode == RuntimeLinkMode::None) {
+            return selected;
+        }
+
+        std::string runtime_root;
+
+        if (pal::environment_variable_defined("SGC_RUNTIME")) {
+            runtime_root = pal::environment_variable("SGC_RUNTIME");
+        } else {
+            const std::string module_path = pal::executable_path();
+            if (!module_path.empty()) {
+                runtime_root = pal::join_path(pal::parent_path(module_path),
+                    "runtime");
             }
-
-            hash ^= 0xFF;
-            hash *= 1099511628211ull;
         }
 
-        static const char digits[] = "0123456789abcdef";
-        std::string text;
-        text.reserve(16);
-
-        for (int shift = 60; shift >= 0; shift -= 4) {
-            text.push_back(digits[(hash >> shift) & 0xFull]);
+        if (!pal::directory_exists(runtime_root)) {
+            return std::nullopt;
         }
 
-        return text;
-    }
+        const bool static_crt = options.linker_mode == LinkerMode::Static;
 
-    std::string acquire_runtime_object(const std::string& clang_path,
-        const std::string& temp_dir, const std::string& runtime_c_path,
-        const std::string& runtime_source, const std::string& optimization_flag,
-        int debug_symbols_level, const std::optional<bool>& static_link,
-        const std::string& unique) {
-        const std::string cache_dir = pal::join_path(temp_dir,
-            "sgc_runtime_cache");
-
-        if (!pal::directory_exists(cache_dir) &&
-            !pal::create_directory(cache_dir)) {
-            return std::string();
+        if (pal::is_windows()) {
+            if (selected.mode == RuntimeLinkMode::Dynamic) {
+                selected.library = pal::join_path(runtime_root,
+                    "gallt_runtime_import_windows_x64.lib");
+            } else if (static_crt) {
+                selected.library = pal::join_path(runtime_root,
+                    "gallt_runtime_windows_x64_static_crt.lib");
+            } else {
+                selected.library = pal::join_path(runtime_root,
+                    "gallt_runtime_windows_x64.lib");
+            }
+        } else if (pal::is_linux()) {
+            if (selected.mode == RuntimeLinkMode::Dynamic) {
+                selected.library = pal::join_path(runtime_root,
+                    "libgallt_runtime_linux_x64.so");
+            } else {
+                selected.library = pal::join_path(runtime_root,
+                    "libgallt_runtime_linux_x64.a");
+            }
+        } else {
+            return std::nullopt;
         }
 
-        const std::string cached = pal::join_path(cache_dir,
-            "crt_" + runtime_object_cache_key(runtime_source, optimization_flag,
-                debug_symbols_level, static_link) + ".obj");
-
-        if (pal::file_exists(cached) && pal::file_size(cached) > 0) {
-            return cached;
+        if (!pal::file_exists(selected.library)) {
+            return std::nullopt;
         }
 
-        const std::string staging = pal::join_path(temp_dir,
-            unique + "_runtime" + pal::object_file_extension());
-        std::vector<std::string> args = {
-            std::string("--target=") + pal::target_triple(),
-            optimization_flag,
-            "-Wno-override-module",
-            "-Wno-deprecated-declarations",
-            "-c",
-            "-x", "c",
-            runtime_c_path,
-            "-o", staging,
-        };
-        const std::vector<std::string> debug_arguments =
-            pal::compile_debug_arguments(debug_symbols_level);
-        args.insert(args.end(), debug_arguments.begin(), debug_arguments.end());
-        if (static_link.has_value()) {
-            const std::vector<std::string> linker_arguments =
-                pal::linker_mode_arguments(*static_link);
-            args.insert(args.end(), linker_arguments.begin(),
-                linker_arguments.end());
-        }
-        std::string output;
-
-        if (pal::run_process(clang_path, args, &output) != 0) {
-            pal::remove_file(staging);
-            return std::string();
-        }
-
-        if (!pal::rename_file(staging, cached)) {
-            pal::remove_file(staging);
-            return pal::file_exists(cached) ? cached : std::string();
-        }
-
-        return cached;
+        return selected;
     }
 
     std::vector<std::pair<std::string, SourceLocation>> scan_guide_references(
@@ -345,6 +313,10 @@ namespace {
         fs::path canonical_main(pal::to_wide(pal::canonical_path(options.input)));
 
         DiagnosticEngine diag(options.max_error_count);
+        auto error_count_text = [&diag]() {
+            const std::size_t count = diag.error_count();
+            return std::to_string(count) + (count == 1 ? " error" : " errors");
+        };
         std::vector<LoadedSource> sources;
         std::vector<fs::path> visited;
         std::map<fs::path, Parser::DeclaredNames> declarations_by_path;
@@ -421,12 +393,9 @@ namespace {
 
         if (diag.has_errors()) {
             diag.report_note(SourceLocation{},
-                "the lexical and syntactic phases completed with " +
-                std::to_string(diag.error_count()) +
-                " error(s); all of their diagnostics were listed above and the "
-                "remaining phases (semantic passes, type checking and code "
-                "generation) were skipped because the parser could not provide a "
-                "healthy AST");
+                "lexical and syntactic phases failed with " +
+                error_count_text() +
+                ", semantic passes and type checking skipped");
             diag.print_all(std::cerr);
             return pal::exit_failure_code();
         }
@@ -544,10 +513,9 @@ namespace {
         if (expander.resource_budget_exhausted()) {
             if (diag.has_errors()) {
                 diag.report_note(SourceLocation{},
-                    "semantic expansion completed with " +
-                        std::to_string(diag.error_count()) +
-                        " error(s); downstream type checking and code "
-                        "generation were skipped");
+                    "semantic expansion failed with " +
+                        error_count_text() +
+                        ", type checking and code generation skipped");
             }
             diag.print_all(std::cerr);
             return pal::exit_failure_code();
@@ -571,11 +539,9 @@ namespace {
         if (diag.has_errors() || checker.has_errors()) {
             if (diag.has_errors()) {
                 diag.report_note(SourceLocation{},
-                    "the semantic passes and type checking completed with " +
-                    std::to_string(diag.error_count()) +
-                    " error(s); all of their diagnostics were listed above and "
-                    "downstream code generation was skipped because the semantic "
-                    "layer could not provide a healthy AST");
+                    "semantic passes and type checking failed with " +
+                    error_count_text() +
+                    ", code generation skipped");
                 diag.print_all(std::cerr);
             }
             return pal::exit_failure_code();
@@ -583,9 +549,8 @@ namespace {
 
         if (contains_error_type(checker.expression_types())) {
             diag.report_note(SourceLocation{},
-                "the type checker left an unresolved error type without a matching "
-                "diagnostic; downstream code generation was skipped because the "
-                "semantic layer could not provide a healthy AST");
+                "type checking failed with an unresolved error type without a "
+                "matching diagnostic, code generation skipped");
             diag.print_all(std::cerr);
             return pal::exit_failure_code();
         }
@@ -594,16 +559,16 @@ namespace {
             checker.resolved_functions(), checker.resolved_externs(),
             checker.resolved_operators(), checker.referenced_builtins(),
             &diag, options.debug_symbols_level,
-            emit_entry_point, options.no_runtime, options.gallt_abi);
+            emit_entry_point,
+            options.runtime_link_mode == RuntimeLinkMode::None,
+            options.gallt_abi);
         generator.generate();
 
         if (diag.has_errors()) {
             diag.report_note(SourceLocation{},
-                "code generation completed with " +
-                std::to_string(diag.error_count()) +
-                " error(s); all of its diagnostics were listed above and the "
-                "remaining steps (artifact emission and linking) were skipped, so "
-                "no output artifact was produced");
+                "code generation failed with " +
+                error_count_text() +
+                ", artifact emission and linking skipped");
             diag.print_all(std::cerr);
             return pal::exit_failure_code();
         }
@@ -617,14 +582,16 @@ namespace {
         const std::string unique = "sgc_" + pal::process_id_text();
         fs::path ir_path(pal::to_wide(
             pal::join_path(temp_dir, unique + ".ll")));
-        fs::path c_path(pal::to_wide(
-            pal::join_path(temp_dir, unique + ".c")));
-        const std::string runtime_source = CodeGenerator::runtime_c_source();
-        const std::string c_path_text = pal::to_utf8(c_path.wstring());
-        const bool attach_runtime = !options.no_runtime;
+        std::optional<RuntimeInput> runtime_input =
+            select_runtime_input(options);
 
-        if (!write_utf8_file(ir_path, generator.ir()) ||
-            (attach_runtime && !write_utf8_file(c_path, runtime_source))) {
+        if (!runtime_input.has_value()) {
+            std::cerr
+                << "sgc: directory does not exist or library does not exist\n";
+            return pal::exit_failure_code();
+        }
+
+        if (!write_utf8_file(ir_path, generator.ir())) {
             std::cerr << "sgc: cannot create temporary backend files ("
                 << pal::file_error_text(pal::last_file_error()) << ")\n";
             return pal::exit_failure_code();
@@ -643,28 +610,10 @@ namespace {
         default: optimization_flag = "-O0"; break;
         }
 
-        std::string runtime_object;
-        std::optional<bool> runtime_static_link;
-
-        if (output_kind == OutputKind::Executable) {
-            runtime_static_link = options.linker_mode == LinkerMode::Static;
-        }
-
-        if (attach_runtime &&
-            !pal::environment_variable_defined("SGC_KEEP_TEMP")) {
-            runtime_object = acquire_runtime_object(clang_path, temp_dir,
-                c_path_text, runtime_source, optimization_flag,
-                options.debug_symbols_level, runtime_static_link, unique);
-        }
-
         std::vector<std::string> runtime_arguments;
 
-        if (!attach_runtime) {
-            runtime_arguments.clear();
-        } else if (!runtime_object.empty()) {
-            runtime_arguments = { "-x", "none", runtime_object };
-        } else {
-            runtime_arguments = { "-x", "c", c_path_text };
+        if (runtime_input->mode != RuntimeLinkMode::None) {
+            runtime_arguments = { "-x", "none", runtime_input->library };
         }
 
         std::vector<std::string> tool_args = {
@@ -694,6 +643,12 @@ namespace {
                     options.linker_mode == LinkerMode::Static);
             tool_args.insert(tool_args.end(), linker_mode_arguments.begin(),
                 linker_mode_arguments.end());
+        }
+
+        if (runtime_input->mode == RuntimeLinkMode::Dynamic &&
+            output_kind != OutputKind::StaticLibrary &&
+            pal::is_linux()) {
+            tool_args.push_back("-Wl,--enable-new-dtags,-rpath,$ORIGIN");
         }
 
         if (output_kind == OutputKind::DynamicLibrary) {
@@ -748,6 +703,20 @@ namespace {
                 probes.push_back(lib_path + pal::static_library_extension());
             } else {
                 probes.push_back(lib_path);
+                std::string extension = pal::extension(lib_path);
+                for (char& c : extension) {
+                    if (c >= 'A' && c <= 'Z') {
+                        c = static_cast<char>(c - 'A' + 'a');
+                    }
+                }
+
+                if (extension == ".lib" || extension == ".a") {
+                    probes.push_back(pal::replace_extension(lib_path,
+                        pal::static_library_extension()));
+                } else if (extension == ".dll" || extension == ".so") {
+                    probes.push_back(pal::replace_extension(lib_path,
+                        pal::preferred_library_extension()));
+                }
             }
 
             bool resolved = false;
@@ -795,16 +764,6 @@ namespace {
                     unique + "_gallt" + pal::object_file_extension()))));
             const std::string gallt_object = pal::to_utf8(
                 object_paths[0].wstring());
-            fs::path runtime_object_path;
-            std::string runtime_object_file;
-
-            if (attach_runtime) {
-                runtime_object_path = fs::path(pal::to_wide(
-                    pal::join_path(temp_dir,
-                        unique + "_runtime" + pal::object_file_extension())));
-                runtime_object_file = pal::to_utf8(runtime_object_path.wstring());
-                object_paths.push_back(runtime_object_path);
-            }
 
             std::vector<std::string> compile_common = {
                 std::string("--target=") + pal::target_triple(),
@@ -832,36 +791,11 @@ namespace {
                 return link_result;
             }
 
-            std::string runtime_archive_member = runtime_object;
-
-            if (attach_runtime && runtime_archive_member.empty()) {
-                std::vector<std::string> c_compile = compile_common;
-                c_compile.push_back("-x");
-                c_compile.push_back("c");
-                c_compile.push_back(c_path_text);
-                c_compile.push_back("-o");
-                c_compile.push_back(runtime_object_file);
-                const std::vector<std::string> c_debug_arguments =
-                    pal::compile_debug_arguments(options.debug_symbols_level);
-                c_compile.insert(c_compile.end(), c_debug_arguments.begin(),
-                    c_debug_arguments.end());
-                link_result = pal::run_process(clang_path, c_compile,
-                    &tool_output);
-
-                if (link_result != 0) {
-                    if (!tool_output.empty()) { std::cerr << tool_output; }
-                    std::cerr << "sgc: LLVM backend failed with exit code "
-                        << link_result << '\n';
-                    return link_result;
-                }
-                runtime_archive_member = runtime_object_file;
-            }
-
             std::vector<std::string> archive_members;
             archive_members.push_back(gallt_object);
 
-            if (attach_runtime) {
-                archive_members.push_back(runtime_archive_member);
+            if (runtime_input->mode == RuntimeLinkMode::Static) {
+                archive_members.push_back(runtime_input->library);
             }
 
             const std::vector<std::string> archive_args =
@@ -876,6 +810,10 @@ namespace {
                 for (const std::string& library : resolved_libraries) {
                     tool_args.push_back(library);
                 }
+            }
+
+            if (pal::is_linux()) {
+                tool_args.push_back("-lm");
             }
 
             link_result = pal::run_process(clang_path, tool_args, &tool_output);
@@ -893,7 +831,6 @@ namespace {
 
         if (!pal::environment_variable_defined("SGC_KEEP_TEMP")) {
             pal::remove_file(pal::to_utf8(ir_path.wstring()));
-            pal::remove_file(pal::to_utf8(c_path.wstring()));
 
             for (const fs::path& object : object_paths) {
                 pal::remove_file(pal::to_utf8(object.wstring()));

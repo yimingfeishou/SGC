@@ -2,10 +2,6 @@
 // expect output
 // add=5 bump=110 weight=21 len=5 text=positive app_counter=1
 
-// Importing program for the --no-runtime / -NR test.
-// It declares the same struct and the same global as the provider library, so
-// the generated symbols would collide if the library were not built with -NR.
-
 clib("nr_import_provider.lib")
 
 struct Packet {

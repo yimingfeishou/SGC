@@ -837,51 +837,51 @@ namespace gallt {
             GenericArgument arg;
             bool parsed_type = false;
             TokenType tt = current_.type;
-              bool type_start = (is_builtin_or_void_type_keyword(tt) ||
-                  tt == TokenType::Keyword_Const ||
-                  tt == TokenType::Identifier);
-              if (tt == TokenType::Identifier) {
-                  const std::string name(current_.lexeme);
-                  const bool value_accessor =
-                      lookahead_type(1) == TokenType::LeftBracket ||
-                      lookahead_type(1) == TokenType::Dot;
-                  for (auto it = generic_non_type_parameter_scopes_.rbegin();
-                      it != generic_non_type_parameter_scopes_.rend(); ++it) {
-                      if (value_accessor && it->count(name) != 0) {
-                          type_start = false;
-                          break;
-                      }
-                  }
-              }
-              const bool single_bare_identifier = tt == TokenType::Identifier &&
-                  (lookahead_type(1) == TokenType::Comma ||
-                      lookahead_type(1) == TokenType::Greater);
-              bool qualified_value = false;
-              if (tt == TokenType::Identifier &&
-                  lookahead_type(1) == TokenType::ColonColon) {
-                  std::size_t index = 1;
-                  std::vector<std::string> path{
-                      std::string(current_.lexeme) };
-                  while (lookahead_type(index) == TokenType::ColonColon &&
-                      lookahead_type(index + 1) ==
-                          TokenType::Identifier) {
-                      path.push_back(std::string(
-                          lookahead(index + 1).lexeme));
-                      index += 2;
-                  }
-                  qualified_value =
-                      lookahead_type(index) != TokenType::Less &&
-                      declared_name_kind(path) ==
-                          DeclaredNameKind::Value;
-              }
-              if (single_bare_identifier &&
-                  declared_name_kind(current_.lexeme) ==
-                      DeclaredNameKind::Value) {
-                  type_start = false;
-              }
-              if (qualified_value) {
-                  type_start = false;
-              }
+            bool type_start = (is_builtin_or_void_type_keyword(tt) ||
+                tt == TokenType::Keyword_Const ||
+                tt == TokenType::Identifier);
+            if (tt == TokenType::Identifier) {
+                const std::string name(current_.lexeme);
+                const bool value_accessor =
+                    lookahead_type(1) == TokenType::LeftBracket ||
+                    lookahead_type(1) == TokenType::Dot;
+                for (auto it = generic_non_type_parameter_scopes_.rbegin();
+                    it != generic_non_type_parameter_scopes_.rend(); ++it) {
+                    if (value_accessor && it->count(name) != 0) {
+                        type_start = false;
+                        break;
+                    }
+                }
+            }
+            const bool single_bare_identifier = tt == TokenType::Identifier &&
+                (lookahead_type(1) == TokenType::Comma ||
+                    lookahead_type(1) == TokenType::Greater);
+            bool qualified_value = false;
+            if (tt == TokenType::Identifier &&
+                lookahead_type(1) == TokenType::ColonColon) {
+                std::size_t index = 1;
+                std::vector<std::string> path{
+                    std::string(current_.lexeme) };
+                while (lookahead_type(index) == TokenType::ColonColon &&
+                    lookahead_type(index + 1) ==
+                        TokenType::Identifier) {
+                    path.push_back(std::string(
+                        lookahead(index + 1).lexeme));
+                    index += 2;
+                }
+                qualified_value =
+                    lookahead_type(index) != TokenType::Less &&
+                    declared_name_kind(path) ==
+                        DeclaredNameKind::Value;
+            }
+            if (single_bare_identifier &&
+                declared_name_kind(current_.lexeme) ==
+                    DeclaredNameKind::Value) {
+                type_start = false;
+            }
+            if (qualified_value) {
+                type_start = false;
+            }
 
             if (tt == TokenType::Identifier &&
                 lookahead_type(1) == TokenType::Ellipsis) {
@@ -939,18 +939,18 @@ namespace gallt {
 
                 if ((current_.type == TokenType::Comma || current_.type == TokenType::Greater) &&
                     !t.to_string().empty()) {
-                      arg.is_type = true;
-                      arg.is_ambiguous_name = single_bare_identifier;
-                      arg.type = std::move(t);
-                      arg.text = arg.type.to_string();
-                      if (arg.type.kind == TypeKind::Struct &&
-                          arg.type.generic_ref &&
-                          !arg.type.generic_ref->member.empty()) {
-                          arg.expression = std::make_shared<PrimaryExpression>(
-                              arg.type.generic_ref->location,
-                              *arg.type.generic_ref);
-                      }
-                      parsed_type = true;
+                    arg.is_type = true;
+                    arg.is_ambiguous_name = single_bare_identifier;
+                    arg.type = std::move(t);
+                    arg.text = arg.type.to_string();
+                    if (arg.type.kind == TypeKind::Struct &&
+                        arg.type.generic_ref &&
+                        !arg.type.generic_ref->member.empty()) {
+                        arg.expression = std::make_shared<PrimaryExpression>(
+                            arg.type.generic_ref->location,
+                            *arg.type.generic_ref);
+                    }
+                    parsed_type = true;
                 } else {
                     reset_to(m);
                 }

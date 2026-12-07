@@ -1,0 +1,22 @@
+// integ__str_func__pass__004.glt
+// expect exit 0
+
+guide "common.glt"
+
+int main() {
+    for (int i = 0; i < 1000; i++) {
+        string repeated = sl::string_repeat("ab", 50)
+        string reversed = sl::string_reverse(repeated)
+        string left = sl::string_pad_left("x", 100, '0')
+        string right = sl::string_pad_right("x", 100, '0')
+        string trimmed_left = sl::string_trim_left("   hello")
+        string trimmed_right = sl::string_trim_right("hello   ")
+        if (builtin::strlen(repeated) != 100) { return 1 }
+        if (builtin::strlen(reversed) != 100) { return 2 }
+        if (builtin::strlen(left) != 100) { return 3 }
+        if (builtin::strlen(right) != 100) { return 4 }
+        if (!sl::string_equals(trimmed_left, "hello")) { return 5 }
+        if (!sl::string_equals(trimmed_right, "hello")) { return 6 }
+    }
+    return 0
+}

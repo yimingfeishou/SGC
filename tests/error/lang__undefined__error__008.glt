@@ -1,0 +1,56 @@
+// lang__undefined__error__008.glt
+// expect error ER 0001
+
+int main() {
+    undefined_thing_0 = 1
+    undefined_thing_1 = 1
+    undefined_thing_2 = 1
+    undefined_thing_3 = 1
+    undefined_thing_4 = 1
+    undefined_thing_5 = 1
+    undefined_thing_6 = 1
+    undefined_thing_7 = 1
+    undefined_thing_8 = 1
+    undefined_thing_9 = 1
+    undefined_thing_10 = 1
+    undefined_thing_11 = 1
+    undefined_thing_12 = 1
+    undefined_thing_13 = 1
+    undefined_thing_14 = 1
+    undefined_thing_15 = 1
+    undefined_thing_16 = 1
+    undefined_thing_17 = 1
+    undefined_thing_18 = 1
+    undefined_thing_19 = 1
+    undefined_thing_20 = 1
+    undefined_thing_21 = 1
+    undefined_thing_22 = 1
+    undefined_thing_23 = 1
+    undefined_thing_24 = 1
+    undefined_thing_25 = 1
+    undefined_thing_26 = 1
+    undefined_thing_27 = 1
+    undefined_thing_28 = 1
+    undefined_thing_29 = 1
+    undefined_thing_30 = 1
+    undefined_thing_31 = 1
+    undefined_thing_32 = 1
+    undefined_thing_33 = 1
+    undefined_thing_34 = 1
+    undefined_thing_35 = 1
+    undefined_thing_36 = 1
+    undefined_thing_37 = 1
+    undefined_thing_38 = 1
+    undefined_thing_39 = 1
+    undefined_thing_40 = 1
+    undefined_thing_41 = 1
+    undefined_thing_42 = 1
+    undefined_thing_43 = 1
+    undefined_thing_44 = 1
+    undefined_thing_45 = 1
+    undefined_thing_46 = 1
+    undefined_thing_47 = 1
+    undefined_thing_48 = 1
+    undefined_thing_49 = 1
+    return 0
+}

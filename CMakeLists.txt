@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.16)
-project(SGC LANGUAGES CXX)
+if(POLICY CMP0091)
+    cmake_policy(SET CMP0091 NEW)
+endif()
+project(SGC LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -12,22 +15,65 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(SGC_ROOT          "${CMAKE_CURRENT_SOURCE_DIR}")
 set(SGC_INCLUDE_DIR   "${SGC_ROOT}/include")
 set(SGC_RUNTIME_DIR   "${SGC_INCLUDE_DIR}/gallt/runtime")
-set(SGC_EMBEDDED_HDR  "${SGC_RUNTIME_DIR}/crt_embedded.hpp")
-
-set(SGC_RUNTIME_SOURCES
-    "${SGC_RUNTIME_DIR}/crt_core.c"
-    "${SGC_RUNTIME_DIR}/crt_file.c"
-    "${SGC_RUNTIME_DIR}/crt_string.c"
+set(SGC_RUNTIME_SOURCE "${SGC_RUNTIME_DIR}/gallt_runtime.c")
+set(SGC_RUNTIME_FRAGMENTS
+    "${SGC_RUNTIME_DIR}/grt_core.c"
+    "${SGC_RUNTIME_DIR}/grt_file.c"
+    "${SGC_RUNTIME_DIR}/grt_string.c"
 )
+set(SGC_RUNTIME_OUTPUT_DIR "${SGC_ROOT}/runtime")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${SGC_RUNTIME_FRAGMENTS})
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SGC_RUNTIME_SOURCES})
+add_library(sgc_runtime_static STATIC "${SGC_RUNTIME_SOURCE}")
+add_library(sgc_runtime_static_crt STATIC "${SGC_RUNTIME_SOURCE}")
+add_library(sgc_runtime_dynamic SHARED "${SGC_RUNTIME_SOURCE}")
 
-include("${SGC_ROOT}/cmake/EmbedRuntime.cmake")
-sgc_embed_runtime(
-    ROOT    "${SGC_ROOT}"
-    SOURCES ${SGC_RUNTIME_SOURCES}
-    OUTPUT  "${SGC_EMBEDDED_HDR}"
-)
+if(WIN32)
+    set(SGC_RUNTIME_BASE_NAME "gallt_runtime_windows_x64")
+    set(SGC_RUNTIME_IMPORT_NAME "gallt_runtime_import_windows_x64")
+    target_sources(sgc_runtime_dynamic PRIVATE
+        "${SGC_RUNTIME_DIR}/gallt_runtime_windows_x64.def")
+else()
+    set(SGC_RUNTIME_BASE_NAME "gallt_runtime_linux_x64")
+    set(SGC_RUNTIME_IMPORT_NAME "${SGC_RUNTIME_BASE_NAME}")
+endif()
+
+set_target_properties(sgc_runtime_static PROPERTIES
+    OUTPUT_NAME "${SGC_RUNTIME_BASE_NAME}"
+    POSITION_INDEPENDENT_CODE ON)
+set_target_properties(sgc_runtime_static_crt PROPERTIES
+    OUTPUT_NAME "${SGC_RUNTIME_BASE_NAME}_static_crt"
+    POSITION_INDEPENDENT_CODE ON)
+set_target_properties(sgc_runtime_dynamic PROPERTIES
+    OUTPUT_NAME "${SGC_RUNTIME_BASE_NAME}"
+    ARCHIVE_OUTPUT_NAME "${SGC_RUNTIME_IMPORT_NAME}"
+    POSITION_INDEPENDENT_CODE ON)
+
+foreach(_runtime_target
+        sgc_runtime_static sgc_runtime_static_crt sgc_runtime_dynamic)
+    set_target_properties(${_runtime_target} PROPERTIES
+        ARCHIVE_OUTPUT_DIRECTORY "${SGC_RUNTIME_OUTPUT_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${SGC_RUNTIME_OUTPUT_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY "${SGC_RUNTIME_OUTPUT_DIR}")
+    foreach(_config Debug Release RelWithDebInfo MinSizeRel)
+        string(TOUPPER "${_config}" _config_upper)
+        set_target_properties(${_runtime_target} PROPERTIES
+            ARCHIVE_OUTPUT_DIRECTORY_${_config_upper} "${SGC_RUNTIME_OUTPUT_DIR}"
+            LIBRARY_OUTPUT_DIRECTORY_${_config_upper} "${SGC_RUNTIME_OUTPUT_DIR}"
+            RUNTIME_OUTPUT_DIRECTORY_${_config_upper} "${SGC_RUNTIME_OUTPUT_DIR}")
+    endforeach()
+endforeach()
+
+if(MSVC OR (CMAKE_C_COMPILER_ID MATCHES "Clang"
+            AND CMAKE_C_SIMULATE_ID STREQUAL "MSVC"))
+    set_target_properties(sgc_runtime_static PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+    set_target_properties(sgc_runtime_static_crt PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    set_target_properties(sgc_runtime_dynamic PROPERTIES
+        MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
 
 set(SGC_SOURCES
     SGC.cpp
@@ -112,6 +158,22 @@ message(STATUS
     "sgc output name: ${SGC_OUTPUT_NAME} "
     "(compiler: ${CMAKE_CXX_COMPILER_ID}, simulate: ${CMAKE_CXX_SIMULATE_ID})")
 
+add_custom_command(TARGET sgc POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+        "$<TARGET_FILE_DIR:sgc>/runtime"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_FILE:sgc_runtime_static>"
+        "$<TARGET_FILE_DIR:sgc>/runtime/$<TARGET_FILE_NAME:sgc_runtime_static>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_FILE:sgc_runtime_static_crt>"
+        "$<TARGET_FILE_DIR:sgc>/runtime/$<TARGET_FILE_NAME:sgc_runtime_static_crt>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_LINKER_FILE:sgc_runtime_dynamic>"
+        "$<TARGET_FILE_DIR:sgc>/runtime/$<TARGET_LINKER_FILE_NAME:sgc_runtime_dynamic>"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "$<TARGET_FILE:sgc_runtime_dynamic>"
+        "$<TARGET_FILE_DIR:sgc>/runtime/$<TARGET_FILE_NAME:sgc_runtime_dynamic>")
+
 if(MSVC OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang"
             AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC"))
     target_compile_options(sgc PRIVATE /utf-8 /EHsc /FS)
@@ -125,5 +187,6 @@ if(MSVC OR (CMAKE_CXX_COMPILER_ID MATCHES "Clang"
 endif()
 
 if(UNIX AND NOT APPLE)
-    target_link_libraries(sgc PRIVATE dl)
+    find_package(Threads REQUIRED)
+    target_link_libraries(sgc PRIVATE dl Threads::Threads)
 endif()

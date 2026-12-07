@@ -1,0 +1,29 @@
+// lang__varargs__pass__006.glt
+// expect output
+// ok
+
+struct Box {
+    int kind
+    string value
+
+    constructor(int input) {
+        kind = 0
+    }
+
+    constructor(string input) {
+        kind = 1
+        value = input
+    }
+}
+
+string consume(Box... args) {
+    if (args.empty) {
+        return ""
+    }
+    return args[0].value
+}
+
+int main() {
+    output(consume(Box("ok")))
+    return 0
+}

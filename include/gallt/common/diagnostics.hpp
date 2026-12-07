@@ -1,6 +1,6 @@
-
 #ifndef GALLT_COMMON_DIAGNOSTICS_HPP
 #define GALLT_COMMON_DIAGNOSTICS_HPP
+
 #include "source_location.hpp"
 #include <string>
 #include <string_view>

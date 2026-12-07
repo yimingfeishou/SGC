@@ -560,7 +560,7 @@ namespace {
     }
 
     void LifecycleLowering::rewrite_declaration(VariableDeclaration* decl,
-       std::vector<std::unique_ptr<Statement>>& insert_after) {
+        std::vector<std::unique_ptr<Statement>>& insert_after) {
         if (decl == nullptr) { return; }
         rewrite_initializer(decl->initializer.get());
 

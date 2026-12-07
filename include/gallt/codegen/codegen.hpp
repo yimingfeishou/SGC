@@ -25,7 +25,7 @@ namespace gallt {
             DiagnosticEngine* diagnostics = nullptr,
             int debug_symbols_level = 0,
             bool emit_entry_point = true,
-            bool no_runtime = false,
+            bool runtime_none = false,
             bool gallt_abi = false);
 
         bool generate();
@@ -37,8 +37,6 @@ namespace gallt {
         const std::vector<std::string>& exported_functions() const {
             return exported_functions_;
         }
-
-        static std::string runtime_c_source();
 
     private:
         AST::Program* program_;
@@ -53,7 +51,7 @@ namespace gallt {
         DiagnosticEngine* diagnostics_ = nullptr;
         int debug_level_ = 0;
         bool emit_entry_point_ = true;
-        bool no_runtime_ = false;
+        bool runtime_none_ = false;
         bool gallt_abi_ = false;
         bool debug_location_valid_ = false;
         SourceLocation debug_location_;
@@ -205,10 +203,12 @@ namespace gallt {
         std::string source_function_symbol(const std::string& name) const;
         bool is_exported_function(const std::string& name) const;
         std::string module_local_prefix() const {
-            return no_runtime_ ? std::string("internal ") : std::string();
+            return runtime_none_ ? std::string("internal ") : std::string();
         }
         std::string function_reference(const std::string& name);
         std::string function_reference_for(const AST::PrimaryExpression* callee);
+        const AST::FunctionDefinition* function_for_reference(
+            const std::string& reference) const;
         std::string extern_ir_symbol(const AST::ExternDeclaration* ext) const;
         mutable std::unordered_map<const AST::ExternDeclaration*, std::string> extern_ir_symbols_;
         mutable std::unordered_set<std::string> declared_extern_symbols_;
@@ -230,6 +230,7 @@ namespace gallt {
         std::vector<SwitchContext> switch_stack_;
         void emit_statement(AST::Statement* stmt);
         void destroy_statement_temporaries();
+        void destroy_statement_temporaries(std::size_t first);
         void emit_block(AST::Block* block, bool new_scope);
         void emit_variable_declaration(AST::VariableDeclaration* decl);
         bool fold_constant_declaration(AST::VariableDeclaration* decl, LocalInfo& info);
@@ -254,6 +255,8 @@ namespace gallt {
         void pop_scope();
         void register_string_cleanup(const std::string& address, const AST::Type& type);
         void emit_destroy_string_at(const AST::Type& type, const std::string& address);
+        void emit_initialize_string_members(const AST::Type& type,
+            const std::string& address);
         void destroy_active_cleanup_scopes(std::size_t until_depth);
         void discard_current_cleanup_scope();
 
@@ -342,6 +345,9 @@ namespace gallt {
         bool type_is_movable(const AST::Type& type) const;
         bool type_is_copy_assignable(const AST::Type& type) const;
         bool type_is_move_assignable(const AST::Type& type) const;
+        bool type_is_trivial(const AST::Type& type) const;
+        bool type_has_observable_transfer(const AST::Type& type) const;
+        bool type_contains_pointer(const AST::Type& type) const;
         std::string operand_address(AST::Expression* expr, AST::Type* out_type = nullptr);
         bool materialize_value_view(ExprValue& value, const char* hint);
         bool type_needs_cleanup(const AST::Type& type);

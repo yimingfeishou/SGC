@@ -407,7 +407,8 @@ namespace gallt {
             check_statement(node->body.get());
         }
 
-        if (node->return_type.kind != TypeKind::Void) {
+        if (node->is_constexpr_function &&
+            node->return_type.kind != TypeKind::Void) {
             bool has_return = false;
             std::function<void(AST::Statement*)> check_return_presence = [&](AST::Statement* stmt) {
                 if (auto* ret = dynamic_cast<AST::ReturnStatement*>(stmt)) {
@@ -432,7 +433,8 @@ namespace gallt {
 
             if (!has_return) {
                 report_error(node->location, ErrorCode::MissingReturnStatement,
-                    "non-void function '" + node->name + "' must return a value");
+                    "non-void compile-time function expression '" + node->name +
+                    "' is missing a return statement");
             }
         }
 
@@ -857,14 +859,14 @@ namespace gallt {
                 }
             }
         }
-          if (object_is_const &&
-              (decl->initializer || decl->constructed_by_lowering) &&
-              !initializer_has_side_effect(decl->initializer.get()) &&
-              initializer_has_implicit_side_effect(decl)) {
-              report_error_template(decl->location,
-                  ErrorCode::ConstantInitializerSideEffect,
-                  { decl->name });
-          }
+        if (object_is_const &&
+            (decl->initializer || decl->constructed_by_lowering) &&
+            !initializer_has_side_effect(decl->initializer.get()) &&
+            initializer_has_implicit_side_effect(decl)) {
+            report_error_template(decl->location,
+                ErrorCode::ConstantInitializerSideEffect,
+                { decl->name });
+        }
 
         Symbol sym = Symbol::make_variable(decl->name, decl->type, decl->location,
             decl->initializer != nullptr);
@@ -874,8 +876,8 @@ namespace gallt {
             constexpr_local_declarations_.insert(decl);
         }
         if (object_is_const) {
-              sym.is_mutable = false;
-          }
+            sym.is_mutable = false;
+        }
 
         if (!sym_table_.declare(sym)) {
             report_error(decl->location, ErrorCode::RedefinedIdentifier,

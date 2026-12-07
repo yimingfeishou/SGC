@@ -8,9 +8,9 @@
 
 namespace gallt {
 
-    inline constexpr const char* kCompilerVersion = "0.5.0-1204 Preview";
+    inline constexpr const char* kCompilerVersion = "0.5.0-1208 Preview";
 
-    inline constexpr const char* kCompilerBuildDate = "2026-12-04";
+    inline constexpr const char* kCompilerBuildDate = "2026-12-08";
 
     enum class CommandMode {
         Compile,
@@ -31,6 +31,12 @@ namespace gallt {
         Static,
     };
 
+    enum class RuntimeLinkMode {
+        Static,
+        Dynamic,
+        None,
+    };
+
     OutputKind classify_output_path(const std::string& path);
 
     struct CommandOptions {
@@ -41,7 +47,6 @@ namespace gallt {
         int debug_symbols_level = 0;
         bool debug_mode = false;
         bool release_mode = false;
-        bool no_runtime = false;
         bool check_only = false;
         bool gallt_abi = false;
         bool quiet = false;
@@ -53,6 +58,7 @@ namespace gallt {
         std::optional<std::uint64_t> constexpr_max_integer_exponent;
         std::optional<std::uint64_t> max_error_count;
         LinkerMode linker_mode = LinkerMode::Dynamic;
+        RuntimeLinkMode runtime_link_mode = RuntimeLinkMode::Dynamic;
         bool optimization_level_explicit = false;
         bool debug_symbols_explicit = false;
         bool debug_mode_explicit = false;

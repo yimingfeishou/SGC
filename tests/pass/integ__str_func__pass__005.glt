@@ -1,0 +1,19 @@
+// integ__str_func__pass__005.glt
+// expect exit 0
+
+guide "common.glt"
+
+int main() {
+    string source = "a,b,c,d,e,f"
+    for (int i = 0; i < 1000; i++) {
+        int count = sl::string_split_count(source, ",")
+        string first = sl::string_split(source, ",", 0)
+        string fifth = sl::string_split(source, ",", 5)
+        string joined = sl::string_join(first, fifth, "-")
+        if (count != 6) { return 1 }
+        if (!sl::string_equals(first, "a")) { return 2 }
+        if (!sl::string_equals(fifth, "f")) { return 3 }
+        if (!sl::string_equals(joined, "a-f")) { return 4 }
+    }
+    return 0
+}

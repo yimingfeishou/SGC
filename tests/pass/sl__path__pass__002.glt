@@ -1,0 +1,22 @@
+// sl__path__pass__002.glt
+// expect exit 0
+
+guide "common.glt"
+access namespace sl
+
+int main() {
+    if (!string_equals(path_join("a", "b"), "a/b")) { return 1 }
+    if (!string_equals(path_join("a/", "/b"), "a/b")) { return 2 }
+    if (!string_equals(path_join("", ""), "")) { return 3 }
+    if (!string_equals(path_join("C:\\", "file"), "C:\\file")) { return 4 }
+    if (!string_equals(path_basename("/a/b/c.txt"), "c.txt")) { return 5 }
+    if (!string_equals(path_basename("a/b/"), "b")) { return 6 }
+    if (!string_equals(path_basename("/"), "")) { return 7 }
+    if (!string_equals(path_dirname("/a/b/c.txt"), "/a/b")) { return 8 }
+    if (!string_equals(path_dirname("file"), "")) { return 9 }
+    if (!string_equals(path_dirname("/a"), "/")) { return 10 }
+    if (!string_equals(path_extension("a/b/c.txt"), ".txt")) { return 11 }
+    if (!string_equals(path_extension(".gitignore"), "")) { return 12 }
+    if (!string_equals(path_extension("archive.tar.gz"), ".gz")) { return 13 }
+    return 0
+}

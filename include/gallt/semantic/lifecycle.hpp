@@ -110,7 +110,6 @@ namespace gallt {
         void push_struct_lookup_scope();
         void pop_struct_lookup_scope();
         void validate_special_members();
-        void check_copy_constructor_source(const StructInfo& info);
         void collect_declarations();
 
         void lower_special_members();

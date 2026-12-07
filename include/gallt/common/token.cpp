@@ -35,7 +35,6 @@ namespace gallt {
                 {"guide", TokenType::Keyword_Guide},
                 {"clib", TokenType::Keyword_Clib},
                 {"extern", TokenType::Keyword_Extern},
-                {"from", TokenType::Keyword_From},
                 {"null", TokenType::Keyword_Null},
                 {"heap", TokenType::Keyword_Heap},
                 {"generic", TokenType::Keyword_Generic},
@@ -84,7 +83,6 @@ namespace gallt {
         case TokenType::Keyword_Guide: return "guide";
         case TokenType::Keyword_Clib: return "clib";
         case TokenType::Keyword_Extern: return "extern";
-        case TokenType::Keyword_From: return "from";
         case TokenType::Keyword_Null: return "null";
         case TokenType::Keyword_Heap: return "heap";
         case TokenType::Keyword_Generic: return "generic";

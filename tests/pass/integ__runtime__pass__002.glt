@@ -1,0 +1,12 @@
+// integ__runtime__pass__002.glt
+// expect output
+// static runtime with static CRT
+
+// sgc-runtime-link static
+// sgc-linker static
+// sgc-crt static
+
+int main() {
+    output("static runtime with static CRT")
+    return 0
+}

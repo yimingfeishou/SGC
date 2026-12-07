@@ -2,7 +2,6 @@
 #include "../common/unicode_identifier.hpp"
 #include <algorithm>
 #include <cctype>
-#include <unordered_map>
 #include <optional>
 #include <charconv>
 #include <system_error>
@@ -11,51 +10,6 @@
 namespace gallt {
 
     namespace {
-        const std::unordered_map<std::string_view, TokenType> KEYWORD_MAP = {
-            {"int", TokenType::Keyword_Int},
-            {"lint", TokenType::Keyword_Lint},
-            {"sint", TokenType::Keyword_Sint},
-            {"uint", TokenType::Keyword_Uint},
-            {"luint", TokenType::Keyword_Luint},
-            {"suint", TokenType::Keyword_Suint},
-            {"float", TokenType::Keyword_Float},
-            {"double", TokenType::Keyword_Double},
-            {"char", TokenType::Keyword_Char},
-            {"uchar", TokenType::Keyword_Uchar},
-            {"bool", TokenType::Keyword_Bool},
-            {"string", TokenType::Keyword_String},
-            {"file", TokenType::Keyword_File},
-            {"void", TokenType::Keyword_Void},
-            {"struct", TokenType::Keyword_Struct},
-            {"if", TokenType::Keyword_If},
-            {"else", TokenType::Keyword_Else},
-            {"for", TokenType::Keyword_For},
-            {"while", TokenType::Keyword_While},
-            {"switch", TokenType::Keyword_Switch},
-            {"case", TokenType::Keyword_Case},
-            {"fallthrough", TokenType::Keyword_Fallthrough},
-            {"break", TokenType::Keyword_Break},
-            {"continue", TokenType::Keyword_Continue},
-            {"return", TokenType::Keyword_Return},
-            {"guide", TokenType::Keyword_Guide},
-            {"clib", TokenType::Keyword_Clib},
-            {"extern", TokenType::Keyword_Extern},
-            {"from", TokenType::Keyword_From},
-            {"null", TokenType::Keyword_Null},
-            {"heap", TokenType::Keyword_Heap},
-            {"generic", TokenType::Keyword_Generic},
-            {"namespace", TokenType::Keyword_Namespace},
-            {"access", TokenType::Keyword_Access},
-            {"addition", TokenType::Keyword_Addition},
-            {"emit", TokenType::Keyword_Emit},
-{"export", TokenType::Keyword_Export},
-{"const", TokenType::Keyword_Const},
-{"cast", TokenType::Keyword_Cast},
- {"bitcopy", TokenType::Keyword_Bitcopy},
- {"typealias", TokenType::Keyword_Typealias},
- {"reflect", TokenType::Keyword_Reflect},
-};
-
         bool is_whitespace(char c) noexcept {
             return c == ' ' || c == '\t' || c == '\n' || c == '\r';
         }
@@ -443,12 +397,7 @@ namespace gallt {
             return Token{ TokenType::BoolLiteral, start_loc, lexeme };
         }
 
-        auto it = KEYWORD_MAP.find(lexeme);
-        if (it != KEYWORD_MAP.end()) {
-            return Token{ it->second, start_loc, lexeme };
-        }
-
-        return Token{ TokenType::Identifier, start_loc, lexeme };
+        return Token{ keyword_to_token_type(lexeme), start_loc, lexeme };
     }
 
     Token Lexer::read_number() {

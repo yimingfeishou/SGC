@@ -1,0 +1,21 @@
+// integ__lifecycle__pass__005.glt
+// expect exit 0
+
+int main() {
+    double real = cast<double>(10) * 0.5
+    int integer = cast<int>(real)
+    float single = cast<float>(integer)
+    char character = cast<char>(integer)
+    lint large = cast<lint>(integer)
+    luint unsigned_large = cast<luint>(large)
+    if (integer != 5) { return 1 }
+    if (single != 5.0f) { return 2 }
+    if (character != cast<char>(5)) { return 3 }
+    if (unsigned_large != 5lu) { return 4 }
+    lint power = 2l ** 10l
+    if (power != 1024l) { return 5 }
+    if (size(int) != 4) { return 6 }
+    if (size(double) != 8) { return 7 }
+    if (align(double) != 8) { return 8 }
+    return 0
+}

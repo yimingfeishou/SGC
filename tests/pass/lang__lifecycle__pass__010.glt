@@ -3,8 +3,8 @@
 // 0 0
 
 struct Box {
-    int value
-    string label
+    int value = 0
+    string label = ""
 }
 
 int take(Box b) {

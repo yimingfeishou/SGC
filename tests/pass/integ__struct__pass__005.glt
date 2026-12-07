@@ -1,0 +1,27 @@
+// integ__struct__pass__005.glt
+// expect exit 0
+
+struct Vec2 {
+    double x
+    double y
+}
+
+Vec2 operator + (Vec2 left, Vec2 right) {
+    Vec2 result = {left.x + right.x, left.y + right.y}
+    return result
+}
+
+bool operator == (Vec2 left, Vec2 right) {
+    return left.x == right.x && left.y == right.y
+}
+
+int main() {
+    Vec2 left = {1.0, 2.0}
+    Vec2 right = {3.0, 4.0}
+    Vec2 result = left + right
+    if (result.x != 4.0) { return 1 }
+    if (result.y != 6.0) { return 2 }
+    if (!(result == result)) { return 3 }
+    if (result == left) { return 4 }
+    return 0
+}

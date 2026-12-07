@@ -1,0 +1,20 @@
+// integ__file__pass__002.glt
+// expect exit 0
+
+int main() {
+    string path = "file_metadata_tmp.txt"
+    file* writer = builtin::fileopen(path, "w")
+    if (writer == null) { return 1 }
+    builtin::filewriteline(writer, "line content")
+    builtin::fileclose(writer)
+
+    if (!builtin::fileexists(path)) { return 2 }
+    if (builtin::filesize(path) <= 0) { return 3 }
+    if (!builtin::filecopy(path, "file_metadata_copy.txt")) { return 4 }
+    if (!builtin::filerename("file_metadata_copy.txt", "file_metadata_renamed.txt")) { return 5 }
+    if (!builtin::fileremove("file_metadata_renamed.txt")) { return 6 }
+    if (!builtin::fileremove(path)) { return 7 }
+    if (!builtin::filemkdir("file_metadata_dir")) { return 8 }
+    if (!builtin::fileremovedir("file_metadata_dir")) { return 9 }
+    return 0
+}

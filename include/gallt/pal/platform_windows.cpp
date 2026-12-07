@@ -60,6 +60,7 @@ namespace pal {
             for (const char* env : { "SGC_LLVM_BIN", "LLVM_BIN" }) {
                 std::string dir = environment_variable(env);
                 if (dir.empty()) { continue; }
+                if (file_exists(dir)) { dir = parent_path(dir); }
                 std::string candidate = join_path(dir, tool_name);
                 if (file_exists(candidate)) { return candidate; }
             }
@@ -89,13 +90,6 @@ namespace pal {
 
     const char* future_linux_target_triple() noexcept {
         return "x86_64-unknown-linux-gnu";
-    }
-
-    const char* platform_support_notes() noexcept {
-        return "windows: executable path, environment, temporary directory, "
-            "console UTF-8, path and file operations, dynamic library loading, "
-            "file mode conversion, file error mapping and process spawning are "
-            "implemented";
     }
 
     std::string to_utf8(const std::wstring& text) {
@@ -185,9 +179,25 @@ namespace pal {
 
     std::vector<std::string> linker_mode_arguments(bool static_link) {
         if (static_link) {
-            return { "-fms-runtime-lib=static" };
+            return {
+                "-fms-runtime-lib=static",
+                "-Wl,/DEFAULTLIB:libcmt",
+                "-Wl,/DEFAULTLIB:libucrt",
+                "-Wl,/DEFAULTLIB:libvcruntime",
+                "-Wl,/NODEFAULTLIB:msvcrt",
+                "-Wl,/NODEFAULTLIB:ucrt",
+                "-Wl,/NODEFAULTLIB:vcruntime",
+            };
         }
-        return { "-fms-runtime-lib=dll" };
+        return {
+            "-fms-runtime-lib=dll",
+            "-Wl,/DEFAULTLIB:msvcrt",
+            "-Wl,/DEFAULTLIB:ucrt",
+            "-Wl,/DEFAULTLIB:vcruntime",
+            "-Wl,/NODEFAULTLIB:libcmt",
+            "-Wl,/NODEFAULTLIB:libucrt",
+            "-Wl,/NODEFAULTLIB:libvcruntime",
+        };
     }
 
     std::vector<std::string> dynamic_library_export_arguments(

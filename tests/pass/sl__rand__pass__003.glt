@@ -1,0 +1,25 @@
+// sl__rand__pass__003.glt
+// expect exit 0
+
+guide "math.glt"
+access namespace sl
+
+int main() {
+    if (math_ops_generic<int>.abs(-7) != 7) { return 1 }
+    if (math_ops_generic<int>.min(-3, -5) != -5) { return 2 }
+    if (math_ops_generic<int>.max(-3, -5) != -3) { return 3 }
+    if (math_ops_generic<int>.clamp(9, 1, 4) != 4) { return 4 }
+    if (math_ops_generic<int>.clamp(0, 1, 4) != 1) { return 5 }
+    if (math_ops_generic<int>.clamp(2, 1, 4) != 2) { return 6 }
+    if (math_ops_generic<lint>.abs(-9l) != 9l) { return 7 }
+    if (math_ops_generic<lint>.min(-9l, 3l) != -9l) { return 8 }
+    if (math_ops_generic<uint>.max(3u, 5u) != 5u) { return 9 }
+    if (math_ops_generic<luint>.abs(7lu) != 7lu) { return 10 }
+    if (math_ops_generic<float>.abs(-1.5f) != 1.5f) { return 11 }
+    if (math_ops_generic<double>.min(-2.5, -1.5) != -2.5) { return 12 }
+    if (min(2.0, 5.0) != 2.0) { return 13 }
+    if (max(2.0, 5.0) != 5.0) { return 14 }
+    if (clamp(9.0, 1.0, 4.0) != 4.0) { return 15 }
+    if (abs(-3.5) != 3.5) { return 16 }
+    return 0
+}

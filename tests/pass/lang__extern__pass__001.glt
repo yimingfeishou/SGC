@@ -1,0 +1,10 @@
+// lang__extern__pass__001.glt
+// expect output
+// 7
+
+int from = 7
+
+int main() {
+    output(from)
+    return 0
+}

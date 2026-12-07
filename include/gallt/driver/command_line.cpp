@@ -160,8 +160,22 @@ namespace {
 
                 out.debug_symbols_level = static_cast<int>((*v)[0] - '0');
                 out.debug_symbols_explicit = true;
-            } else if (arg == L"--no-runtime" || arg == L"-n") {
-                out.no_runtime = true;
+            } else if (arg == L"--runtime-link" || arg == L"-l") {
+                std::string* v = require_value(L"--runtime-link");
+                if (!v) { return false; }
+
+                if (*v == "static") {
+                    out.runtime_link_mode = RuntimeLinkMode::Static;
+                } else if (*v == "dynamic") {
+                    out.runtime_link_mode = RuntimeLinkMode::Dynamic;
+                } else if (*v == "none") {
+                    out.runtime_link_mode = RuntimeLinkMode::None;
+                } else {
+                    out.mode = CommandMode::Invalid;
+                    out.error_message = "invalid runtime link mode: " + *v +
+                        " (expected static, dynamic or none)";
+                    return false;
+                }
             } else if (arg == L"--check-only") {
                 out.check_only = true;
             } else if (arg == L"--gallt-abi" || arg == L"-G") {
@@ -323,7 +337,7 @@ namespace {
             "-g <0-2>\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" -d\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" -r\n"
-            "  sgc -c -i \"file.glt\" -o \"library.lib\" -n\n"
+            "  sgc -c -i \"file.glt\" -o \"library.lib\" -l none\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" -G\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--stack <bytes> --commit <bytes>\n"
@@ -349,8 +363,7 @@ namespace {
             "  --help, -h                    display help text\n"
             "  --version, -V                 display version text\n"
             "  --license                     display license text\n"
-        "  --quiet, -q                   suppress the startup version, copyright and\n"
-            "                                repository address information\n"
+            "  --quiet, -q                   suppress the startup version information\n"
             "  --compile, -c                 compile a Gallt source file\n"
             "  --input, -i <path>            input Gallt source file\n"
             "  --output, -o <path>           output file\n"
@@ -367,9 +380,10 @@ namespace {
             "and line number tables\n"
             "  --debug, -d                   enable debug mode\n"
             "  --release, -r                 enable release mode\n"
-            "  --no-runtime, -n              emit without the Gallt runtime (importable\n"
-            "                                library output; only exported functions\n"
-            "                                stay externally visible)\n"
+            "  --runtime-link, -l <mode>     Gallt runtime linking mode:\n"
+            "                                static, dynamic (default) or none;\n"
+            "                                none also makes non-export functions\n"
+            "                                internal\n"
             "  --check-only                  run frontend, semantic checks and code\n"
             "                                generation without writing files or\n"
             "                                invoking Clang\n"
@@ -414,8 +428,8 @@ namespace {
             "Notes:\n"
             "  --stack, --commit and --linker only affect executable output;\n"
             "  they are silently ignored for library output\n"
-            "  --linker does not affect the Gallt runtime, which is controlled\n"
-            "  by --no-runtime\n";
+            "  --runtime-link controls the Gallt runtime; --linker controls the\n"
+            "  system C runtime\n";
     }
 
     #if defined(_WIN32)

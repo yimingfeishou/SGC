@@ -1,0 +1,28 @@
+// sl__dynamic_array__pass__006.glt
+// expect exit 0
+
+guide "generic.glt"
+access namespace sl
+
+int main() {
+    {
+        dynamic_array_generic<bool>
+        dynamic_array flags = dynamic_array(2)
+        push(&flags, true)
+        push(&flags, false)
+        if (!contains(&flags, true)) { return 1 }
+        if (!contains(&flags, false)) { return 2 }
+        if (index_of(&flags, false) != 1) { return 3 }
+        fill(&flags, true)
+        if (!get(&flags, 1)) { return 4 }
+    }
+    {
+        dynamic_array_generic<string>
+        dynamic_array missing = dynamic_array(1)
+        if (contains(&missing, "x")) { return 5 }
+        if (index_of(&missing, "x") != -1) { return 6 }
+        reverse(&missing)
+        fill(&missing, "x")
+    }
+    return 0
+}

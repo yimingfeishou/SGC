@@ -1,0 +1,9 @@
+@if (is_defined("WINDOWS_PLATFORM"))
+extern void* memset from libucrt (void* target, int value, int count)
+@else
+extern void* memset from libc (void* target, int value, int count)
+@endif
+
+void zero_memory(void* target, int count) {
+    memset(target, 0, count)
+}

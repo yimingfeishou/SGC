@@ -18,7 +18,7 @@ namespace gallt {
     Parser::Parser(Lexer& lexer, DiagnosticEngine& diag,
         bool generated_emit_context)
         : lexer_(lexer), diag_(diag),
-          generated_emit_context_(generated_emit_context) {
+            generated_emit_context_(generated_emit_context) {
         push_declaration_scope();
         ensure_tokens(0);
         token_index_ = 0;
@@ -1456,9 +1456,12 @@ namespace gallt {
         advance();
         declare_function_name(func_name);
 
-        if (!expect(TokenType::Keyword_From, "expected 'from' in extern declaration")) {
+        if (current_.type != TokenType::Identifier ||
+            current_.lexeme != "from") {
+            report_error_template(ErrorCode::ExpectedToken, { "from" });
             return nullptr;
         }
+        advance();
 
         if (current_.type != TokenType::Identifier) {
             report_error(ErrorCode::ExpressionSyntaxError,

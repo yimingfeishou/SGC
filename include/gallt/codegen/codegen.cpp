@@ -2,7 +2,6 @@
 #include "../pal/platform.hpp"
 #include "../parser/ast_visitor.hpp"
 #include "codegen_detail.hpp"
-#include "../runtime/crt_embedded.hpp"
 #include "../semantic/constant_folding.hpp"
 #include "../semantic/lifecycle_transfer.hpp"
 #include <algorithm>
@@ -30,13 +29,13 @@ namespace gallt {
             AST::FunctionDefinition*>& resolved_operators,
         const std::unordered_set<std::string>& referenced_builtins,
         DiagnosticEngine* diagnostics, int debug_symbols_level,
-        bool emit_entry_point, bool no_runtime, bool gallt_abi)
+        bool emit_entry_point, bool runtime_none, bool gallt_abi)
         : program_(program), expression_types_(expression_types),
         resolved_functions_(resolved_functions), resolved_externs_(resolved_externs),
         resolved_operators_(resolved_operators),
         referenced_builtins_(referenced_builtins), diagnostics_(diagnostics),
         debug_level_(debug_symbols_level), emit_entry_point_(emit_entry_point),
-        no_runtime_(no_runtime), gallt_abi_(gallt_abi) {
+        runtime_none_(runtime_none), gallt_abi_(gallt_abi) {
     }
 
     std::string CodeGenerator::new_temp(const char* hint) {
@@ -758,6 +757,7 @@ namespace gallt {
         emit_line("declare void @gallt_string_from_bool(ptr, i8)");
         emit_line("declare ptr @gallt_string_cstr(ptr)");
         emit_line("declare ptr @gallt_alloc_bytes(i64)");
+        emit_line("declare ptr @gallt_alloc_bytes_zeroed(i64)");
         emit_line("declare void @gallt_free_ptr(ptr)");
         emit_line("declare ptr @gallt_file_open(ptr, ptr)");
         emit_line("declare i8 @gallt_file_close(ptr)");
@@ -1295,7 +1295,11 @@ namespace gallt {
     }
 
     void CodeGenerator::destroy_statement_temporaries() {
-        while (!statement_temporaries_.empty()) {
+        destroy_statement_temporaries(0);
+    }
+
+    void CodeGenerator::destroy_statement_temporaries(std::size_t first) {
+        while (statement_temporaries_.size() > first) {
             CleanupRecord record = statement_temporaries_.back();
             statement_temporaries_.pop_back();
             emit_destroy_string_at(record.type, record.address);
@@ -1465,6 +1469,12 @@ namespace gallt {
                 self->type.pointee_type->kind == TypeKind::Struct) {
                 std::string self_address = new_temp("constructor_this");
                 emit_line(self_address + " = load ptr, ptr " + self->address);
+                if (func->name.rfind("__sgc_ctor$", 0) == 0 ||
+                    func->name == func->owning_struct->copy_constructor_name ||
+                    func->name == func->owning_struct->move_constructor_name) {
+                    emit_initialize_string_members(*self->type.pointee_type,
+                        self_address);
+                }
                 emit_constructor_member_defaults(self_address, func->owning_struct);
             }
         }
@@ -1524,11 +1534,7 @@ namespace gallt {
                 owner_.emit_statement(stmt.get());
 
                 if (!owner_.current_block_terminated_) {
-                    while (owner_.statement_temporaries_.size() > temp_mark) {
-                        CleanupRecord record = owner_.statement_temporaries_.back();
-                        owner_.statement_temporaries_.pop_back();
-                        owner_.emit_destroy_string_at(record.type, record.address);
-                    }
+                    owner_.destroy_statement_temporaries(temp_mark);
                 } else {
                     owner_.statement_temporaries_.resize(temp_mark);
                 }
@@ -1814,12 +1820,7 @@ namespace gallt {
                     owner_.emit_statement(stmt.get());
 
                     if (!owner_.current_block_terminated_) {
-                        while (owner_.statement_temporaries_.size() > temporary_mark) {
-                            CodeGenerator::CleanupRecord record =
-                                owner_.statement_temporaries_.back();
-                            owner_.statement_temporaries_.pop_back();
-                            owner_.emit_destroy_string_at(record.type, record.address);
-                        }
+                        owner_.destroy_statement_temporaries(temporary_mark);
                     } else {
                         owner_.statement_temporaries_.resize(temporary_mark);
                     }
@@ -1867,13 +1868,8 @@ namespace gallt {
                     } else if (!value.address.empty()) {
                         string_ret_storage = owner_.emit_alloca(
                             "%struct.gallt.string", "retstring");
-                        owner_.emit_line(
-                            "store %struct.gallt.string zeroinitializer, ptr " +
-                            string_ret_storage);
-                        ExprValue copy_source;
-                        copy_source.type = value.type;
-                        copy_source.address = value.address;
-                        owner_.emit_string_assign(string_ret_storage, copy_source);
+                        owner_.emit_line("call void @gallt_string_copy(ptr " +
+                            string_ret_storage + ", ptr " + value.address + ")");
                     }
 
                     std::string agg = owner_.new_temp("retstringval");
@@ -1979,10 +1975,6 @@ namespace gallt {
             ExprValue value = gen_expr(stmt->expr.get());
             destroy_owned_string(value);
         }
-    }
-
-    std::string CodeGenerator::runtime_c_source() {
-        return std::string(kGalltRuntimeCSource);
     }
 
 }

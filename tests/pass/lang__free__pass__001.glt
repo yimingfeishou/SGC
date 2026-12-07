@@ -2,6 +2,8 @@
 // expect output
 // leaky done
 
+guide "../support/zero_memory.glt"
+
 int main() {
     for (int round = 0; round < 20000; round++) {
         string payload = "x"
@@ -9,6 +11,10 @@ int main() {
             payload = payload + payload
         }
         string* keeper = heap(string, 100)
+        if (keeper == null) {
+            return 1
+        }
+        zero_memory(cast<void*>(keeper), size(string) * 100)
         for (int i = 0; i < 100; i++) {
             keeper[i] = payload
         }

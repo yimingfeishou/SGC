@@ -1,0 +1,72 @@
+// sl__algorithm__pass__014.glt
+// expect exit 0
+
+guide "algorithm.glt"
+guide "generic.glt"
+access namespace sl
+
+struct probe_state {
+    int* values
+    int index
+    int limit
+    int fail_at
+}
+
+void probe_seek(void* context, int offset) {
+    probe_state* state = cast<probe_state*>(context)
+    state->index = offset < 0 ? 0 : (offset > state->limit ? state->limit : offset)
+}
+
+bool probe_valid(void* context) {
+    probe_state* state = cast<probe_state*>(context)
+    return state->index >= 0 && state->index < state->limit
+}
+
+void probe_read(void* context, void* value) {
+    probe_state* state = cast<probe_state*>(context)
+    *cast<int*>(value) = state->values[state->index]
+}
+
+bool probe_next(void* context) {
+    probe_state* state = cast<probe_state*>(context)
+    state->index = state->index + 1
+    return state->index < state->limit
+}
+
+bool probe_write(void* context, void* value) {
+    probe_state* state = cast<probe_state*>(context)
+    if (state->index == state->fail_at) { return false }
+    state->values[state->index] = *cast<int*>(value)
+    return true
+}
+
+iterator_interface make_probe(probe_state* state) {
+    iterator_interface range
+    range.context = cast<void*>(state)
+    range.seek = &probe_seek
+    range.valid = &probe_valid
+    range.read = &probe_read
+    range.next = &probe_next
+    range.write = &probe_write
+    return range
+}
+
+int main() {
+    copy_range_generic<int>
+    int source_values[3] = {1, 2, 3}
+    int target_values[3] = {0, 0, 0}
+    probe_state source_state
+    probe_state target_state
+    source_state.values = source_values
+    source_state.index = 0
+    source_state.limit = 3
+    source_state.fail_at = -1
+    target_state.values = target_values
+    target_state.index = 0
+    target_state.limit = 3
+    target_state.fail_at = 1
+    iterator_interface source = make_probe(&source_state)
+    iterator_interface target = make_probe(&target_state)
+    int copied = copy_range_backward(&target, 3, &source, 3)
+    return copied == -1 && target_values[2] == 3 ? 0 : 1
+}

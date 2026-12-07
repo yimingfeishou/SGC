@@ -1,0 +1,16 @@
+// lang__pointer__pass__025.glt
+// expect exit 0
+
+struct Foo {
+    int value
+}
+
+int operator << (Foo self, string text) {
+    return self.value + builtin::strlen(text)
+}
+
+int main() {
+    Foo value = {0}
+    int result = value << "hi"
+    return result == 2 ? 0 : 1
+}
