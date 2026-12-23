@@ -1,0 +1,21 @@
+// lang__generics__pass__137.glt
+// expect output false false false
+
+generic Probe<T, U, int N> {
+    bool mismatch_before_non_type() {
+        return T.is_same<U, N>
+    }
+
+    bool match_before_non_type() {
+        return T.is_same<int, N>
+    }
+
+    bool convertible_before_non_type() {
+        return T.is_convertible<double, N>
+    }
+}
+
+int main() {
+    output(Probe<int, float, 5>.mismatch_before_non_type(), " ", Probe<int, int, 5>.match_before_non_type(), " ", Probe<int, int, 5>.convertible_before_non_type())
+    return 0
+}

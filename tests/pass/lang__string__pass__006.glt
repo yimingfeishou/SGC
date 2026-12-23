@@ -1,0 +1,22 @@
+// lang__string__pass__006.glt
+// expect output
+// LR 1 1
+
+int left_calls = 0
+int right_calls = 0
+
+string left_glyph() {
+    left_calls = left_calls + 1
+    return "L"
+}
+
+string right_glyph() {
+    right_calls = right_calls + 1
+    return "R"
+}
+
+int main() {
+    string joined = left_glyph() + right_glyph()
+    output(joined, " ", left_calls, " ", right_calls)
+    return 0
+}

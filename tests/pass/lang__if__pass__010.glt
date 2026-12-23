@@ -6,9 +6,9 @@
 // miss
 // local
 
-@cond DEBUG
-@cond LEVEL = 3
-@uncond DEBUG
+@set DEBUG
+@set LEVEL = 3
+@unset DEBUG
 
 int var = 1
 
@@ -39,7 +39,7 @@ int main() {
         output("miss\n")
     }
 
-    @cond LOCAL = 7
+    @set LOCAL = 7
     @if (LOCAL == 7) {
         output("local\n")
     }

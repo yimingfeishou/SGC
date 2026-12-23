@@ -1,0 +1,29 @@
+// lang__function_type__pass__008.glt
+// expect output
+// function function struct function 4 4
+
+struct Marker {
+    int value
+
+    constructor(int input) {
+        value = input
+    }
+}
+
+generic Probe<T> {
+    string value() const {
+        return "primary"
+    }
+}
+
+generic Probe<Marker()> {
+    string value() const {
+        return "function"
+    }
+}
+
+int main() {
+    int x = 1
+    output(reflect<Marker()>.type_category, " ", reflect<Marker(int)>.type_category, " ", reflect<Marker(x)>.type_category, " ", Probe<Marker()>.value(), " ", size(Marker(x)), " ", align(Marker(x)), "\n")
+    return 0
+}

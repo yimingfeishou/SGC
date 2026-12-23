@@ -2,8 +2,8 @@
 // expect output
 // 12
 
-typealias int = first
-typealias first = second
+typealias first = int
+typealias second = first
 
 second value = 12
 

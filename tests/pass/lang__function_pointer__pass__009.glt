@@ -1,0 +1,35 @@
+// lang__function_pointer__pass__009.glt
+// expect output
+// 1 1
+
+struct Node {
+    Node* self
+
+    constructor () {
+        self = this
+    }
+
+    copy_constructor (Node* other) {
+        self = this
+    }
+
+    move_constructor (Node* other) {
+        self = this
+        other->self = null
+    }
+
+    destructor () {
+        self = null
+    }
+}
+
+int points_to_self(Node value) {
+    return value.self == &value
+}
+
+int main() {
+    Node source
+    int(Node)* function = &points_to_self
+    output(points_to_self(source), " ", function(source), "\n")
+    return 0
+}

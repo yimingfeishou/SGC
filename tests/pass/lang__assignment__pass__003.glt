@@ -1,0 +1,10 @@
+// lang__assignment__pass__003.glt
+// expect output
+// text
+// 4
+
+int main() {
+    string s
+    output(s = "text", "\n", builtin::strlen(s), "\n")
+    return 0
+}

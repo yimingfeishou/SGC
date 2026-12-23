@@ -1,0 +1,7 @@
+export string getenv(string name) {
+    return builtin::strconcat("provider:", name)
+}
+
+export int anchor() {
+    return 7
+}

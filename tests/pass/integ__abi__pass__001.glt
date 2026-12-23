@@ -1,0 +1,11 @@
+// integ__abi__pass__001.glt
+// expect output
+// variadic pointer
+
+extern int puts from libucrt (string text, ...)
+
+int main() {
+    int(string, ...)* write = &puts
+    write("variadic pointer", 123)
+    return 0
+}

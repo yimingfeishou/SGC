@@ -3,6 +3,7 @@
 
 #include "../semantic/type_checker.hpp"
 #include "../parser/ast.hpp"
+#include "../parser/type_layout.hpp"
 #include "../semantic/constant_folding.hpp"
 #include "builtin_catalog.hpp"
 #include "../common/unicode_identifier.hpp"
@@ -12,7 +13,6 @@
 #include <limits>
 #include <system_error>
 #include <unordered_set>
-#include <functional>
 
 namespace gallt {
     using namespace AST;
@@ -61,19 +61,6 @@ namespace gallt {
             }
         }
 
-        inline bool is_valid_file_open_mode(std::string_view mode) {
-            static const char* kModes[] = {
-                "r", "w", "a", "r+", "w+", "a+",
-                "rb", "wb", "ab", "r+b", "w+b", "a+b",
-            };
-
-            for (const char* candidate : kModes) {
-                if (mode == candidate) { return true; }
-            }
-
-            return false;
-        }
-
         inline bool string_literal_content(std::string_view lexeme, std::string& out) {
             if (is_literal_string_lexeme(lexeme)) {
                 out.assign(literal_string_content(lexeme));
@@ -110,10 +97,30 @@ namespace gallt {
                     ? types_equal_modulo_const(*a.pointee_type, *b.pointee_type)
                     : true;
             case TypeKind::Struct:
+            case TypeKind::Union:
                 return a.struct_name == b.struct_name;
             case TypeKind::Function:
                 if (a.function_pointer != b.function_pointer) {
                     return false;
+                }
+
+                if (a.is_variadic != b.is_variadic ||
+                    a.is_c_variadic != b.is_c_variadic) {
+                    return false;
+                }
+
+                if (a.is_variadic) {
+                    if (static_cast<bool>(a.variadic_element_type) !=
+                        static_cast<bool>(b.variadic_element_type)) {
+                        return false;
+                    }
+                    if (a.variadic_element_type &&
+                        b.variadic_element_type &&
+                        !types_equal_modulo_const(
+                            *a.variadic_element_type,
+                            *b.variadic_element_type)) {
+                        return false;
+                    }
                 }
 
                 if (a.parameter_types.size() != b.parameter_types.size()) { return false; }
@@ -154,6 +161,11 @@ namespace gallt {
                     return false;
                 }
 
+                if (from.is_variadic != to.is_variadic ||
+                    from.is_c_variadic != to.is_c_variadic) {
+                    return false;
+                }
+
                 if ((from.return_type == nullptr) != (to.return_type == nullptr)) {
                     return false;
                 }
@@ -190,8 +202,8 @@ namespace gallt {
 
             return from.pointee_type->is_const &&
                 !to.pointee_type->is_const &&
-                from.pointee_type->kind == AST::TypeKind::Struct &&
-                to.pointee_type->kind == AST::TypeKind::Struct &&
+                from.pointee_type->is_struct_or_union() &&
+                to.pointee_type->is_struct_or_union() &&
                 from.pointee_type->struct_name == to.pointee_type->struct_name;
         }
 
@@ -218,6 +230,8 @@ namespace gallt {
                 if ((left.return_type == nullptr) !=
                         (right.return_type == nullptr) ||
                     left.function_pointer != right.function_pointer ||
+                    left.is_variadic != right.is_variadic ||
+                    left.is_c_variadic != right.is_c_variadic ||
                     left.parameter_types.size() != right.parameter_types.size()) {
                     return false;
                 }
@@ -245,13 +259,12 @@ namespace gallt {
             return left == right;
         }
 
-        using StructDefinitionLookup =
-            std::function<const AST::StructDefinition*(const AST::Type&)>;
+        using type_layout::StructDefinitionLookup;
 
         inline const AST::StructDefinition* struct_definition_for(
             const AST::Type& type,
             const StructDefinitionLookup& lookup_struct) {
-            if (type.kind != TypeKind::Struct) { return nullptr; }
+            if (!type.is_struct_or_union()) { return nullptr; }
             if (type.resolved_struct != nullptr) {
                 return type.resolved_struct;
             }
@@ -286,6 +299,9 @@ namespace gallt {
                 return false;
             }
             if (expected.is_variadic != actual.is_variadic) {
+                return false;
+            }
+            if (expected.is_c_variadic != actual.is_c_variadic) {
                 return false;
             }
             if (expected.is_variadic) {
@@ -389,83 +405,12 @@ namespace gallt {
             return false;
         }
 
-        inline bool aligned_offset(std::size_t value,
-            std::size_t alignment, std::size_t& out) {
-            if (alignment <= 1) {
-                out = value;
-                return true;
-            }
-            const std::size_t limit =
-                std::numeric_limits<std::size_t>::max();
-            if (value > limit - (alignment - 1)) { return false; }
-            out = (value + alignment - 1) / alignment * alignment;
-            return true;
-        }
-
         inline bool type_layout_of(const AST::Type& type,
             const StructDefinitionLookup& lookup_struct,
             std::size_t& size, std::size_t& align,
             std::size_t depth = 0) {
-            if (type.primitive_layout(size, align)) { return true; }
-
-            switch (type.kind) {
-            case TypeKind::Array: {
-                if (!type.array_size.has_value() ||
-                    type.element_type == nullptr) {
-                    return false;
-                }
-                std::size_t element_size = 0;
-                std::size_t element_align = 1;
-                if (!type_layout_of(*type.element_type, lookup_struct,
-                    element_size, element_align, depth)) {
-                    return false;
-                }
-                const std::size_t count = *type.array_size;
-                if (count != 0 &&
-                    element_size >
-                        std::numeric_limits<std::size_t>::max() / count) {
-                    return false;
-                }
-                size = element_size * count;
-                align = element_align;
-                return true;
-            }
-            case TypeKind::Struct: {
-                if (depth >= 64) { return false; }
-                const AST::StructDefinition* definition =
-                    struct_definition_for(type, lookup_struct);
-                if (definition == nullptr) { return false; }
-
-                std::size_t offset = 0;
-                std::size_t max_align = 1;
-                for (const AST::StructDefinition::Member& member :
-                    definition->members) {
-                    std::size_t member_size = 0;
-                    std::size_t member_align = 1;
-                    if (!type_layout_of(member.effective_type(),
-                        lookup_struct, member_size, member_align,
-                        depth + 1)) {
-                        return false;
-                    }
-                    max_align = std::max(max_align, member_align);
-                    if (!aligned_offset(offset, member_align, offset)) {
-                        return false;
-                    }
-                    if (member_size >
-                        std::numeric_limits<std::size_t>::max() - offset) {
-                        return false;
-                    }
-                    offset += member_size;
-                }
-                if (!aligned_offset(offset, max_align, size)) {
-                    return false;
-                }
-                align = max_align;
-                return true;
-            }
-            default:
-                return false;
-            }
+            return type_layout::storage_layout(type, lookup_struct,
+                size, align, depth);
         }
 
         inline bool cast_pointer_conversion_allowed(const AST::Type& from,
@@ -524,6 +469,7 @@ namespace gallt {
             std::unordered_set<std::string>& out) {
             switch (type.kind) {
             case TypeKind::Struct:
+            case TypeKind::Union:
                 if (!type.struct_name.empty()) { out.insert(type.struct_name); }
                 break;
             case TypeKind::Pointer:
@@ -559,6 +505,116 @@ namespace gallt {
                 if (type_has_unresolved_generic(parameter)) { return true; }
             }
             return false;
+        }
+
+        inline bool complete_type_for(const AST::Type& type,
+            const StructDefinitionLookup& lookup_struct) {
+            if (type.kind == TypeKind::Void ||
+                type_has_unresolved_generic(type)) {
+                return true;
+            }
+            if (type.kind == TypeKind::Int ||
+                type.kind == TypeKind::Lint ||
+                type.kind == TypeKind::Uint ||
+                type.kind == TypeKind::Luint ||
+                type.kind == TypeKind::Sint ||
+                type.kind == TypeKind::Suint ||
+                type.kind == TypeKind::Float ||
+                type.kind == TypeKind::Double ||
+                type.kind == TypeKind::Char ||
+                type.kind == TypeKind::Uchar ||
+                type.kind == TypeKind::Bool ||
+                type.kind == TypeKind::String ||
+                type.kind == TypeKind::Reflect ||
+                type.kind == TypeKind::Pointer) {
+                return true;
+            }
+            if (type.kind == TypeKind::Array) {
+                return type.array_size.has_value() &&
+                    *type.array_size != 0 &&
+                    type.element_type != nullptr &&
+                    complete_type_for(*type.element_type,
+                        lookup_struct);
+            }
+            if (type.is_struct_or_union()) {
+                return struct_definition_for(type, lookup_struct) !=
+                    nullptr;
+            }
+            if (type.kind == TypeKind::Function) {
+                if (type.return_type &&
+                    !complete_type_for(*type.return_type,
+                        lookup_struct)) {
+                    return false;
+                }
+                for (const AST::Type& parameter :
+                    type.parameter_types) {
+                    if (!complete_type_for(parameter,
+                        lookup_struct)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+
+        enum class FunctionTypeCandidateIssue {
+            None,
+            NotFunction,
+            OrdinaryFunctionReturn,
+            IncompleteReturn,
+            VoidParameter,
+            OrdinaryFunctionParameter,
+            IncompleteParameter,
+            InvalidVariadicElement,
+        };
+
+        inline FunctionTypeCandidateIssue
+            function_type_candidate_issue(const AST::Type& type,
+                const StructDefinitionLookup& lookup_struct) {
+            if (type.kind != TypeKind::Function ||
+                !type.is_plain_function() ||
+                type.return_type == nullptr) {
+                return FunctionTypeCandidateIssue::NotFunction;
+            }
+            if (type.return_type->is_non_object_function_type() &&
+                type.return_type->alias_name.empty()) {
+                return FunctionTypeCandidateIssue::
+                    OrdinaryFunctionReturn;
+            }
+            if (type.return_type->kind != TypeKind::Void &&
+                !complete_type_for(*type.return_type,
+                    lookup_struct)) {
+                return FunctionTypeCandidateIssue::IncompleteReturn;
+            }
+            for (const AST::Type& parameter :
+                type.parameter_types) {
+                if (parameter.kind == TypeKind::Void) {
+                    return FunctionTypeCandidateIssue::VoidParameter;
+                }
+                if (parameter.is_non_object_function_type()) {
+                    return FunctionTypeCandidateIssue::
+                        OrdinaryFunctionParameter;
+                }
+                if (!complete_type_for(parameter, lookup_struct)) {
+                    return FunctionTypeCandidateIssue::
+                        IncompleteParameter;
+                }
+            }
+            if (type.is_variadic) {
+                if (type.variadic_element_type == nullptr ||
+                    type.variadic_element_type->kind ==
+                        TypeKind::Void ||
+                    type.variadic_element_type->
+                        is_non_object_function_type() ||
+                    !complete_type_for(
+                        *type.variadic_element_type,
+                        lookup_struct)) {
+                    return FunctionTypeCandidateIssue::
+                        InvalidVariadicElement;
+                }
+            }
+            return FunctionTypeCandidateIssue::None;
         }
 
         inline std::string sanitize_identifier(std::string_view text) {

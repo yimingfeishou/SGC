@@ -5,7 +5,7 @@ int helper() {
     return 1
 }
 
-@cond BAD = helper()
+@set BAD = helper()
 
 int main() {
     return 0

@@ -2242,6 +2242,63 @@ namespace gallt {
             return { value, length };
         }
 
+        std::size_t invalid_utf8_offset(std::string_view text) noexcept {
+            std::size_t position = 0;
+
+            while (position < text.size()) {
+                const std::uint8_t first =
+                    static_cast<std::uint8_t>(text[position]);
+
+                if (first <= 0x7Fu) {
+                    ++position;
+                    continue;
+                }
+
+                std::size_t expected = 0;
+                std::uint32_t codepoint = 0;
+                std::uint32_t minimum = 0;
+
+                if ((first & 0xE0u) == 0xC0u) {
+                    expected = 2;
+                    codepoint = first & 0x1Fu;
+                    minimum = 0x80u;
+                } else if ((first & 0xF0u) == 0xE0u) {
+                    expected = 3;
+                    codepoint = first & 0x0Fu;
+                    minimum = 0x800u;
+                } else if ((first & 0xF8u) == 0xF0u) {
+                    expected = 4;
+                    codepoint = first & 0x07u;
+                    minimum = 0x10000u;
+                } else {
+                    return position;
+                }
+
+                if (position + expected > text.size()) {
+                    return position;
+                }
+
+                for (std::size_t i = 1; i < expected; ++i) {
+                    const std::uint8_t continuation =
+                        static_cast<std::uint8_t>(text[position + i]);
+                    if ((continuation & 0xC0u) != 0x80u) {
+                        return position;
+                    }
+                    codepoint = (codepoint << 6u) |
+                        (continuation & 0x3Fu);
+                }
+
+                if (codepoint < minimum || codepoint > 0x10FFFFu ||
+                    (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
+                    return position;
+                }
+
+                position += expected;
+            }
+
+            return std::string_view::npos;
+        }
+
         bool is_xid_start(std::uint32_t codepoint) noexcept {
             return contains_codepoint(kXidStartRanges, codepoint);
         }

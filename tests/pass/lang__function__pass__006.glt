@@ -2,8 +2,8 @@
 // expect output
 // escapes ok
 
-@cond LETTER = '\x41'
-@cond TAB = '\t'
+@set LETTER = '\x41'
+@set TAB = '\t'
 
 int main() {
     @if (LETTER == 65 && TAB == 9) {

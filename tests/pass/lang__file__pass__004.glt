@@ -2,18 +2,20 @@
 // expect output
 // Hello Gallt11
 
+guide "file.glt"
+
 int main() {
-    file* fp = builtin::fileopen("./sgc_file_test.txt", "w")
+    sl::file* fp = sl::fileopen("./sgc_file_test.txt", "w")
     if (fp == null) {
         output("open failed")
         return 1
     }
-    int n = builtin::filewrite(fp, "Hello Gallt")
-    builtin::fileclose(fp)
-    file* rp = builtin::fileopen("./sgc_file_test.txt", "r")
-    string line = builtin::filereadline(rp)
-    builtin::fileclose(rp)
+    int n = sl::filewrite(fp, "Hello Gallt")
+    sl::fileclose(fp)
+    sl::file* rp = sl::fileopen("./sgc_file_test.txt", "r")
+    string line = sl::filereadline(rp)
+    sl::fileclose(rp)
     output(line, n)
-    builtin::fileremove("./sgc_file_test.txt")
+    sl::fileremove("./sgc_file_test.txt")
     return 0
 }

@@ -2,18 +2,20 @@
 // expect output
 // A3453
 
+guide "file.glt"
+
 int apply(int(string)* fn, string value) {
     return fn(value)
 }
 
 int main() {
-    int first(string)* = &builtin::strlen
-    int second(string)* = builtin::strlen
+    int(string)* first = &builtin::strlen
+    int(string)* second = builtin::strlen
     int applied = apply(builtin::strlen, "hello")
-    void write_text(string)* = &output
-    string copy_text(string)* = &builtin::strcopy
-    int read_number()* = &input
-    bool exists(string)* = &builtin::fileexists
+    void(string)* write_text = &output
+    string(string)* copy_text = &builtin::strcopy
+    int()* read_number = &input
+    bool(string)* exists = &sl::fileexists
     string copied = copy_text("xyz")
     write_text("A")
     output(first("abc"), second("abcd"), applied, builtin::strlen(copied))

@@ -1,5 +1,5 @@
 // lang__generics__error__034.glt
-// expect error ER 0074
+// expect error ER 0068
 
 generic Default<T, expr Make() -> T> {
     T create() {

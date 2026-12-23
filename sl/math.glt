@@ -1,14 +1,14 @@
 // math.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the `sl` namespace
+// All standard library statements are stored in the sl namespace
 // Copyright (c) Yimingfeishou
 // This module provides floating-point helpers, trigonometric functions,
 // pseudo-random generation, integer math utilities, and generic numeric
 // helpers. Transcendental functions use bounded series and range reduction.
 
 @if (!is_defined("__MATH_GLT"))
-@cond __MATH_GLT
+@set __MATH_GLT
 
 guide "sl.glt"
 
@@ -21,10 +21,10 @@ addition namespace sl {
     const double ln10 = 2.302585092994046
     const double sqrt2 = 1.4142135623730951
 
-    // Mutable `rand_state` shared by the pseudo-random generation functions.
+    // Mutable rand_state shared by the pseudo-random generation functions.
     luint rand_state = 123456789lu
 
-    // Returns the magnitude of `x` without changing its floating-point type.
+    // Returns the magnitude of x without changing its floating-point type.
     double abs(double x) {
         if (x < 0.0) {
             return -x
@@ -32,13 +32,13 @@ addition namespace sl {
         return x
     }
 
-    // Returns the magnitude of `x`. This compatibility name shares `abs`
+    // Returns the magnitude of x. This compatibility name shares abs
     // behavior.
     double fabs(double x) {
         return abs(x)
     }
 
-    // Rounds `x` toward zero. Non-finite values and values outside the `lint`
+    // Rounds x toward zero. Non-finite values and values outside the lint
     // range
     // are returned unchanged so the conversion cannot overflow.
     double trunc(double x) {
@@ -61,7 +61,7 @@ addition namespace sl {
         return x - q * y
     }
 
-    // Returns the largest integral `value` not greater than `x`.
+    // Returns the largest integral value not greater than x.
     double floor(double x) {
         double t = trunc(x)
         if (t > x) {
@@ -70,7 +70,7 @@ addition namespace sl {
         return t
     }
 
-    // Returns the smallest integral `value` not less than `x`.
+    // Returns the smallest integral value not less than x.
     double ceil(double x) {
         double t = trunc(x)
         if (t < x) {
@@ -79,7 +79,7 @@ addition namespace sl {
         return t
     }
 
-    // Rounds `x` to the nearest integral `value`, with ties moving away from
+    // Rounds x to the nearest integral value, with ties moving away from
     // zero.
     double round(double x) {
         if (x >= 0.0) {
@@ -89,7 +89,7 @@ addition namespace sl {
         }
     }
 
-    // Returns the smaller of `a` and `b`.
+    // Returns the smaller of a and b.
     double min(double a, double b) {
         if (a < b) {
             return a
@@ -97,7 +97,7 @@ addition namespace sl {
         return b
     }
 
-    // Returns the larger of `a` and `b`.
+    // Returns the larger of a and b.
     double max(double a, double b) {
         if (a > b) {
             return a
@@ -105,7 +105,7 @@ addition namespace sl {
         return b
     }
 
-    // Restricts `x` to the inclusive interval from `min_val` to `max_val`.
+    // Restricts x to the inclusive interval from min_val to max_val.
     double clamp(double x, double min_val, double max_val) {
         if (x < min_val) {
             return min_val
@@ -116,8 +116,8 @@ addition namespace sl {
         return x
     }
 
-    // Returns the non-negative greatest common divisor of `a` and `b`. Wider
-    // arithmetic prevents intermediate negation overflow for the `int` inputs.
+    // Returns the non-negative greatest common divisor of a and b. Wider
+    // arithmetic prevents intermediate negation overflow for the int inputs.
     int gcd(int a, int b) {
         lint x = cast<lint>(a)
         lint y = cast<lint>(b)
@@ -135,9 +135,9 @@ addition namespace sl {
         return cast<int>(x)
     }
 
-    // Returns the non-negative least common multiple of `a` and `b`. The
+    // Returns the non-negative least common multiple of a and b. The
     // product
-    // is formed in `lint` arithmetic after division by the greatest divisor.
+    // is formed in lint arithmetic after division by the greatest divisor.
     int lcm(int a, int b) {
         if (a == 0 || b == 0) {
             return 0
@@ -155,7 +155,7 @@ addition namespace sl {
         return cast<int>(product)
     }
 
-    // Replaces the pseudo-random `rand_state` with a non-zero reduced `seed`.
+    // Replaces the pseudo-random rand_state with a non-zero reduced seed.
     void srand(luint seed) {
         rand_state = seed % 2147483647lu
         if (rand_state == 0lu) {
@@ -163,15 +163,15 @@ addition namespace sl {
         }
     }
 
-    // Advances the linear congruential `rand_state` and returns a non-negative
-    // `value`.
+    // Advances the linear congruential rand_state and returns a non-negative
+    // value.
     int rand() {
         rand_state = (rand_state * 1103515245lu + 12345lu) % 2147483647lu
         return cast<int>(rand_state)
     }
 
-    // Returns a `value` in the inclusive integer interval. Reversed bounds are
-    // normalized, and a range that overflows `int` produces `min_val`.
+    // Returns a value in the inclusive integer interval. Reversed bounds are
+    // normalized, and a range that overflows int produces min_val.
     int random_int(int min_val, int max_val) {
         if (min_val > max_val) {
             int temp = min_val
@@ -185,19 +185,19 @@ addition namespace sl {
         return min_val + rand() % range
     }
 
-    // Returns a pseudo-random `value` in the interval from zero up to one.
+    // Returns a pseudo-random value in the interval from zero up to one.
     double random_double() {
         return cast<double>(rand()) / 2147483647.0
     }
 
-    // Maps `random_double` onto the interval spanned by `min_val` and
-    // `max_val`.
+    // Maps random_double onto the interval spanned by min_val and
+    // max_val.
     double random_double_range(double min_val, double max_val) {
         return min_val + random_double() * (max_val - min_val)
     }
 
     // Returns an evenly distributed boolean derived from the random
-    // `rand_state`.
+    // rand_state.
     bool random_bool() {
         return rand() % 2 == 0
     }
@@ -246,7 +246,52 @@ addition namespace sl {
         return result
     }
 
-    // Returns e raised to `x` using range reduction and a bounded Taylor
+    // Returns the real cube root of x. Powers of eight normalize the input
+    // so Newton iteration stays bounded across the double range, and negative
+    // inputs return the corresponding negative root.
+    double cbrt(double x) {
+        if (x == 0.0) {
+            return x
+        }
+        if (x != x) {
+            return x
+        }
+        bool negative = false
+        if (x < 0.0) {
+            negative = true
+            x = -x
+        }
+        int k = 0
+        while (x >= 8.0 && k < 600) {
+            x = x / 8.0
+            k = k + 1
+        }
+        while (x < 1.0 && k > -600) {
+            x = x * 8.0
+            k = k - 1
+        }
+        double guess = 1.0
+        for (int i = 0; i < 64; i = i + 1) {
+            double next = (2.0 * guess + x / (guess * guess)) / 3.0
+            if (next == guess) {
+                break
+            }
+            guess = next
+        }
+        double result = guess
+        for (int i = 0; i < k; i = i + 1) {
+            result = result * 2.0
+        }
+        for (int i = 0; i < -k; i = i + 1) {
+            result = result / 2.0
+        }
+        if (negative) {
+            return -result
+        }
+        return result
+    }
+
+    // Returns e raised to x using range reduction and a bounded Taylor
     // series.
     // Large magnitudes are clamped to limit iteration and overflow growth.
     double exp(double x) {
@@ -330,7 +375,7 @@ addition namespace sl {
         return log(x) / ln2
     }
 
-    // Returns `base` raised to `exponent`. Positive bases use `exp` and `log`,
+    // Returns base raised to exponent. Positive bases use exp and log,
     // while
     // integral exponents for negative bases use exponentiation by squaring.
     double pow(double base, double exponent) {
@@ -371,7 +416,7 @@ addition namespace sl {
         return result
     }
 
-    // Returns the sine after reducing `x` to one period and evaluating a
+    // Returns the sine after reducing x to one period and evaluating a
     // truncated factorial series. NaN is propagated.
     double sin(double x) {
         if (x != x) {
@@ -402,7 +447,7 @@ addition namespace sl {
         return result
     }
 
-    // Returns the cosine after reducing `x` to one period and evaluating a
+    // Returns the cosine after reducing x to one period and evaluating a
     // truncated factorial series. NaN is propagated.
     double cos(double x) {
         if (x != x) {
@@ -433,7 +478,7 @@ addition namespace sl {
         return result
     }
 
-    // Returns `sin`(`x`) divided by `cos`(`x`), with a near-zero cosine
+    // Returns sin(x) divided by cos(x), with a near-zero cosine
     // returning
     // zero.
     double tan(double x) {
@@ -472,7 +517,7 @@ addition namespace sl {
         return result
     }
 
-    // Returns the principal arcsine through `atan` and `sqrt`. Inputs outside
+    // Returns the principal arcsine through atan and sqrt. Inputs outside
     // the
     // domain return zero, with exact endpoints handled separately.
     double asin(double x) {
@@ -488,7 +533,7 @@ addition namespace sl {
         return 2.0 * atan(x / (1.0 + sqrt(1.0 - x * x)))
     }
 
-    // Returns the principal arccosine through `atan` and `sqrt`. Inputs outside
+    // Returns the principal arccosine through atan and sqrt. Inputs outside
     // the domain return zero, with exact endpoints handled separately.
     double acos(double x) {
         if (x > 1.0 || x < -1.0) {
@@ -503,7 +548,7 @@ addition namespace sl {
         return 2.0 * atan(sqrt(1.0 - x * x) / (1.0 + x))
     }
 
-    // Returns the angle for the point (`x`, `y`), selecting the quadrant from
+    // Returns the angle for the point (x, y), selecting the quadrant from
     // the
     // operand signs and handling both zero axes explicitly.
     double atan2(double y, double x) {
@@ -556,7 +601,7 @@ addition namespace sl {
     }
 
     // Returns the hyperbolic tangent. Large inputs saturate to +/-1 and the
-    // remaining values use `sinh` divided by `cosh`.
+    // remaining values use sinh divided by cosh.
     double tanh(double x) {
         if (x > 20.0) {
             return 1.0
@@ -572,11 +617,11 @@ addition namespace sl {
         return s / c
     }
 
-    // Provides arithmetic `min`, `max`, `clamp`, and absolute-value operations
+    // Provides arithmetic min, max, clamp, and absolute-value operations
     // for
     // supported numeric types while constructing a correctly typed zero.
     generic math_ops_generic<T: int | lint | uint | luint | float | double> {
-        // Returns a zero `value` matching `T`'s numeric category.
+        // Returns a zero value matching T's numeric category.
         T __math_zero() {
             T dummy
             const if (T.is_float == true) {
@@ -591,7 +636,7 @@ addition namespace sl {
             return dummy
         }
 
-        // Returns the magnitude of `x` using the type-specific zero.
+        // Returns the magnitude of x using the type-specific zero.
         T abs(T x) {
             T zero = __math_zero()
             if (x < zero) {
@@ -600,7 +645,7 @@ addition namespace sl {
             return x
         }
 
-        // Returns the smaller operand according to `T`'s comparison rules.
+        // Returns the smaller operand according to T's comparison rules.
         T min(T a, T b) {
             if (a < b) {
                 return a
@@ -608,7 +653,7 @@ addition namespace sl {
             return b
         }
 
-        // Returns the larger operand according to `T`'s comparison rules.
+        // Returns the larger operand according to T's comparison rules.
         T max(T a, T b) {
             if (a > b) {
                 return a
@@ -616,7 +661,7 @@ addition namespace sl {
             return b
         }
 
-        // Restricts `x` to the inclusive interval bounded by the other
+        // Restricts x to the inclusive interval bounded by the other
         // operands.
         T clamp(T x, T min_val, T max_val) {
             if (x < min_val) {
@@ -631,7 +676,7 @@ addition namespace sl {
 
     // Provides an in-place Fisher-Yates shuffle for contiguous element arrays.
     generic shuffle_generic<T> {
-        // Randomly permutes the first `size` elements. Null `data` and sizes at
+        // Randomly permutes the first size elements. Null data and sizes at
         // or
         // below one require no work.
         void shuffle(T* data, int size) {

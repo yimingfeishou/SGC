@@ -31,7 +31,7 @@ namespace gallt {
 
             for (std::size_t i = n; i-- > 0;) {
                 std::string elem = new_temp("cleanup_elem");
-                emit_line(elem + " = getelementptr " + array_ir +
+                emit_line(elem + " = getelementptr inbounds " + array_ir +
                     ", ptr " + address + ", i64 0, i64 " + std::to_string(i));
                 emit_destroy_string_at(*type.element_type, elem);
             }
@@ -64,8 +64,9 @@ namespace gallt {
             }
 
             for (std::size_t i = def->members.size(); i-- > 0;) {
+                if (!type_needs_cleanup(def->members[i].type)) { continue; }
                 std::string field = new_temp("cleanup_field");
-                emit_line(field + " = getelementptr " + struct_ir +
+                emit_line(field + " = getelementptr inbounds " + struct_ir +
                     ", ptr " + address + ", i32 0, i32 " + std::to_string(i));
                 emit_destroy_string_at(def->members[i].type, field);
             }
@@ -74,6 +75,8 @@ namespace gallt {
 
     void CodeGenerator::emit_initialize_string_members(const AST::Type& type,
         const std::string& address) {
+        if (!type_contains_string(type)) { return; }
+
         if (type.kind == TypeKind::String) {
             emit_line("store %struct.gallt.string zeroinitializer, ptr " +
                 address);
@@ -85,7 +88,7 @@ namespace gallt {
             const std::size_t count = type.array_size.value_or(0);
             for (std::size_t i = 0; i < count; ++i) {
                 std::string element = new_temp("init_string_elem");
-                emit_line(element + " = getelementptr " + array_ir +
+                emit_line(element + " = getelementptr inbounds " + array_ir +
                     ", ptr " + address + ", i64 0, i64 " +
                     std::to_string(i));
                 emit_initialize_string_members(*type.element_type, element);
@@ -98,8 +101,9 @@ namespace gallt {
         if (def == nullptr) { return; }
         const std::string struct_ir = llvm_type(type);
         for (std::size_t i = 0; i < def->members.size(); ++i) {
+            if (!type_contains_string(def->members[i].type)) { continue; }
             std::string field = new_temp("init_string_field");
-            emit_line(field + " = getelementptr " + struct_ir + ", ptr " +
+            emit_line(field + " = getelementptr inbounds " + struct_ir + ", ptr " +
                 address + ", i32 0, i32 " + std::to_string(i));
             emit_initialize_string_members(def->members[i].type, field);
         }
@@ -111,7 +115,7 @@ namespace gallt {
             ", ptr " + src_addr + ")");
     }
 
-    void CodeGenerator::emit_aggregate_assign(const std::string& dest_address,
+    std::string CodeGenerator::emit_aggregate_assign(const std::string& dest_address,
         const AST::Type& dest_type, ExprValue& source, bool is_assignment,
         bool prefer_move) {
         if (source.value.empty() && source.address.empty()) {
@@ -120,7 +124,7 @@ namespace gallt {
                     ErrorCode::ExpressionSyntaxError,
                     "aggregate assignment source cannot be materialized");
             }
-            return;
+            return std::string();
         }
 
         if (dest_type.kind == TypeKind::String) {
@@ -133,22 +137,23 @@ namespace gallt {
                     ", ptr " + src_addr + ")");
             }
             destroy_owned_string(source);
-            return;
+            return std::string();
         }
 
-        if (dest_type.kind != TypeKind::Struct && dest_type.kind != TypeKind::Array) {
+        if (!dest_type.is_struct_or_union() &&
+            dest_type.kind != TypeKind::Array) {
             if (source.value.empty()) {
                 if (diagnostics_ != nullptr) {
                     diagnostics_->report_error(SourceLocation{},
-                        ErrorCode::ExpressionSyntaxError,
-                        "aggregate assignment source has no value");
+                    ErrorCode::ExpressionSyntaxError,
+                    "aggregate assignment source has no value");
                 }
-                return;
+                return std::string();
             }
             std::string converted = convert_value(source.value, source.type, dest_type);
             std::string type_text = llvm_type(dest_type);
             emit_line("store " + type_text + " " + converted + ", ptr " + dest_address);
-            return;
+            return converted;
         }
 
         if (dest_type.kind == TypeKind::Array) {
@@ -160,18 +165,18 @@ namespace gallt {
             } else if (!source.value.empty()) {
                 emit_line("store " + type_text + " " + source.value + ", ptr " + dest_address);
             }
-            return;
+            return std::string();
         }
 
-        if (dest_type.kind == TypeKind::Struct) {
+        if (dest_type.is_struct_or_union()) {
             std::string type_text = llvm_type(dest_type);
             if (!materialize_value_view(source, "agg_temp")) {
                 if (diagnostics_ != nullptr) {
                     diagnostics_->report_error(SourceLocation{},
-                        ErrorCode::ExpressionSyntaxError,
-                        "aggregate assignment source cannot be materialized");
+                    ErrorCode::ExpressionSyntaxError,
+                    "aggregate assignment source cannot be materialized");
                 }
-                return;
+                return std::string();
             }
 
             if (prefer_move) {
@@ -179,7 +184,31 @@ namespace gallt {
             } else {
                 emit_memberwise_copy(dest_type, dest_address, source.address, is_assignment);
             }
+            return std::string();
         }
+        return std::string();
+    }
+
+    CodeGenerator::UnionInitialization CodeGenerator::union_initialization(
+        const AST::StructDefinition* definition,
+        const AST::ArrayInitializer* init, bool zero_if_empty) const {
+        UnionInitialization result;
+        if (definition == nullptr || init == nullptr ||
+            init->elements.size() > 1) {
+            return result;
+        }
+        if (definition->members.empty()) {
+            result.valid = init->elements.empty();
+            return result;
+        }
+        result.valid = true;
+        result.member = &definition->members.front();
+        if (!init->elements.empty()) {
+            result.initializer = init->elements.front().get();
+        } else {
+            result.zero_initialize = zero_if_empty;
+        }
+        return result;
     }
 
     int CodeGenerator::default_constructor_index(const AST::StructDefinition* def) {
@@ -240,6 +269,58 @@ namespace gallt {
         return nullptr;
     }
 
+    bool CodeGenerator::emit_constructor_call(
+        const std::string& address,
+        const std::string& ctor_name,
+        const AST::FunctionDefinition* ctor_def,
+        std::vector<AST::Expression*> arguments) {
+        if (ctor_def == nullptr) {
+            auto found = function_by_name_.find(ctor_name);
+            if (found != function_by_name_.end()) {
+                ctor_def = found->second;
+            }
+        }
+        if (ctor_def == nullptr) { return false; }
+
+        collect_constructor_defaults(ctor_def->name, arguments);
+        const FunctionAbiPlan plan = function_definition_plan(ctor_def);
+        if (plan.params.empty()) { return false; }
+
+        std::vector<std::string> rendered_args;
+        std::vector<std::string> owned_args;
+        for (std::size_t i = 0; i < arguments.size(); ++i) {
+            const std::size_t parameter_index = i + 1;
+            if (parameter_index >= plan.params.size() ||
+                parameter_index >= ctor_def->parameters.size()) {
+                return false;
+            }
+            if (!append_call_argument(plan.params[parameter_index],
+                ctor_def->parameters[parameter_index], arguments[i], false,
+                rendered_args, owned_args)) {
+                return false;
+            }
+        }
+
+        std::string callee = function_reference(ctor_def->name);
+        if (callee.empty()) {
+            callee = source_function_symbol(ctor_def->name);
+        }
+        if (callee.empty()) { return false; }
+
+        std::string call_text = "call " +
+            abi_return_llvm_type(plan.return_plan) + " " + callee + "(" +
+            abi_parameter_signature(plan.params[0], "") + " " + address;
+        for (const std::string& argument : rendered_args) {
+            call_text += ", " + argument;
+        }
+        call_text += ")";
+        emit_line(call_text);
+        for (const std::string& owned : owned_args) {
+            emit_line("call void @gallt_string_destroy(ptr " + owned + ")");
+        }
+        return true;
+    }
+
     bool CodeGenerator::emit_struct_default_constructor(const std::string& address,
         const AST::StructDefinition* def, SourceLocation loc) {
         if (def == nullptr) { return false; }
@@ -282,40 +363,9 @@ namespace gallt {
                 ? &def->constructor_param_types[index] : nullptr;
         AST::FunctionDefinition* ctor = constructor_function_for(def,
             params != nullptr ? *params : std::vector<AST::Type>{});
-        std::string callee = ctor != nullptr ? function_reference(ctor->name)
-            : function_reference(ctor_name);
-        if (callee.empty()) {
-            callee = source_function_symbol(ctor != nullptr ? ctor->name : ctor_name);
-        }
         std::vector<AST::Expression*> ctor_args;
-        collect_constructor_defaults(ctor != nullptr ? ctor->name : ctor_name,
-            ctor_args);
-        std::string call_text = "call void " + callee + "(ptr " + address;
-
-        for (std::size_t i = 0; i < ctor_args.size(); ++i) {
-            bool explicit_move = false;
-            bool explicit_copy = false;
-            AST::Expression* argument = unwrap_copy_move_argument(ctor_args[i],
-                explicit_move, explicit_copy);
-            ExprValue value = gen_expr(argument);
-            AST::Type want = (params != nullptr && i < params->size())
-                ? (*params)[i] : value.type;
-            if (aggregate_parameter_uses_pointer(want) &&
-                (value.type.kind == TypeKind::Struct ||
-                    value.type.kind == TypeKind::String)) {
-                call_text += ", ptr " + aggregate_call_argument(want, value,
-                    !explicit_copy &&
-                        (explicit_move || !expression_is_lvalue(argument)));
-            } else {
-                call_text += ", " + llvm_type(want) + " " +
-                    convert_value(value.value, value.type, want);
-            }
-            destroy_owned_string(value);
-        }
-
-        call_text += ")";
-        emit_line(call_text);
-        return true;
+        return emit_constructor_call(address, ctor_name, ctor,
+            std::move(ctor_args));
     }
 
     void CodeGenerator::emit_explicit_constructor_call(
@@ -327,47 +377,83 @@ namespace gallt {
         }
         const AST::FunctionDefinition* ctor_def =
             function_for_reference(callee);
-        std::vector<AST::Expression*> call_arguments = arguments;
-        collect_constructor_defaults(ctor_name, call_arguments);
-        std::string call_text = "call void " + callee + "(ptr " + address;
-        std::vector<std::string> owned_arguments;
-
-        for (std::size_t i = 0; i < call_arguments.size(); ++i) {
-            bool explicit_move = false;
-            bool explicit_copy = false;
-            AST::Expression* argument = unwrap_copy_move_argument(
-                call_arguments[i], explicit_move, explicit_copy);
-            ExprValue value = gen_expr(argument);
-            AST::Type want = value.type;
-            const std::size_t parameter_index = i + 1;
-
-            if (ctor_def != nullptr &&
-                parameter_index < ctor_def->parameters.size()) {
-                want = ctor_def->parameters[parameter_index];
-            }
-
-            if (aggregate_parameter_uses_pointer(want) &&
-                (value.type.kind == TypeKind::Struct ||
-                    value.type.kind == TypeKind::String)) {
-                call_text += ", ptr " + aggregate_call_argument(want, value,
-                    !explicit_copy &&
-                        (explicit_move || !expression_is_lvalue(argument)));
-            } else {
-                call_text += ", " + llvm_type(want) + " " +
-                    convert_value(value.value, value.type, want);
-            }
-
-            if (!value.owned_string.empty()) {
-                owned_arguments.push_back(value.owned_string);
-            }
-        }
-
-        call_text += ")";
-        emit_line(call_text);
-        for (const std::string& owned : owned_arguments) {
-            emit_line("call void @gallt_string_destroy(ptr " + owned + ")");
-        }
+        emit_constructor_call(address, ctor_name, ctor_def, arguments);
         (void)loc;
+    }
+
+    bool CodeGenerator::struct_member_needs_default_initialization(
+        const AST::StructDefinition::Member& member) {
+        const AST::Type type = member.effective_type();
+        bool needs_initialization = member.initializer != nullptr;
+        if (!needs_initialization &&
+            (type.kind == TypeKind::String ||
+                (type.kind == TypeKind::Array &&
+                    type_contains_string(type)))) {
+            needs_initialization = true;
+        }
+        if (!needs_initialization && type.is_struct_or_union()) {
+            const AST::StructDefinition* definition =
+                lookup_struct_definition(member.type);
+            needs_initialization = definition != nullptr &&
+                default_constructor_index(definition) >= 0 &&
+                !lifecycle_transfer::is_trivial_operation(member.type,
+                    lifecycle_transfer::TrivialOperation::Construct,
+                    [this](const AST::Type& candidate) {
+                        return lookup_struct_definition(candidate);
+                    });
+        }
+        return needs_initialization;
+    }
+
+    bool CodeGenerator::emit_struct_member_initialization(
+        const AST::StructDefinition::Member& member,
+        const std::string& field_address,
+        bool fallback_after_declared_initializer) {
+        bool handled = false;
+        if (member.initializer != nullptr) {
+            if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(
+                member.initializer.get())) {
+                if (member.type.kind == TypeKind::Array) {
+                    emit_array_brace_initialization(
+                        field_address, member.type, nested);
+                    handled = true;
+                } else if (member.effective_type().is_struct_or_union()) {
+                    emit_struct_brace_initialization(
+                        field_address, member.type, nested);
+                    handled = true;
+                }
+            } else if (auto* expression =
+                dynamic_cast<AST::ExpressionInitializer*>(
+                    member.initializer.get())) {
+                ExprValue value = gen_expr(expression->expr.get());
+                emit_aggregate_assign(field_address, member.type, value,
+                    false, lifecycle_transfer::is_move_source(
+                        expression->expr.get()));
+                handled = true;
+            }
+            if (!fallback_after_declared_initializer) {
+                return handled;
+            }
+        }
+
+        if (handled) { return true; }
+        const AST::Type type = member.effective_type();
+        if (type.kind == TypeKind::String ||
+            (type.kind == TypeKind::Array &&
+                type_contains_string(type))) {
+            emit_initialize_string_members(type, field_address);
+            return true;
+        }
+        if (type.is_struct_or_union()) {
+            const AST::StructDefinition* definition =
+                lookup_struct_definition(member.type.struct_name);
+            if (definition != nullptr &&
+                default_constructor_index(definition) >= 0) {
+                return emit_struct_default_constructor(
+                    field_address, definition, member.location);
+            }
+        }
+        return false;
     }
 
     void CodeGenerator::emit_struct_brace_initialization(const std::string& address,
@@ -377,6 +463,45 @@ namespace gallt {
         AST::StructDefinition* def = const_cast<AST::StructDefinition*>(
             lookup_struct_definition(struct_type.struct_name));
         if (def == nullptr) { return; }
+
+        if (def->is_union) {
+            const bool global_initialization =
+                !address.empty() && address.front() == '@';
+            const UnionInitialization selection =
+                union_initialization(def, init, global_initialization);
+            if (!selection.valid) {
+                return;
+            }
+            if (selection.member == nullptr) { return; }
+            if (selection.zero_initialize) {
+                return;
+            }
+            if (selection.initializer == nullptr) { return; }
+            AST::Initializer* initializer =
+                const_cast<AST::Initializer*>(selection.initializer);
+            if (auto* nested =
+                dynamic_cast<AST::ArrayInitializer*>(
+                    initializer)) {
+                if (selection.member->effective_type().is_struct_or_union()) {
+                    emit_struct_brace_initialization(address,
+                        selection.member->effective_type(), nested);
+                } else if (selection.member->effective_type().kind ==
+                    TypeKind::Array) {
+                    emit_array_brace_initialization(address,
+                        selection.member->effective_type(), nested);
+                }
+            } else if (auto* expression =
+                dynamic_cast<AST::ExpressionInitializer*>(
+                    initializer)) {
+                ExprValue value = gen_expr(expression->expr.get());
+                emit_aggregate_assign(address,
+                    selection.member->effective_type(),
+                    value, false,
+                    lifecycle_transfer::is_move_source(
+                        expression->expr.get()));
+            }
+            return;
+        }
 
         if (init != nullptr && !def->constructor_names.empty()) {
             std::vector<AST::Expression*> arguments;
@@ -412,12 +537,12 @@ namespace gallt {
             if (i >= def->members.size()) { break; }
             const AST::StructDefinition::Member& member = def->members[i];
             std::string field_ptr = new_temp("field");
-            emit_line(field_ptr + " = getelementptr " + struct_ir_type +
+            emit_line(field_ptr + " = getelementptr inbounds " + struct_ir_type +
                 ", ptr " + address + ", i32 0, i32 " + std::to_string(i));
             AST::Initializer* element = init->elements[i].get();
 
             if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(element)) {
-                if (member.type.kind == TypeKind::Struct) {
+                if (member.effective_type().is_struct_or_union()) {
                     emit_struct_brace_initialization(field_ptr, member.type, nested);
                 } else if (member.type.kind == TypeKind::Array) {
                     emit_array_brace_initialization(field_ptr, member.type, nested);
@@ -431,40 +556,14 @@ namespace gallt {
 
         for (size_t i = init->elements.size(); i < def->members.size(); ++i) {
             const AST::StructDefinition::Member& member = def->members[i];
+            if (!struct_member_needs_default_initialization(member)) {
+                continue;
+            }
+
             std::string field_ptr = new_temp("defaultfield");
-            emit_line(field_ptr + " = getelementptr " + struct_ir_type +
+            emit_line(field_ptr + " = getelementptr inbounds " + struct_ir_type +
                 ", ptr " + address + ", i32 0, i32 " + std::to_string(i));
-            bool handled = false;
-            if (member.initializer != nullptr) {
-                if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(member.initializer.get())) {
-                    if (member.type.kind == TypeKind::Array) {
-                        emit_array_brace_initialization(field_ptr, member.type, nested);
-                        handled = true;
-                    } else if (member.type.kind == TypeKind::Struct) {
-                        emit_struct_brace_initialization(field_ptr, member.type, nested);
-                        handled = true;
-                    }
-                } else if (auto* e =
-                    dynamic_cast<AST::ExpressionInitializer*>(member.initializer.get())) {
-                    ExprValue value = gen_expr(e->expr.get());
-                    emit_aggregate_assign(field_ptr, member.type, value, false,
-                        lifecycle_transfer::is_move_source(e->expr.get()));
-                    handled = true;
-                }
-            }
-
-            if (!handled) {
-                if (member.type.kind == TypeKind::Struct) {
-                    const AST::StructDefinition* member_def =
-                        lookup_struct_definition(member.type.struct_name);
-                    if (member_def != nullptr &&
-                        default_constructor_index(member_def) >= 0) {
-                        handled = emit_struct_default_constructor(field_ptr,
-                            member_def, member.location);
-                    }
-                }
-            }
-
+            emit_struct_member_initialization(member, field_ptr, true);
         }
     }
 
@@ -474,40 +573,16 @@ namespace gallt {
 
         const AST::Type struct_type = AST::Type::make_struct(def->name);
         const std::string struct_ir_type = llvm_type(struct_type);
-
         for (std::size_t i = 0; i < def->members.size(); ++i) {
             const AST::StructDefinition::Member& member = def->members[i];
-            std::string field_ptr = new_temp("constructor_default");
-            emit_line(field_ptr + " = getelementptr " + struct_ir_type +
-                ", ptr " + address + ", i32 0, i32 " + std::to_string(i));
-
-            if (member.initializer != nullptr) {
-                if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(
-                    member.initializer.get())) {
-                    if (member.type.kind == TypeKind::Array) {
-                        emit_array_brace_initialization(field_ptr, member.type, nested);
-                    } else if (member.type.kind == TypeKind::Struct) {
-                        emit_struct_brace_initialization(field_ptr, member.type, nested);
-                    }
-                } else if (auto* expression = dynamic_cast<AST::ExpressionInitializer*>(
-                    member.initializer.get())) {
-                    ExprValue value = gen_expr(expression->expr.get());
-                    emit_aggregate_assign(field_ptr, member.type, value, false,
-                        lifecycle_transfer::is_move_source(expression->expr.get()));
-                }
+            if (!struct_member_needs_default_initialization(member)) {
                 continue;
             }
 
-            if (member.type.kind == TypeKind::Struct) {
-                const AST::StructDefinition* found =
-                    lookup_struct_definition(member.type.struct_name);
-
-                if (found != nullptr &&
-                    default_constructor_index(found) >= 0) {
-                    emit_struct_default_constructor(field_ptr, found,
-                        member.location);
-                }
-            }
+            std::string field_ptr = new_temp("constructor_default");
+            emit_line(field_ptr + " = getelementptr inbounds " + struct_ir_type +
+                ", ptr " + address + ", i32 0, i32 " + std::to_string(i));
+            emit_struct_member_initialization(member, field_ptr, false);
         }
     }
 
@@ -522,11 +597,11 @@ namespace gallt {
 
         for (size_t i = 0; i < count; ++i) {
             std::string element_ptr = new_temp("arrayelem");
-            emit_line(element_ptr + " = getelementptr " + array_ir +
+            emit_line(element_ptr + " = getelementptr inbounds " + array_ir +
                 ", ptr " + address + ", i64 0, i64 " + std::to_string(i));
             AST::Initializer* element = init->elements[i].get();
             if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(element)) {
-                if (element_type.kind == TypeKind::Struct) {
+                if (element_type.is_struct_or_union()) {
                     emit_struct_brace_initialization(element_ptr, element_type, nested);
                 } else if (element_type.kind == TypeKind::Array) {
                     emit_array_brace_initialization(element_ptr, element_type, nested);
@@ -542,16 +617,27 @@ namespace gallt {
         }
 
         const size_t total = array_type.array_size.value_or(count);
+        bool needs_default_initialization = false;
+            if (element_type.is_struct_or_union()) {
+            const AST::StructDefinition* element_def =
+                lookup_struct_definition(element_type);
+            needs_default_initialization = element_def != nullptr &&
+                default_constructor_index(element_def) >= 0 &&
+                !lifecycle_transfer::is_trivial_operation(element_type,
+                    lifecycle_transfer::TrivialOperation::Construct,
+                    [this](const AST::Type& type) {
+                        return lookup_struct_definition(type);
+                    });
+        }
+        if (!needs_default_initialization) { return; }
 
         for (size_t i = count; i < total; ++i) {
             std::string element_ptr = new_temp("arrayfill");
-            emit_line(element_ptr + " = getelementptr " + array_ir +
+            emit_line(element_ptr + " = getelementptr inbounds " + array_ir +
                 ", ptr " + address + ", i64 0, i64 " + std::to_string(i));
-            if (element_type.kind == TypeKind::Struct) {
-                AST::ArrayInitializer empty(init->location,
-                    std::vector<std::unique_ptr<AST::Initializer>>{});
-                emit_struct_brace_initialization(element_ptr, element_type, &empty);
-            }
+            AST::ArrayInitializer empty(init->location,
+                std::vector<std::unique_ptr<AST::Initializer>>{});
+            emit_struct_brace_initialization(element_ptr, element_type, &empty);
         }
     }
 

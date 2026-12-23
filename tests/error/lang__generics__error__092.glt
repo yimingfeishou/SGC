@@ -1,5 +1,5 @@
 // lang__generics__error__092.glt
-// expect error ER 0105
+// expect error ER 0099
 
 namespace source {
     int Value = 1

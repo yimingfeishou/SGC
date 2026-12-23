@@ -1,0 +1,20 @@
+// lang__const__pass__052.glt
+// expect output
+// positive negative nan
+
+int main() {
+    const double positive = 1.0 / 0.0
+    const double negative = -1.0 / 0.0
+    const double not_number = 0.0 / 0.0
+
+    if (positive > 0.0) {
+        output("positive ")
+    }
+    if (negative < 0.0) {
+        output("negative ")
+    }
+    if (not_number != not_number) {
+        output("nan")
+    }
+    return 0
+}

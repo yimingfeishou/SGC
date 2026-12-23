@@ -1,14 +1,14 @@
 // common.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the `sl` namespace
+// All standard library statements are stored in the sl namespace
 // Copyright (c) Yimingfeishou
-// This module provides platform helpers, character classification, `string` and
-// view operations, numeric conversion, path utilities, memory operations, and
+// This module provides platform helpers, character classification, string
+// operations, numeric conversion, path utilities, memory operations, and
 // assertion handling for the standard library.
 
 @if (!is_defined("__COMMON_GLT"))
-@cond __COMMON_GLT
+@set __COMMON_GLT
 
 guide "sl.glt"
 
@@ -50,7 +50,7 @@ addition namespace sl {
         }
     }
 
-    // Reports whether `c` is an ASCII decimal digit.
+    // Reports whether c is an ASCII decimal digit.
     bool is_digit(char c) {
         if (c < '0') {
             return false
@@ -61,7 +61,7 @@ addition namespace sl {
         return true
     }
 
-    // Reports whether `c` is an ASCII lowercase letter.
+    // Reports whether c is an ASCII lowercase letter.
     bool is_lower(char c) {
         if (c < 'a') {
             return false
@@ -72,7 +72,7 @@ addition namespace sl {
         return true
     }
 
-    // Reports whether `c` is an ASCII uppercase letter.
+    // Reports whether c is an ASCII uppercase letter.
     bool is_upper(char c) {
         if (c < 'A') {
             return false
@@ -83,7 +83,7 @@ addition namespace sl {
         return true
     }
 
-    // Reports whether `c` is an ASCII alphabetic character.
+    // Reports whether c is an ASCII alphabetic character.
     bool is_alpha(char c) {
         bool lower = is_lower(c)
         if (lower) {
@@ -96,7 +96,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `c` is an ASCII letter or decimal digit.
+    // Reports whether c is an ASCII letter or decimal digit.
     bool is_alnum(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -109,7 +109,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `c` is space, tab, newline, or carriage return.
+    // Reports whether c is space, tab, newline, or carriage return.
     bool is_space(char c) {
         if (c == ' ') {
             return true
@@ -126,7 +126,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `c` is a hexadecimal digit in either letter case.
+    // Reports whether c is a hexadecimal digit in either letter case.
     bool is_hex_digit(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -145,7 +145,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `c` is an ASCII octal digit.
+    // Reports whether c is an ASCII octal digit.
     bool is_octal_digit(char c) {
         if (c < '0') {
             return false
@@ -178,7 +178,7 @@ addition namespace sl {
         return c
     }
 
-    // Returns the numeric `value` of a hexadecimal digit, or -1 if invalid.
+    // Returns the numeric value of a hexadecimal digit, or -1 if invalid.
     int hex_value(char c) {
         bool digit = is_digit(c)
         if (digit) {
@@ -200,7 +200,7 @@ addition namespace sl {
         return -1
     }
 
-    // Reports whether the byte `length` of `s` is zero.
+    // Reports whether the byte length of s is zero.
     bool string_is_empty(string s) {
         int n = builtin::strlen(s)
         if (n == 0) {
@@ -209,7 +209,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports byte-for-byte equality through the `string` comparison primitive.
+    // Reports byte-for-byte equality through the string comparison primitive.
     bool string_equals(string a, string b) {
         int cmp = builtin::strcompare(a, b)
         if (cmp == 0) {
@@ -218,7 +218,7 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `prefix` occurs at byte `offset` zero of `s`.
+    // Reports whether prefix occurs at byte offset zero of s.
     bool string_starts_with(string s, string prefix) {
         int index = builtin::strfind(s, prefix)
         if (index == 0) {
@@ -227,9 +227,9 @@ addition namespace sl {
         return false
     }
 
-    // Reports whether `suffix` matches the end of `s`. Empty suffixes match
+    // Reports whether suffix matches the end of s. Empty suffixes match
     // every
-    // `string`, including an empty `string`.
+    // string, including an empty string.
     bool string_ends_with(string s, string suffix) {
         int n = builtin::strlen(s)
         int p = builtin::strlen(suffix)
@@ -248,21 +248,21 @@ addition namespace sl {
         return false
     }
 
-    // Creates a one-byte owned `string` containing `c`.
+    // Creates a one-byte owned string containing c.
     string char_to_string(char c) {
         string result = " "
         builtin::strsetchar(&result, 0, c)
         return result
     }
 
-    // Returns the first byte `offset` of `c`, or -1 when it is absent.
+    // Returns the first byte offset of c, or -1 when it is absent.
     int string_index_of_char(string s, char c) {
         string needle = char_to_string(c)
         int index = builtin::strfind(s, needle)
         return index
     }
 
-    // Reports whether `c` occurs anywhere in `s`.
+    // Reports whether c occurs anywhere in s.
     bool string_contains_char(string s, char c) {
         int index = string_index_of_char(s, c)
         if (index >= 0) {
@@ -271,7 +271,7 @@ addition namespace sl {
         return false
     }
 
-    // Scans backward and returns the last byte `offset` of `c`, or -1 when
+    // Scans backward and returns the last byte offset of c, or -1 when
     // absent.
     int string_last_index_of_char(string s, char c) {
         int n = builtin::strlen(s)
@@ -286,7 +286,7 @@ addition namespace sl {
         return -1
     }
 
-    // Counts occurrences of `c` in `s` by scanning every byte.
+    // Counts occurrences of c in s by scanning every byte.
     int string_count_char(string s, char c) {
         int n = builtin::strlen(s)
         int count = 0
@@ -301,11 +301,11 @@ addition namespace sl {
         return count
     }
 
-    // Returns an owned `string` containing `s` repeated `count` times. A
+    // Returns an owned string containing s repeated count times. A
     // non-positive
-    // `count` or empty `source` produces an empty `string`. Repeated
+    // count or empty source produces an empty string. Repeated
     // concatenation
-    // grows the `result` until the requested byte `length` is reached.
+    // grows the result until the requested byte length is reached.
     string string_repeat(string s, int count) {
         if (count <= 0) {
             return ""
@@ -330,204 +330,7 @@ addition namespace sl {
         return result
     }
 
-    // Mirrors the standard `string` object representation so views can locate
-    // inline or heap-backed bytes without changing ownership.
-    struct __string_storage {
-        lint __length
-        lint __capacity
-        uchar __data[16]
-    }
-
-    // Returns the backing byte pointer for a non-null `string`. Small strings
-    // use
-    // inline storage; larger strings retrieve the pointer stored in the object.
-    const char* __string_view_source_data(const string* source) {
-        if (source == null) {
-            return null
-        }
-        const __string_storage* storage = bitcopy<const __string_storage*>(source)
-        if (storage->__length <= 15) {
-            return bitcopy<const char*>(&storage->__data[0])
-        }
-        const char** slot = bitcopy<const char**>(&storage->__data[0])
-        return *slot
-    }
-
-    // Represents a non-owning, read-only byte range. The caller must keep the
-    // referenced storage alive and unmodified while the view is in use.
-    struct string_view {
-        const char* data
-        int length
-
-        // Creates an empty view with no backing storage.
-        constructor () {
-            data = null
-            length = 0
-        }
-
-        // Creates a view over a `string`'s current bytes without copying them.
-        // A `null` `source` produces an empty view.
-        constructor (const string* source) {
-            if (source == null) {
-                data = null
-                length = 0
-                return
-            }
-            const __string_storage* storage = bitcopy<const __string_storage*>(source)
-            data = __string_view_source_data(source)
-            length = cast<int>(storage->__length)
-        }
-
-        // Creates a view over a caller-owned byte range. Null sources and
-        // non-positive counts produce an empty view.
-        constructor (const char* source, int count) {
-            if (source == null || count <= 0) {
-                data = null
-                length = 0
-                return
-            }
-            data = source
-            length = count
-        }
-    }
-
-    // Returns the `view`'s byte `length`, which may be zero for a `null` `data`
-    // pointer.
-    int string_view_length(string_view view) {
-        return view.length
-    }
-
-    // Reports whether the `view` has no positive-length byte range.
-    bool string_view_empty(string_view view) {
-        if (view.length <= 0) {
-            return true
-        }
-        return false
-    }
-
-    // Returns the borrowed backing pointer without transferring ownership.
-    const char* string_view_data(string_view view) {
-        return view.data
-    }
-
-    // Returns the byte at `index`, or a `null` character when the `index` is
-    // outside
-    // the logical `view`.
-    char string_view_at(string_view view, int index) {
-        if (index < 0) {
-            return '\0'
-        }
-        if (index >= view.length) {
-            return '\0'
-        }
-        return view.data[index]
-    }
-
-    // Returns a borrowed subsection after clamping negative offsets and counts
-    // and truncating the requested `length` at the end of the `source` `view`.
-    string_view string_view_substr(string_view view, int start, int count) {
-        if (start < 0) {
-            start = 0
-        }
-        if (start > view.length) {
-            start = view.length
-        }
-        if (count < 0) {
-            count = 0
-        }
-        int available = view.length - start
-        if (count > available) {
-            count = available
-        }
-        return string_view(view.data + start, count)
-    }
-
-    // Compares bytes as unsigned values and then compares logical lengths.
-    // Results are -1, 0, or 1 for lexical less, equal, or greater.
-    int string_view_compare(string_view left, string_view right) {
-        int limit = left.length
-        if (right.length < limit) {
-            limit = right.length
-        }
-        int i = 0
-        while (i < limit) {
-            uchar a = cast<uchar>(left.data[i])
-            uchar b = cast<uchar>(right.data[i])
-            if (a < b) {
-                return -1
-            }
-            if (a > b) {
-                return 1
-            }
-            i = i + 1
-        }
-        if (left.length < right.length) {
-            return -1
-        }
-        if (left.length > right.length) {
-            return 1
-        }
-        return 0
-    }
-
-    // Reports whether `prefix` matches the beginning of `view`. An empty
-    // `prefix`
-    // always matches, provided it does not exceed the `source` `length`.
-    bool string_view_starts_with(string_view view, string_view prefix) {
-        if (prefix.length > view.length) {
-            return false
-        }
-        int result = string_view_compare(string_view_substr(view, 0, prefix.length), prefix)
-        if (result == 0) {
-            return true
-        }
-        return false
-    }
-
-    // Reports whether `suffix` matches the end of `view`. An empty `suffix`
-    // matches
-    // every valid `view`.
-    bool string_view_ends_with(string_view view, string_view suffix) {
-        if (suffix.length > view.length) {
-            return false
-        }
-        int start = view.length - suffix.length
-        int result = string_view_compare(string_view_substr(view, start, suffix.length), suffix)
-        if (result == 0) {
-            return true
-        }
-        return false
-    }
-
-    // Returns the first byte `offset` containing `value`, or -1 when absent.
-    int string_view_find_char(string_view view, char value) {
-        int i = 0
-        while (i < view.length) {
-            if (view.data[i] == value) {
-                return i
-            }
-            i = i + 1
-        }
-        return -1
-    }
-
-    // Creates an owned `string` containing the `view` bytes. An empty `view`
-    // yields
-    // an empty `string` without allocating.
-    string string_view_to_string(string_view view) {
-        if (view.length <= 0) {
-            return ""
-        }
-        string result = string_repeat(" ", view.length)
-        int i = 0
-        while (i < view.length) {
-            builtin::strsetchar(&result, i, view.data[i])
-            i = i + 1
-        }
-        return result
-    }
-
-    // Returns an owned byte-reversed copy of `s`.
+    // Returns an owned byte-reversed copy of s.
     string string_reverse(string s) {
         int n = builtin::strlen(s)
         string result = builtin::strcopy(s)
@@ -544,8 +347,8 @@ addition namespace sl {
         return result
     }
 
-    // Returns an owned copy padded on the left until it reaches `width` bytes.
-    // Strings already at least as long as `width` are copied unchanged.
+    // Returns an owned copy padded on the left until it reaches width bytes.
+    // Strings already at least as long as width are copied unchanged.
     string string_pad_left(string s, int width, char padding) {
         int n = builtin::strlen(s)
         if (n >= width) {
@@ -558,8 +361,8 @@ addition namespace sl {
         return result
     }
 
-    // Returns an owned copy padded on the right until it reaches `width` bytes.
-    // Strings already at least as long as `width` are copied unchanged.
+    // Returns an owned copy padded on the right until it reaches width bytes.
+    // Strings already at least as long as width are copied unchanged.
     string string_pad_right(string s, int width, char padding) {
         int n = builtin::strlen(s)
         if (n >= width) {
@@ -573,7 +376,7 @@ addition namespace sl {
     }
 
     // Returns an owned copy with leading whitespace removed. An all-whitespace
-    // `string` produces an empty `string`.
+    // string produces an empty string.
     string string_trim_left(string s) {
         int n = builtin::strlen(s)
         int i = 0
@@ -597,7 +400,7 @@ addition namespace sl {
     }
 
     // Returns an owned copy with trailing whitespace removed. An all-whitespace
-    // `string` produces an empty `string`.
+    // string produces an empty string.
     string string_trim_right(string s) {
         int n = builtin::strlen(s)
         int end = n
@@ -626,14 +429,14 @@ addition namespace sl {
         return count
     }
 
-    // Returns the selected split field, or an empty `string` when `out` of
+    // Returns the selected split field, or an empty string when out of
     // range.
     string string_split(string s, string sep, int index) {
         string result = builtin::strsplitget(s, sep, index)
         return result
     }
 
-    // Returns a new `string` formed as `a` + `sep` + `b`.
+    // Returns a new string formed as a + sep + b.
     string string_join(string a, string b, string sep) {
         string left = builtin::strconcat(a, sep)
         string result = builtin::strconcat(left, b)
@@ -641,7 +444,7 @@ addition namespace sl {
     }
 
     // Reports whitespace accepted around numeric text, including vertical tab
-    // and form feed in addition to basic `string` whitespace.
+    // and form feed in addition to basic string whitespace.
     bool __parse_is_space(char c) {
         if (c == ' ') {
             return true
@@ -664,8 +467,8 @@ addition namespace sl {
         return false
     }
 
-    // Converts an unsigned 64-bit `value` to decimal digits, prepending each
-    // derived digit so the `result` is in normal most-significant-first order.
+    // Converts an unsigned 64-bit value to decimal digits, prepending each
+    // derived digit so the result is in normal most-significant-first order.
     string luint_to_string(luint value) {
         if (value == 0lu) {
             return "0"
@@ -681,12 +484,12 @@ addition namespace sl {
         return digits
     }
 
-    // Converts an unsigned 32-bit `value` through the wider decimal converter.
+    // Converts an unsigned 32-bit value through the wider decimal converter.
     string uint_to_string(uint value) {
         return luint_to_string(cast<luint>(value))
     }
 
-    // Converts a signed 32-bit `value` to decimal. The magnitude is formed in a
+    // Converts a signed 32-bit value to decimal. The magnitude is formed in a
     // wider unsigned type before a sign is prepended.
     string int_to_string(int value) {
         lint wide = cast<lint>(value)
@@ -697,8 +500,8 @@ addition namespace sl {
         return luint_to_string(cast<luint>(wide))
     }
 
-    // Converts a signed 64-bit `value` to decimal while avoiding overflow when
-    // forming the magnitude of the minimum representable `value`.
+    // Converts a signed 64-bit value to decimal while avoiding overflow when
+    // forming the magnitude of the minimum representable value.
     string lint_to_string(lint value) {
         if (value < 0l) {
             luint magnitude = 0lu - cast<luint>(value)
@@ -707,8 +510,8 @@ addition namespace sl {
         return luint_to_string(cast<luint>(value))
     }
 
-    // Formats the integral portion of a large finite `double` or handles
-    // infinities. Decimal scaling bounds the `lint` conversion range.
+    // Formats the integral portion of a large finite double or handles
+    // infinities. Decimal scaling bounds the lint conversion range.
     string __double_integer_digits(double value, bool negative) {
         if (value != 0.0 && value / 2.0 == value) {
             if (negative) {
@@ -732,9 +535,9 @@ addition namespace sl {
         return digits
     }
 
-    // Converts a `double` to decimal with a requested fractional `precision` of
-    // zero through seventeen. The implementation rounds through a `lint` scaled
-    // `value` and falls back to integer digit formatting on range overflow.
+    // Converts a double to decimal with a requested fractional precision of
+    // zero through seventeen. The implementation rounds through a lint scaled
+    // value and falls back to integer digit formatting on range overflow.
     string double_to_string(double value, int precision = 6) {
         if (precision < 0) {
             precision = 0
@@ -795,9 +598,9 @@ addition namespace sl {
         return "false"
     }
 
-    // Parses an optionally signed decimal `int` after surrounding whitespace.
+    // Parses an optionally signed decimal int after surrounding whitespace.
     // The function requires complete input consumption and checks bounds before
-    // storing the `result`.
+    // storing the result.
     bool parse_int(string s, int* out) {
         if (out == null) {
             return false
@@ -869,7 +672,7 @@ addition namespace sl {
         return true
     }
 
-    // Parses an optionally signed decimal `lint` with complete-input and
+    // Parses an optionally signed decimal lint with complete-input and
     // overflow
     // validation. The output is written only on success.
     bool parse_lint(string s, lint* out) {
@@ -943,7 +746,7 @@ addition namespace sl {
         return true
     }
 
-    // Parses an unsigned decimal `uint`. Negative signs, overflow, and trailing
+    // Parses an unsigned decimal uint. Negative signs, overflow, and trailing
     // non-whitespace are rejected.
     bool parse_uint(string s, uint* out) {
         if (out == null) {
@@ -1006,7 +809,7 @@ addition namespace sl {
         return true
     }
 
-    // Parses an unsigned decimal `luint` with complete-input and overflow
+    // Parses an unsigned decimal luint with complete-input and overflow
     // checks.
     bool parse_luint(string s, luint* out) {
         if (out == null) {
@@ -1069,7 +872,7 @@ addition namespace sl {
         return true
     }
 
-    // Parses a decimal `double` with an optional sign, fractional part, and
+    // Parses a decimal double with an optional sign, fractional part, and
     // decimal exponent. The implementation bounds exponent application to 400
     // steps and rejects incomplete or non-numeric text.
     bool parse_double(string s, double* out) {
@@ -1193,9 +996,9 @@ addition namespace sl {
         return true
     }
 
-    // Creates an owned `string` from a null-terminated C `string`. A `null`
+    // Creates an owned string from a null-terminated C string. A null
     // pointer
-    // produces an empty `string`.
+    // produces an empty string.
     string char_ptr_to_string(char* p) {
         if (p == null) {
             return ""
@@ -1216,9 +1019,9 @@ addition namespace sl {
         return result
     }
 
-    // Allocates a null-terminated heap copy of `s`. The caller owns the
+    // Allocates a null-terminated heap copy of s. The caller owns the
     // returned
-    // `buffer` and must free it; allocation failure returns `null`.
+    // buffer and must free it; allocation failure returns null.
     char* string_to_char_ptr(string s) {
         int n = builtin::strlen(s)
         char* buffer = heap(char, n + 1)
@@ -1234,7 +1037,7 @@ addition namespace sl {
         return buffer
     }
 
-    // Copies `s` and its terminator into a caller `buffer` when `capacity` is
+    // Copies s and its terminator into a caller buffer when capacity is
     // sufficient. The destination remains unchanged on validation failure.
     bool string_to_char_buffer(string s, char* buffer, int capacity) {
         if (buffer == null) {
@@ -1266,9 +1069,9 @@ addition namespace sl {
         return false
     }
 
-    // Returns the last `offset` of `needle`. An empty `needle` reports the
-    // `source`
-    // `length`, while a missing non-empty `needle` reports -1.
+    // Returns the last offset of needle. An empty needle reports the
+    // source
+    // length, while a missing non-empty needle reports -1.
     int string_rfind(string s, string needle) {
         int n = builtin::strlen(s)
         int m = builtin::strlen(needle)
@@ -1289,7 +1092,7 @@ addition namespace sl {
         return -1
     }
 
-    // Reports case-insensitive containment. The empty `needle` always matches.
+    // Reports case-insensitive containment. The empty needle always matches.
     bool string_contains_ignore_case(string s, string needle) {
         if (builtin::strlen(needle) == 0) {
             return true
@@ -1299,7 +1102,7 @@ addition namespace sl {
         return builtin::strcontains(haystack, pattern)
     }
 
-    // Counts non-overlapping occurrences of `needle`. Empty needles produce
+    // Counts non-overlapping occurrences of needle. Empty needles produce
     // zero.
     int string_count_substring(string s, string needle) {
         int n = builtin::strlen(s)
@@ -1374,7 +1177,7 @@ addition namespace sl {
     }
 
     // Returns the directory portion of a path. Root-only paths normalize to a
-    // single slash, and paths without a directory return an empty `string`.
+    // single slash, and paths without a directory return an empty string.
     string path_dirname(string p) {
         int n = builtin::strlen(p)
         if (n == 0) {
@@ -1418,7 +1221,7 @@ addition namespace sl {
     }
 
     // Returns the final extension including its dot. Files without an extension
-    // and hidden files whose dot starts the basename produce an empty `string`.
+    // and hidden files whose dot starts the basename produce an empty string.
     string path_extension(string p) {
         int n = builtin::strlen(p)
         if (n == 0) {
@@ -1452,7 +1255,7 @@ addition namespace sl {
         return builtin::strsubstr(p, dot, n - dot)
     }
 
-    // Fills `count` bytes with the low byte of `value`. Null pointers and
+    // Fills count bytes with the low byte of value. Null pointers and
     // non-positive counts require no operation.
     void mem_fill(char* p, int value, int count) {
         if (p == null) {
@@ -1468,7 +1271,7 @@ addition namespace sl {
         }
     }
 
-    // Copies `count` bytes without protecting overlapping regions. Null
+    // Copies count bytes without protecting overlapping regions. Null
     // pointers
     // and non-positive counts require no operation.
     void mem_copy(char* dst, char* src, int count) {
@@ -1485,9 +1288,9 @@ addition namespace sl {
         }
     }
 
-    // Compares `count` bytes as unsigned values. Null pointers are ordered
+    // Compares count bytes as unsigned values. Null pointers are ordered
     // before
-    // non-null pointers, and non-positive counts `compare` equal.
+    // non-null pointers, and non-positive counts compare equal.
     int mem_compare(char* a, char* b, int count) {
         if (count <= 0) {
             return 0
@@ -1516,12 +1319,12 @@ addition namespace sl {
         return 0
     }
 
-    // Terminates the process when `condition` is false. A failure prints
+    // Terminates the process when condition is false. A failure prints
     // optional
-    // `source_file` location and `message`, then uses `abort` when requested or
+    // source_file location and message, then uses abort when requested or
     // exits
     // with
-    // the supplied `status`.
+    // the supplied status.
     void assert(bool condition, string message = "", string source_file = "", int line = 0, int status = 1, bool is_abort = false) {
         if (condition) {
             return

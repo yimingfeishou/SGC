@@ -1,0 +1,13 @@
+// sl__math__pass__006.glt
+// expect output
+// 3.0 -3.0 2.0 -2.0 0.5 -0.5 true
+
+guide "math.glt"
+access namespace sl
+
+int main() {
+    double zero = cbrt(0.0)
+    double negative_zero = cbrt(-0.0)
+    output(cbrt(27.0), " ", cbrt(-27.0), " ", cbrt(8.0), " ", cbrt(-8.0), " ", cbrt(0.125), " ", cbrt(-0.125), " ", zero == 0.0 && negative_zero == 0.0, "\n")
+    return 0
+}

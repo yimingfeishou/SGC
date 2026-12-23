@@ -22,7 +22,8 @@ namespace gallt {
             StructDefinition, GenericDefinition, InstantiationStatement,
             NamespaceDefinition, TypeAliasDeclaration,
             AccessNamespaceStatement, AdditionNamespaceStatement,
-            CondDefinition, UncondDefinition, ConditionalBlock, TopLevelBlock,
+            ConditionDefinition, ConditionRemoval, ConditionalBlock,
+            TopLevelStatement, TopLevelBlock,
             VariableDeclaration, ErrorStatement>;
 
         using AstStatementTypes = AstTypeList<
@@ -32,7 +33,7 @@ namespace gallt {
             DestructStatement, EmitStatement, StructDefinition, GenericDefinition,
             InstantiationStatement, NamespaceDefinition, TypeAliasDeclaration,
             AccessNamespaceStatement,
-            AdditionNamespaceStatement, CondDefinition, UncondDefinition,
+            AdditionNamespaceStatement, ConditionDefinition, ConditionRemoval,
             ConditionalBlock, TopLevelBlock, ErrorStatement>;
 
         using AstExpressionTypes = AstTypeList<
@@ -354,14 +355,17 @@ namespace gallt {
             virtual void LeaveAccessNamespaceStatement(const AccessNamespaceStatement*) {}
             virtual bool EnterAdditionNamespaceStatement(const AdditionNamespaceStatement*) { return true; }
             virtual void LeaveAdditionNamespaceStatement(const AdditionNamespaceStatement*) {}
-            virtual bool EnterCondDefinition(const CondDefinition*) { return true; }
-            virtual void LeaveCondDefinition(const CondDefinition*) {}
-            virtual bool EnterUncondDefinition(const UncondDefinition*) { return true; }
-            virtual void LeaveUncondDefinition(const UncondDefinition*) {}
+            virtual bool EnterConditionDefinition(const ConditionDefinition*) { return true; }
+            virtual void LeaveConditionDefinition(const ConditionDefinition*) {}
+            virtual bool EnterConditionRemoval(const ConditionRemoval*) { return true; }
+            virtual void LeaveConditionRemoval(const ConditionRemoval*) {}
             virtual bool EnterConditionalBlock(const ConditionalBlock*) { return true; }
             virtual void LeaveConditionalBlock(const ConditionalBlock*) {}
             virtual bool EnterTopLevelBlock(const TopLevelBlock*) { return true; }
             virtual void LeaveTopLevelBlock(const TopLevelBlock*) {}
+
+            virtual bool EnterTopLevelStatement(const TopLevelStatement*) { return true; }
+            virtual void LeaveTopLevelStatement(const TopLevelStatement*) {}
             virtual bool EnterVariableDeclaration(const VariableDeclaration*) { return true; }
             virtual void LeaveVariableDeclaration(const VariableDeclaration*) {}
 
@@ -535,14 +539,14 @@ namespace gallt {
                     if (!visit_top_levels(node->members)) { return false; }
                     LeaveAdditionNamespaceStatement(node);
                     return true;
-                } else if constexpr (std::is_same_v<T, CondDefinition>) {
-                    if (!EnterCondDefinition(node)) { return true; }
+                } else if constexpr (std::is_same_v<T, ConditionDefinition>) {
+                    if (!EnterConditionDefinition(node)) { return true; }
                     if (!visit_expression(node->value.get())) { return false; }
-                    LeaveCondDefinition(node);
+                    LeaveConditionDefinition(node);
                     return true;
-                } else if constexpr (std::is_same_v<T, UncondDefinition>) {
-                    if (!EnterUncondDefinition(node)) { return true; }
-                    LeaveUncondDefinition(node);
+                } else if constexpr (std::is_same_v<T, ConditionRemoval>) {
+                    if (!EnterConditionRemoval(node)) { return true; }
+                    LeaveConditionRemoval(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, ConditionalBlock>) {
                     if (!EnterConditionalBlock(node)) { return true; }
@@ -555,6 +559,11 @@ namespace gallt {
                     if (!EnterTopLevelBlock(node)) { return true; }
                     if (!visit_top_levels(node->items)) { return false; }
                     LeaveTopLevelBlock(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, TopLevelStatement>) {
+                    if (!EnterTopLevelStatement(node)) { return true; }
+                    if (!visit_statement(node->statement.get())) { return false; }
+                    LeaveTopLevelStatement(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return visit_variable_declaration(node);
@@ -659,15 +668,13 @@ namespace gallt {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, NamespaceDefinition>) {
                     return visit_top_level_typed(node);
-                } else if constexpr (std::is_same_v<T, TypeAliasDeclaration>) {
-                    return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, AccessNamespaceStatement>) {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, AdditionNamespaceStatement>) {
                     return visit_top_level_typed(node);
-                } else if constexpr (std::is_same_v<T, CondDefinition>) {
+                } else if constexpr (std::is_same_v<T, ConditionDefinition>) {
                     return visit_top_level_typed(node);
-                } else if constexpr (std::is_same_v<T, UncondDefinition>) {
+                } else if constexpr (std::is_same_v<T, ConditionRemoval>) {
                     return visit_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, ConditionalBlock>) {
                     return visit_top_level_typed(node);
@@ -1107,14 +1114,17 @@ namespace gallt {
             virtual void LeaveAccessNamespaceStatement(AccessNamespaceStatement*) {}
             virtual bool EnterAdditionNamespaceStatement(AdditionNamespaceStatement*) { return true; }
             virtual void LeaveAdditionNamespaceStatement(AdditionNamespaceStatement*) {}
-            virtual bool EnterCondDefinition(CondDefinition*) { return true; }
-            virtual void LeaveCondDefinition(CondDefinition*) {}
-            virtual bool EnterUncondDefinition(UncondDefinition*) { return true; }
-            virtual void LeaveUncondDefinition(UncondDefinition*) {}
+            virtual bool EnterConditionDefinition(ConditionDefinition*) { return true; }
+            virtual void LeaveConditionDefinition(ConditionDefinition*) {}
+            virtual bool EnterConditionRemoval(ConditionRemoval*) { return true; }
+            virtual void LeaveConditionRemoval(ConditionRemoval*) {}
             virtual bool EnterConditionalBlock(ConditionalBlock*) { return true; }
             virtual void LeaveConditionalBlock(ConditionalBlock*) {}
             virtual bool EnterTopLevelBlock(TopLevelBlock*) { return true; }
             virtual void LeaveTopLevelBlock(TopLevelBlock*) {}
+
+            virtual bool EnterTopLevelStatement(TopLevelStatement*) { return true; }
+            virtual void LeaveTopLevelStatement(TopLevelStatement*) {}
             virtual bool EnterVariableDeclaration(VariableDeclaration*) { return true; }
             virtual void LeaveVariableDeclaration(VariableDeclaration*) {}
             virtual bool EnterEmptyStatement(EmptyStatement*) { return true; }
@@ -1295,14 +1305,14 @@ namespace gallt {
                     if (!rewrite_top_levels(node->members)) { return false; }
                     LeaveAdditionNamespaceStatement(node);
                     return true;
-                } else if constexpr (std::is_same_v<T, CondDefinition>) {
-                    if (!EnterCondDefinition(node)) { return true; }
+                } else if constexpr (std::is_same_v<T, ConditionDefinition>) {
+                    if (!EnterConditionDefinition(node)) { return true; }
                     if (!rewrite_expression(node->value)) { return false; }
-                    LeaveCondDefinition(node);
+                    LeaveConditionDefinition(node);
                     return true;
-                } else if constexpr (std::is_same_v<T, UncondDefinition>) {
-                    if (!EnterUncondDefinition(node)) { return true; }
-                    LeaveUncondDefinition(node);
+                } else if constexpr (std::is_same_v<T, ConditionRemoval>) {
+                    if (!EnterConditionRemoval(node)) { return true; }
+                    LeaveConditionRemoval(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, ConditionalBlock>) {
                     if (!EnterConditionalBlock(node)) { return true; }
@@ -1315,6 +1325,11 @@ namespace gallt {
                     if (!EnterTopLevelBlock(node)) { return true; }
                     if (!rewrite_top_levels(node->items)) { return false; }
                     LeaveTopLevelBlock(node);
+                    return true;
+                } else if constexpr (std::is_same_v<T, TopLevelStatement>) {
+                    if (!EnterTopLevelStatement(node)) { return true; }
+                    if (!rewrite_statement(node->statement)) { return false; }
+                    LeaveTopLevelStatement(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, VariableDeclaration>) {
                     return rewrite_variable_declaration(node);
@@ -1405,6 +1420,10 @@ namespace gallt {
                 } else if constexpr (std::is_same_v<T, ExpressionStatement>) {
                     if (!EnterExpressionStatement(node)) { return true; }
                     if (!rewrite_expression(node->expr)) { return false; }
+                    if (node->has_type_candidate &&
+                        !rewrite_type(node->type_candidate)) {
+                        return false;
+                    }
                     LeaveExpressionStatement(node);
                     return true;
                 } else if constexpr (std::is_same_v<T, DestructStatement>) {
@@ -1436,9 +1455,9 @@ namespace gallt {
                     return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, AdditionNamespaceStatement>) {
                     return rewrite_top_level_typed(node);
-                } else if constexpr (std::is_same_v<T, CondDefinition>) {
+                } else if constexpr (std::is_same_v<T, ConditionDefinition>) {
                     return rewrite_top_level_typed(node);
-                } else if constexpr (std::is_same_v<T, UncondDefinition>) {
+                } else if constexpr (std::is_same_v<T, ConditionRemoval>) {
                     return rewrite_top_level_typed(node);
                 } else if constexpr (std::is_same_v<T, ConditionalBlock>) {
                     return rewrite_top_level_typed(node);

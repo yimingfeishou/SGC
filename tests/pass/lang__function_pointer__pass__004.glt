@@ -18,19 +18,19 @@ int(int, int)* select(char op) {
     }
 }
 
-void apply(int a, int b, int fn(int, int)*) {
+void apply(int a, int b, int(int, int)* fn) {
     output("res=", fn(a, b), "\n")
 }
 
 int main() {
-    int op(int, int)* = &add
+    int(int, int)* op = &add
     output(op(3, 5), "\n")
     op = &sub
     output(op(10, 4), "\n")
     int(int, int)* fn = select('+')
     output(fn(4, 2), "\n")
     apply(3, 7, &add)
-    int another(int, int)* = &add
+    int(int, int)* another = &add
     output(another(2, 3), "\n")
     int(int, int)* empty = null
     output(empty == null, "\n")

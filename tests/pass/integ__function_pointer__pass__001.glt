@@ -1,0 +1,11 @@
+// integ__function_pointer__pass__001.glt
+// expect output
+// function pointer sees c string
+
+extern int puts from libucrt (string text)
+
+int main() {
+    int(string)* function = &puts
+    function("function pointer sees c string")
+    return 0
+}

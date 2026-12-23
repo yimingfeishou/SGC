@@ -1,0 +1,31 @@
+// sl__variant__pass__002.glt
+// expect output
+// 0
+// 7
+// 2
+// 9
+// 0
+// 7
+// 0
+// -1
+
+guide "variant.glt"
+
+int main() {
+    sl::variant_generic<int, string, int>.variant first = sl::variant_generic<int, string, int>.make_0(7)
+    sl::variant_generic<int, string, int>.variant duplicate = sl::variant_generic<int, string, int>.make_2(9)
+
+    output(sl::variant_generic<int, string, int>.index(&first), "\n")
+    output(*sl::variant_generic<int, string, int>.get_0(&first), "\n")
+    output(sl::variant_generic<int, string, int>.index(&duplicate), "\n")
+    output(*sl::variant_generic<int, string, int>.get_2(&duplicate), "\n")
+
+    sl::variant_generic<int, string, int>.variant copied = copy(first)
+    output(sl::variant_generic<int, string, int>.index(&copied), "\n")
+    output(*sl::variant_generic<int, string, int>.get_0(&copied), "\n")
+
+    sl::variant_generic<int, string, int>.variant moved = move(copied)
+    output(sl::variant_generic<int, string, int>.index(&moved), "\n")
+    output(sl::variant_generic<int, string, int>.index(&copied), "\n")
+    return 0
+}

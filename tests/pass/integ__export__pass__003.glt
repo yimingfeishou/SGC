@@ -2,7 +2,7 @@
 // expect output
 // 42
 
-@cond TOOLS = 1
+@set TOOLS = 1
 
 @if (is_defined("TOOLS")) {
     export int add(int a, int b) {

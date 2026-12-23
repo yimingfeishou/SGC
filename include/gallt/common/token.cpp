@@ -19,9 +19,9 @@ namespace gallt {
                 {"uchar", TokenType::Keyword_Uchar},
                 {"bool", TokenType::Keyword_Bool},
                 {"string", TokenType::Keyword_String},
-                {"file", TokenType::Keyword_File},
                 {"void", TokenType::Keyword_Void},
                 {"struct", TokenType::Keyword_Struct},
+                {"union", TokenType::Keyword_Union},
                 {"if", TokenType::Keyword_If},
                 {"else", TokenType::Keyword_Else},
                 {"for", TokenType::Keyword_For},
@@ -67,9 +67,9 @@ namespace gallt {
         case TokenType::Keyword_Uchar: return "uchar";
         case TokenType::Keyword_Bool: return "bool";
         case TokenType::Keyword_String: return "string";
-        case TokenType::Keyword_File: return "file";
         case TokenType::Keyword_Void: return "void";
         case TokenType::Keyword_Struct: return "struct";
+        case TokenType::Keyword_Union: return "union";
         case TokenType::Keyword_If: return "if";
         case TokenType::Keyword_Else: return "else";
         case TokenType::Keyword_For: return "for";

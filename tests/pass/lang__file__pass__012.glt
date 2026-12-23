@@ -1,0 +1,44 @@
+// lang__file__pass__012.glt
+// expect exit 0
+
+guide "file.glt"
+
+int main() {
+    string path = "tests/work/filewritelineview_probe.txt"
+    sl::file* writer = sl::fileopen(path, "wb")
+    if (writer == null) {
+        return 1
+    }
+    string payload = "0123456789abcdef0123456789abcdef"
+    sl::string_view view = sl::string_view(&payload)
+    if (sl::filewritelineview(writer, view) != 33) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 2
+    }
+    sl::string_view empty
+    if (sl::filewritelineview(writer, empty) != 1) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 3
+    }
+    if (!sl::fileclose(writer)) {
+        sl::fileremove(path)
+        return 4
+    }
+    sl::file* reader = sl::fileopen(path, "rb")
+    if (reader == null) {
+        sl::fileremove(path)
+        return 5
+    }
+    string first = sl::filereadline(reader)
+    string second = sl::filereadline(reader)
+    if (builtin::strcompare(first, payload) != 0 || builtin::strlen(second) != 0) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 6
+    }
+    sl::fileclose(reader)
+    sl::fileremove(path)
+    return 0
+}

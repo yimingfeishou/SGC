@@ -1,5 +1,5 @@
 // lang__undefined__error__002.glt
-// expect error ER 0057
+// expect error ER 0051
 
 int main() {
     Unknown<int>

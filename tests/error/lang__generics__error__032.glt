@@ -1,5 +1,5 @@
 // lang__generics__error__032.glt
-// expect error ER 0148
+// expect error ER 0142
 
 generic Chain<T> {
     struct Link {

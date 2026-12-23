@@ -1,8 +1,10 @@
 // lang__fileopen__error__001.glt
-// expect error ER 0003
+// expect error ER 0138
+
+guide "file.glt"
 
 int f(int x) const {
-    file h = builtin::fileopen("a.txt", "r")
+    sl::file* h = sl::fileopen("a.txt", "r")
     return x
 }
 int main() { return 0 }

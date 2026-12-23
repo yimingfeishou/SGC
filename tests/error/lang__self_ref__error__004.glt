@@ -1,5 +1,5 @@
 // lang__self_ref__error__004.glt
-// expect error ER 0150
+// expect error ER 0144
 
 int loop_forever(int n) const {
     return loop_forever(n + 1)

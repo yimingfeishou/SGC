@@ -2,13 +2,15 @@
 // expect output
 // null
 
+guide "file.glt"
+
 int main() {
     string mode = "r"
-    file* fp = builtin::fileopen("./sgc_missing_file.txt", mode)
+    sl::file* fp = sl::fileopen("./sgc_missing_file.txt", mode)
     if (fp == null) {
         output("null")
     } else {
-        builtin::fileclose(fp)
+        sl::fileclose(fp)
     }
     return 0
 }

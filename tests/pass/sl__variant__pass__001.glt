@@ -1,0 +1,29 @@
+// sl__variant__pass__001.glt
+// expect output
+// 0
+// 42
+// 1
+// hello
+// -1
+// 2
+// 1
+
+guide "variant.glt"
+
+int main() {
+    sl::variant_generic<int, string>.variant value = sl::variant_generic<int, string>.make_0(42)
+    output(sl::variant_generic<int, string>.index(&value), "\n")
+    output(*sl::variant_generic<int, string>.get_0(&value), "\n")
+
+    sl::variant_generic<int, string>.set_1(&value, "hello")
+    output(sl::variant_generic<int, string>.index(&value), "\n")
+    output(*sl::variant_generic<int, string>.get_1(&value), "\n")
+
+    sl::variant_generic<int, string>.reset(&value)
+    output(sl::variant_generic<int, string>.index(&value), "\n")
+    output(sl::variant_generic<int, string>.alternative_count(), "\n")
+
+    sl::variant_generic<int, string>.set_1(&value, "world")
+    output(sl::variant_generic<int, string>.index(&value), "\n")
+    return 0
+}

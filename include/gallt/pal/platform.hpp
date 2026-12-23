@@ -20,15 +20,12 @@ namespace pal {
 
     enum class FileError : int {
         None = 0,
-        InvalidHandle = 1,
-        Permission = 2,
-        NotFound = 3,
-        AlreadyExists = 4,
-        ReadFailed = 5,
-        WriteFailed = 6,
-        SeekFailed = 7,
-        DiskFull = 8,
-        Unknown = 9,
+        Permission = 1,
+        NotFound = 2,
+        ReadFailed = 3,
+        WriteFailed = 4,
+        DiskFull = 5,
+        Unknown = 6,
     };
 
     constexpr int kProcessSpawnFailure = 127;
@@ -55,8 +52,14 @@ namespace pal {
         const std::optional<std::uint64_t>& stack_size,
         const std::optional<std::uint64_t>& commit_size);
     std::vector<std::string> linker_mode_arguments(bool static_link);
-    std::vector<std::string> dynamic_library_export_arguments(
-        const std::vector<std::string>& symbols);
+    bool executable_supports_dynamic_exports(bool static_link);
+    bool dynamic_library_export_arguments(
+        const std::vector<std::string>& symbols,
+        std::vector<std::string>& arguments);
+    bool executable_dynamic_export_arguments(
+        const std::vector<std::string>& symbols,
+        bool static_link,
+        std::vector<std::string>& arguments);
     std::vector<std::string> compile_debug_arguments(int debug_symbols_level);
     std::vector<std::string> link_debug_arguments(int debug_symbols_level);
 
@@ -96,24 +99,13 @@ namespace pal {
 
     bool file_exists(const std::string& path);
     bool directory_exists(const std::string& path);
-    long long file_size(const std::string& path);
     bool remove_file(const std::string& path);
-    bool rename_file(const std::string& from, const std::string& to);
-    bool copy_file(const std::string& from, const std::string& to);
-    bool create_directory(const std::string& path);
-    bool remove_directory(const std::string& path);
     bool read_file(const std::string& path, std::string& out);
     bool write_file(const std::string& path, const std::string& content);
 
-    std::string file_open_mode(const std::string& gallt_mode);
     int file_error_from_errno(int errno_value) noexcept;
-    int file_error_from_system_error(int system_error_value) noexcept;
     int last_file_error() noexcept;
     const char* file_error_text(int code) noexcept;
-
-    void* load_library(const std::string& path);
-    void close_library(void* handle) noexcept;
-    void* find_symbol(void* handle, const std::string& name);
 
     int run_process(const std::string& executable,
         const std::vector<std::string>& arguments,

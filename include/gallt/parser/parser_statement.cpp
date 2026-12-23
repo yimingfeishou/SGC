@@ -85,8 +85,9 @@ namespace gallt {
                             item_type == TokenType::Keyword_Addition ||
                             item_type == TokenType::At ||
                             item_type == TokenType::Keyword_Export ||
-                            item_type == TokenType::Keyword_Struct ||
-                            at_struct_attribute() ||
+        item_type == TokenType::Keyword_Struct ||
+        item_type == TokenType::Keyword_Union ||
+        at_struct_attribute() ||
                             ((is_type_start_keyword(item_type) ||
                                 item_type == TokenType::Identifier) &&
                                 (at_declaration_start() ||
@@ -141,7 +142,7 @@ namespace gallt {
         return std::make_unique<EmitStatement>(loc, std::move(pieces));
     }
 
-        std::unique_ptr<TopLevel> Parser::parse_condition_statement() {
+    std::unique_ptr<TopLevel> Parser::parse_condition_statement() {
         std::unique_ptr<Statement> node = parse_condition_node(true);
         if (node == nullptr) {
             return nullptr;
@@ -155,6 +156,18 @@ namespace gallt {
         return std::unique_ptr<TopLevel>(top);
     }
 
+    std::unique_ptr<Statement> Parser::wrap_top_level_as_statement(
+        std::unique_ptr<TopLevel> item) {
+        if (auto* statement = dynamic_cast<Statement*>(item.get())) {
+            item.release();
+            return std::unique_ptr<Statement>(statement);
+        }
+
+        auto block = std::make_unique<TopLevelBlock>(item->location);
+        block->items.push_back(std::move(item));
+        return block;
+    }
+
     std::unique_ptr<Statement> Parser::parse_condition_node(bool top_level) {
         SourceLocation loc = current_location();
         if (!expect(TokenType::At, "expected '@'")) {
@@ -163,7 +176,7 @@ namespace gallt {
         if (current_.type != TokenType::Identifier &&
             current_.type != TokenType::Keyword_If) {
             report_error(ErrorCode::ExpressionSyntaxError,
-                "expected 'cond', 'uncond' or 'if' after '@'");
+                "expected 'set', 'unset' or 'if' after '@'");
             synchronize(top_level ? RecoveryContext::TopLevel :
                 RecoveryContext::Block);
             return nullptr;
@@ -176,11 +189,11 @@ namespace gallt {
             expect_stmt_end("conditional compilation directive");
             return nullptr;
         }
-        if (directive == "cond") {
+        if (directive == "set") {
             advance();
             if (current_.type != TokenType::Identifier) {
                 report_error(ErrorCode::ExpressionSyntaxError,
-                    "expected condition identifier after '@cond'");
+                    "expected condition identifier after '@set'");
                 synchronize(top_level ? RecoveryContext::TopLevel :
                     RecoveryContext::Block);
                 return nullptr;
@@ -194,20 +207,20 @@ namespace gallt {
                 value = parse_expression();
                 if (value == nullptr) {
                     report_error(ErrorCode::ExpressionSyntaxError,
-                        "expected expression after '@cond' '='");
+                        "expected expression after '@set' '='");
                     synchronize(top_level ? RecoveryContext::TopLevel :
                         RecoveryContext::Block);
                     return nullptr;
                 }
             }
             expect_stmt_end("condition definition");
-            return std::make_unique<CondDefinition>(loc, name, std::move(value));
+            return std::make_unique<ConditionDefinition>(loc, name, std::move(value));
         }
-        if (directive == "uncond") {
+        if (directive == "unset") {
             advance();
             if (current_.type != TokenType::Identifier) {
                 report_error(ErrorCode::ExpressionSyntaxError,
-                    "expected condition identifier after '@uncond'");
+                    "expected condition identifier after '@unset'");
                 synchronize(top_level ? RecoveryContext::TopLevel :
                     RecoveryContext::Block);
                 return nullptr;
@@ -215,7 +228,7 @@ namespace gallt {
             std::string name(current_.lexeme);
             advance();
             expect_stmt_end("condition removal");
-            return std::make_unique<UncondDefinition>(loc, name);
+            return std::make_unique<ConditionRemoval>(loc, name);
         }
         if (directive == "if") {
             advance();
@@ -223,7 +236,7 @@ namespace gallt {
             return std::unique_ptr<Statement>(block.release());
         }
         report_error(ErrorCode::ExpressionSyntaxError,
-            "expected 'cond', 'uncond' or 'if' after '@'");
+            "expected 'set', 'unset' or 'if' after '@'");
         synchronize(top_level ? RecoveryContext::TopLevel :
             RecoveryContext::Block);
         return nullptr;
@@ -297,6 +310,22 @@ namespace gallt {
             std::move(then_block), std::move(else_block));
     }
 
+    template<typename Item, typename ParseItem, typename AppendItem>
+    void Parser::parse_conditional_branch_items(
+        ParseItem parse_item, AppendItem append_item,
+        RecoveryContext recovery) {
+        while (!at_conditional_branch_terminator()) {
+            skip_newlines();
+            if (at_conditional_branch_terminator()) { break; }
+            std::unique_ptr<Item> item = parse_item();
+            if (item == nullptr) {
+                synchronize(recovery);
+                continue;
+            }
+            append_item(std::move(item));
+        }
+    }
+
     std::unique_ptr<Statement> Parser::parse_conditional_block_form_branch(
         bool top_level) {
         SourceLocation loc = current_location();
@@ -304,50 +333,33 @@ namespace gallt {
 
         if (top_level) {
             auto block = std::make_unique<TopLevelBlock>(loc);
-            while (current_.type != TokenType::EndOfFile &&
-                !(current_.type == TokenType::At &&
-                    (lookahead(1).lexeme == "else" ||
-                        lookahead(1).lexeme == "endif"))) {
-                skip_newlines();
-                if (current_.type == TokenType::EndOfFile ||
-                    (current_.type == TokenType::At &&
-                        (lookahead(1).lexeme == "else" ||
-                            lookahead(1).lexeme == "endif"))) {
-                    break;
-                }
-                std::unique_ptr<TopLevel> item = parse_top_level();
-                if (item == nullptr) {
-                    synchronize(RecoveryContext::TopLevel);
-                    continue;
-                }
-                block->items.push_back(std::move(item));
-            }
+            parse_conditional_branch_items<TopLevel>(
+                [this]() { return parse_top_level(); },
+                [&block](std::unique_ptr<TopLevel> item) {
+                    block->items.push_back(std::move(item));
+                },
+                RecoveryContext::TopLevel);
             branch = std::move(block);
         } else {
             auto block = std::make_unique<Block>(loc,
                 std::vector<std::unique_ptr<Statement>>{});
-            while (current_.type != TokenType::EndOfFile &&
-                !(current_.type == TokenType::At &&
-                    (lookahead(1).lexeme == "else" ||
-                        lookahead(1).lexeme == "endif"))) {
-                skip_newlines();
-                if (current_.type == TokenType::EndOfFile ||
-                    (current_.type == TokenType::At &&
-                        (lookahead(1).lexeme == "else" ||
-                            lookahead(1).lexeme == "endif"))) {
-                    break;
-                }
-                std::unique_ptr<Statement> item = parse_statement();
-                if (item == nullptr) {
-                    synchronize(RecoveryContext::Block);
-                    continue;
-                }
-                block->statements.push_back(std::move(item));
-            }
+            parse_conditional_branch_items<Statement>(
+                [this]() { return parse_statement(); },
+                [&block](std::unique_ptr<Statement> item) {
+                    block->statements.push_back(std::move(item));
+                },
+                RecoveryContext::Block);
             branch = std::move(block);
         }
 
         return branch;
+    }
+
+    bool Parser::at_conditional_branch_terminator() const {
+        return current_.type == TokenType::EndOfFile ||
+            (current_.type == TokenType::At &&
+                (lookahead(1).lexeme == "else" ||
+                    lookahead(1).lexeme == "endif"));
     }
 
     std::unique_ptr<Statement> Parser::parse_conditional_branch_top_level() {
@@ -358,13 +370,7 @@ namespace gallt {
         if (item == nullptr) {
             return nullptr;
         }
-        if (auto* statement = dynamic_cast<Statement*>(item.get())) {
-            item.release();
-            return std::unique_ptr<Statement>(statement);
-        }
-        auto block = std::make_unique<TopLevelBlock>(item->location);
-        block->items.push_back(std::move(item));
-        return block;
+        return wrap_top_level_as_statement(std::move(item));
     }
 
     std::unique_ptr<Statement> Parser::parse_top_level_block() {
@@ -373,32 +379,13 @@ namespace gallt {
             return nullptr;
         }
         auto block = std::make_unique<TopLevelBlock>(loc);
-        while (current_.type != TokenType::RightBrace &&
-            current_.type != TokenType::EndOfFile) {
-            skip_newlines();
-            if (current_.type == TokenType::RightBrace ||
-                current_.type == TokenType::EndOfFile) {
-                break;
-            }
-            if (in_error_recovery_) {
-                synchronize(RecoveryContext::TopLevel);
-                continue;
-            }
-            const std::size_t start = mark();
-            const SourceLocation start_loc = current_location();
-            auto item = parse_top_level();
-            if (item != nullptr) {
+        parse_braced_items<TopLevel>(
+            [this]() { return parse_top_level(); },
+            [&block](std::unique_ptr<TopLevel> item) {
                 block->items.push_back(std::move(item));
-            } else {
-                if (!in_error_recovery_) {
-                    report_error(ErrorCode::ExpressionSyntaxError,
-                        "failed to parse declaration in block");
-                }
-                synchronize(RecoveryContext::TopLevel);
-                ensure_progress(start);
-                block->items.push_back(make_error_statement(start_loc));
-            }
-        }
+            },
+            RecoveryContext::TopLevel,
+            "failed to parse declaration in block");
         if (!expect(TokenType::RightBrace, "expected '}' to close block")) {
             return nullptr;
         }

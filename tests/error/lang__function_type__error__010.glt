@@ -1,0 +1,11 @@
+// lang__function_type__error__010.glt
+// expect error ER 0039
+
+struct Marker {
+    int value
+}
+
+int main() {
+    heap(Marker(1))
+    return 0
+}

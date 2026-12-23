@@ -2,11 +2,13 @@
 // expect output
 // true true
 
+guide "file.glt"
+
 int main() {
     string mode = "R"
-    file* fp = builtin::fileopen("./audit_io.txt", mode)
+    sl::file* fp = sl::fileopen("./audit_io.txt", mode)
     output(fp == null)
-    file* bad = builtin::fileopen("./audit_io.txt", "q")
+    sl::file* bad = sl::fileopen("./audit_io.txt", "q")
     output(" ", bad == null)
     return 0
 }

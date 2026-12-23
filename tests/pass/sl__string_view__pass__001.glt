@@ -4,7 +4,7 @@
 // true true 12 H
 // -1 abc abcdefghijklmnopqrstuvwxyz
 
-guide "common.glt"
+guide "view.glt"
 access namespace sl
 
 int main() {

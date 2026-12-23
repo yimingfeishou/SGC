@@ -18,7 +18,7 @@ int increment(int value) {
     return value + 1
 }
 
-generic PointerValue<int* P, int F(int)*> {
+generic PointerValue<int* P, int(int)* F> {
     int get() {
         return *P + F(2)
     }
@@ -45,13 +45,13 @@ generic PointerPack<int*... values> {
     }
 }
 
-generic PointerDefault<int* value = &global_value, int callback(int)* = &increment> {
+generic PointerDefault<int* value = &global_value, int(int)* callback = &increment> {
     int get() {
         return *value + callback(2)
     }
 }
 
-generic NamespacePointer<int* value, int callback(int)*> {
+generic NamespacePointer<int* value, int(int)* callback> {
     int get() {
         return *value + callback(0)
     }

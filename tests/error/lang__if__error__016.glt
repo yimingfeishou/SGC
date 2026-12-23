@@ -1,5 +1,5 @@
 // lang__if__error__016.glt
-// expect error ER 0104
+// expect error ER 0098
 
 int runtime_flag(int x) {
     return x

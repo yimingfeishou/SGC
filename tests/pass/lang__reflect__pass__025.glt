@@ -4,7 +4,7 @@
 // pointer
 
 struct Callback {
-    void log(string message)*
+    void(string message)* log
 }
 
 string abstract_typename(reflect target) const {

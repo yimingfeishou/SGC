@@ -1,0 +1,17 @@
+// lang__fallthrough__pass__006.glt
+// expect output
+// first second
+
+int main() {
+    int value = 1
+    switch (value) {
+        case (1) {
+            output("first ")
+            fallthrough
+            output("dead")
+        } case (2) {
+            output("second")
+        }
+    }
+    return 0
+}

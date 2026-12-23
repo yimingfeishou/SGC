@@ -1,5 +1,5 @@
 // lang__reflect__error__016.glt
-// expect error ER 0159
+// expect error ER 0153
 
 string first_name(reflect target) const {
     return target.structure.field[0].name

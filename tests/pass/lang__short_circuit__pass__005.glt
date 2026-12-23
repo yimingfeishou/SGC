@@ -1,0 +1,20 @@
+// lang__short_circuit__pass__005.glt
+// expect output false true false true true 0
+
+int calls = 0
+
+bool bump() {
+    calls = calls + 1
+    return true
+}
+
+const bool folded_and = false && (1 / 0 == 0)
+const bool folded_or = true || (1 / 0 == 0)
+const bool lazy_and = false && bump()
+const bool lazy_or = true || bump()
+const bool lazy_conditional = true ? true : bump()
+
+int main() {
+    output(folded_and, " ", folded_or, " ", lazy_and, " ", lazy_or, " ", lazy_conditional, " ", calls)
+    return 0
+}

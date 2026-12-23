@@ -1,0 +1,26 @@
+// integ__function_pointer__pass__003.glt
+// expect output
+// ok
+
+clib("function_pointer_provider.lib")
+
+struct Inner {
+    int value
+
+    destructor () {
+        return
+    }
+}
+
+struct Outer {
+    Inner inner
+}
+
+extern int observe_outer from function_pointer_provider (Outer value)
+
+int main() {
+    int(Outer)* function = &observe_outer
+    if (function == null) { return 1 }
+    output("ok\n")
+    return 0
+}

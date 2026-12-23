@@ -1,0 +1,29 @@
+// integ__function_pointer__pass__002.glt
+// expect output
+// direct 7 0
+// indirect 7 0
+
+clib("function_pointer_provider.lib")
+
+int destroyed = 0
+
+struct Payload {
+    int value
+
+    destructor () {
+        destroyed = destroyed + 1
+    }
+}
+
+extern int observe_payload from function_pointer_provider (Payload value)
+
+int main() {
+    Payload payload = {7}
+    int direct = observe_payload(payload)
+    output("direct ", direct, " ", destroyed, "\n")
+
+    int(Payload)* function = &observe_payload
+    int indirect = function(payload)
+    output("indirect ", indirect, " ", destroyed, "\n")
+    return 0
+}

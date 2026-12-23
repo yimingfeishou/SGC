@@ -1,0 +1,15 @@
+// lang__union__error__011.glt
+// expect error ER 0080
+
+[nomove] union Raw {
+    int value
+}
+
+Raw make_raw() {
+    Raw result = {1}
+    return move(result)
+}
+
+int main() {
+    return 0
+}

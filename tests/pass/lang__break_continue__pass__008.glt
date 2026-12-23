@@ -1,0 +1,16 @@
+// lang__break_continue__pass__008.glt
+// expect output
+// 0 skip 2 done
+
+int main() {
+    for (int i = 0; i < 3; i++) {
+        if (i == 1) {
+            output("skip ")
+            continue
+            output("dead")
+        }
+        output(i, " ")
+    }
+    output("done")
+    return 0
+}

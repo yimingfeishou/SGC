@@ -1,24 +1,26 @@
 // integ__file__pass__001.glt
 // expect exit 0
 
+guide "file.glt"
+
 int main() {
     string path = "file_read_write_tmp.txt"
-    file* writer = builtin::fileopen(path, "w")
+    sl::file* writer = sl::fileopen(path, "w")
     if (writer == null) { return 1 }
     for (int i = 0; i < 100; i++) {
-        if (builtin::filewriteline(writer, "line content") < 0) { return 2 }
+        if (sl::filewriteline(writer, "line content") < 0) { return 2 }
     }
-    if (!builtin::fileflush(writer)) { return 3 }
-    if (!builtin::fileclose(writer)) { return 4 }
+    if (!sl::fileflush(writer)) { return 3 }
+    if (!sl::fileclose(writer)) { return 4 }
 
-    file* reader = builtin::fileopen(path, "r")
+    sl::file* reader = sl::fileopen(path, "r")
     if (reader == null) { return 5 }
     int total = 0
-    while (!builtin::fileeof(reader)) {
-        string line = builtin::filereadline(reader)
+    while (!sl::fileeof(reader)) {
+        string line = sl::filereadline(reader)
         total = total + builtin::strlen(line)
     }
-    if (!builtin::fileclose(reader)) { return 6 }
-    if (!builtin::fileremove(path)) { return 7 }
+    if (!sl::fileclose(reader)) { return 6 }
+    if (!sl::fileremove(path)) { return 7 }
     return total == 1200 ? 0 : 8
 }

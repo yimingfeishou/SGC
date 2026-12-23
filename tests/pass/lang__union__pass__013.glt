@@ -1,0 +1,42 @@
+// lang__union__pass__013.glt
+// expect output
+// 17 19
+
+generic UnionBox<T> {
+    union Box {
+        T value
+        luint raw
+    }
+
+    T read(Box item) {
+        return item.value
+    }
+}
+
+generic PointerBox<T> {
+    union Slot {
+        T value
+        luint raw
+    }
+}
+
+generic PointerBox<T*> {
+    union Slot {
+        T* value
+        luint raw
+    }
+
+    T deref(Slot item) {
+        return *item.value
+    }
+}
+
+int main() {
+    UnionBox<int>.Box box = {17}
+    output(UnionBox<int>.read(box), " ")
+
+    int value = 19
+    PointerBox<int*>.Slot slot = {&value}
+    output(PointerBox<int*>.deref(slot))
+    return 0
+}

@@ -17,7 +17,7 @@ namespace gallt {
     using namespace type_checker_detail;
 
     bool TypeChecker::is_custom_type(const AST::Type& type) const {
-        if (type.kind == TypeKind::Struct) {
+        if (type.is_struct_or_union()) {
             return true;
         }
 
@@ -725,7 +725,7 @@ namespace gallt {
         if (set == nullptr) { return; }
         for (Symbol& sym : *set) {
             const std::string base = name + "$" + overload_signature(sym.param_types) +
-                (sym.is_variadic ? "V" : "");
+                (sym.is_variadic ? "V" : (sym.c_variadic ? "C" : ""));
             if (sym.function_node != nullptr) {
                 auto it = mangled_functions_.find(sym.function_node);
                 if (it == mangled_functions_.end()) {
@@ -759,19 +759,26 @@ namespace gallt {
             case TypeKind::Uchar: return "h";
             case TypeKind::Bool: return "b";
             case TypeKind::String: return "s";
-            case TypeKind::File: return "F";
             case TypeKind::Void: return "v";
             case TypeKind::Pointer:
                 return "P" + (t.pointee_type ? encode(*t.pointee_type) : std::string("v"));
             case TypeKind::Array:
                 return "A" + (t.array_size.has_value() ? std::to_string(*t.array_size) : "u") +
                     (t.element_type ? encode(*t.element_type) : std::string("v"));
-            case TypeKind::Struct: return "S" + sanitize_identifier(t.struct_name);
+            case TypeKind::Struct:
+                return "S" + sanitize_identifier(t.struct_name);
+            case TypeKind::Union:
+                return "U" + sanitize_identifier(t.struct_name);
             case TypeKind::Reflect: return "r";
             case TypeKind::Error: return "E";
             case TypeKind::Function: {
                 std::string out = "R" + (t.return_type ? encode(*t.return_type) : std::string("v"));
                 for (const AST::Type& p : t.parameter_types) { out += "_" + encode(p); }
+                if (t.is_variadic) {
+                    out += "V";
+                } else if (t.is_c_variadic) {
+                    out += "C";
+                }
                 return out;
             }
             }
@@ -1103,10 +1110,13 @@ namespace gallt {
         bool variadic_mismatch_reported = false;
 
         for (Symbol& sym : *set) {
-            const bool variadic = sym.is_variadic && !sym.param_types.empty();
-            const std::size_t max_params = variadic
+            const bool gallt_variadic =
+                sym.is_variadic && !sym.param_types.empty();
+            const bool c_variadic = sym.c_variadic;
+            const bool variadic = gallt_variadic || c_variadic;
+            const std::size_t max_params = gallt_variadic
                 ? sym.param_types.size() - 1 : sym.param_types.size();
-            const AST::Type element = variadic
+            const AST::Type element = gallt_variadic
                 ? sym.param_types.back() : AST::Type::make_void();
             std::size_t required = max_params;
 
@@ -1131,6 +1141,16 @@ namespace gallt {
             bool ok = true;
 
             for (std::size_t i = 0; i < provided; ++i) {
+                if (i >= max_params && c_variadic) {
+                    if (arg_types[i].is_error() ||
+                        arg_types[i].kind == TypeKind::Void) {
+                        ok = false;
+                        break;
+                    }
+                    candidate.ranks.push_back(200);
+                    continue;
+                }
+
                 const AST::Type& want = (i < max_params)
                     ? sym.param_types[i] : element;
 

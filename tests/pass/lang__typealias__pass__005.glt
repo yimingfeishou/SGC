@@ -2,14 +2,14 @@
 // expect output
 // 5 2.5 8
 
-typealias int = number
+typealias number = int
 
 int main() {
-    typealias int = local_number
+    typealias local_number = int
     local_number value = 5
 
     {
-        typealias double = inner_number
+        typealias inner_number = double
         inner_number nested = 2.5
         output(value, " ", nested)
     }

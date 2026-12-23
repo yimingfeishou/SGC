@@ -1,5 +1,5 @@
 // lang__const_for__error__004.glt
-// expect error ER 0142
+// expect error ER 0136
 
 generic Generated<T> {
     emit "int generated_value() {\n"

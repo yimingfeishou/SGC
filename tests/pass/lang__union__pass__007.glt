@@ -1,0 +1,33 @@
+// lang__union__pass__007.glt
+// expect output
+// 1 0 1 [nodtor]
+// 0 1 1 [noctor]
+
+[nodtor] union NoDestroy {
+    int value
+}
+
+[noctor] union NoConstruct {
+    int value
+}
+
+generic OperationProbe<T: union> {
+    int construct_value() {
+        return T.is_trivially_construct
+    }
+
+    int destruct_value() {
+        return T.is_trivially_destruct
+    }
+
+    int copy_value() {
+        return T.is_trivially_copy
+    }
+}
+
+int main() {
+    output(OperationProbe<NoDestroy>.construct_value(), " ", OperationProbe<NoDestroy>.destruct_value(), " ", OperationProbe<NoDestroy>.copy_value(), " ", reflect<NoDestroy>.annotation)
+    output("\n")
+    output(OperationProbe<NoConstruct>.construct_value(), " ", OperationProbe<NoConstruct>.destruct_value(), " ", OperationProbe<NoConstruct>.copy_value(), " ", reflect<NoConstruct>.annotation)
+    return 0
+}

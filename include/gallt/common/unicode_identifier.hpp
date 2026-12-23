@@ -17,6 +17,8 @@ namespace gallt {
         Utf8Codepoint decode_utf8(std::string_view text,
             std::size_t offset) noexcept;
 
+        std::size_t invalid_utf8_offset(std::string_view text) noexcept;
+
         bool is_xid_start(std::uint32_t codepoint) noexcept;
 
         bool is_xid_continue(std::uint32_t codepoint) noexcept;

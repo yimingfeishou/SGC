@@ -85,8 +85,8 @@ namespace gallt {
     std::string reflection_category(const AST::Type& type);
     const AST::Expression* reflection_target_primary(
         const AST::Expression* expression);
-    bool reflection_type_candidate_is_intrinsic(
-        const AST::Type& type);
+    AST::ReflectTargetKind reflection_resolved_target_kind(
+        const AST::ReflectExpression& reflection);
     bool reflection_property_is_indexed(std::string_view property);
     bool reflection_property_name(std::string_view property);
     ReflectionPropertyResult evaluate_reflection_property(

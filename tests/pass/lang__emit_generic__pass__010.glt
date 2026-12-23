@@ -1,0 +1,32 @@
+// lang__emit_generic__pass__010.glt
+// expect output
+// scoped
+
+guide "sl.glt"
+
+generic helper_generic<T> {
+    string label() {
+        return "global"
+    }
+}
+
+namespace scoped {
+    generic helper_generic<T> {
+        string label() {
+            return "scoped"
+        }
+    }
+
+    generic wrapper_generic<T> {
+        emit {
+            string wrapped() {
+                return helper_generic<T>.label()
+            }
+        }
+    }
+}
+
+int main() {
+    output(scoped::wrapper_generic<int>.wrapped(), "\n")
+    return 0
+}

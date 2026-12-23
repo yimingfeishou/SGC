@@ -105,62 +105,8 @@ namespace gallt {
     AST::ReflectTargetKind GenericExpander::reflect_target_kind(
         const AST::ReflectExpression& reflection,
         const Substitution& sub) const {
-        if (reflection.target_kind !=
-            ReflectTargetKind::Unresolved) {
-            return reflection.target_kind;
-        }
-        if (!reflection.has_type_target) {
-            return reflection.target_expression != nullptr
-                ? ReflectTargetKind::Expression
-                : ReflectTargetKind::Unresolved;
-        }
-        if (reflection.target_expression == nullptr) {
-            return ReflectTargetKind::Type;
-        }
-
-        const Type& candidate = reflection.target_type;
-        const Expression* target =
-            reflection_target_primary(
-                reflection.target_expression.get());
-
-        if (auto* primary =
-            dynamic_cast<const PrimaryExpression*>(target)) {
-            if (primary->kind ==
-                PrimaryExpression::Kind::Identifier) {
-                const ShortBinding* binding =
-                    lookup_short_binding(primary->identifier);
-                if (binding != nullptr && !binding->ambiguous) {
-                    return binding->is_type
-                        ? ReflectTargetKind::Type
-                        : ReflectTargetKind::Expression;
-                }
-                if (sub.locals.count(primary->identifier) != 0 ||
-                    sub.constants.count(primary->identifier) != 0 ||
-                    sub.const_packs.count(primary->identifier) != 0 ||
-                    sub.fixed_pack_members.count(
-                        primary->identifier) != 0) {
-                    return ReflectTargetKind::Expression;
-                }
-                if (sub.types.count(primary->identifier) != 0 ||
-                    sub.type_packs.count(primary->identifier) != 0 ||
-                    struct_defs_.count(primary->identifier) != 0 ||
-                    generic_definitions_.count(primary->identifier) != 0) {
-                    return ReflectTargetKind::Type;
-                }
-            } else if (primary->kind ==
-                PrimaryExpression::Kind::QualifiedName) {
-                return ReflectTargetKind::Type;
-            }
-        }
-
-        if (reflection_type_candidate_is_intrinsic(candidate) ||
-            sub.types.count(candidate.struct_name) != 0 ||
-            sub.type_packs.count(candidate.struct_name) != 0 ||
-            struct_defs_.count(candidate.struct_name) != 0 ||
-            generic_definitions_.count(candidate.struct_name) != 0) {
-            return ReflectTargetKind::Type;
-        }
-        return ReflectTargetKind::Expression;
+        (void)sub;
+        return reflection_resolved_target_kind(reflection);
     }
 
     bool GenericExpander::evaluate_reflection_state(
@@ -469,42 +415,28 @@ namespace gallt {
 
         std::string pack_name;
         if (!pack_identifier_name(access->base.get(), pack_name)) { return false; }
-        auto type_pack = sub.type_packs.find(pack_name);
-        if (type_pack == sub.type_packs.end()) { return false; }
-
-        long long raw_index = 0;
-        bool resolved = true;
+        AST::PackProjectionKind projection = AST::PackProjectionKind::None;
+        const Expression* index_expression = nullptr;
+        std::string index_text;
         if (access->op == PostfixExpression::Operator::Subscript) {
-            ConstantValue value;
-            resolved = evaluate_constant_with_members(
-                access->subscript_expr.get(), sub, value);
-            if (resolved && value.is_float) {
-                report(access->location, ErrorCode::PackSubscriptNotInteger,
-                    std::vector<std::string>{
-                        AST::expression_text(access->subscript_expr.get()) });
-                return false;
-            }
-            raw_index = value.int_value;
+            projection = AST::PackProjectionKind::Index;
+            index_expression = access->subscript_expr.get();
+            index_text = AST::expression_text(index_expression);
         } else if (access->op == PostfixExpression::Operator::Dot &&
             access->member_name == "first") {
-            resolved = !type_pack->second.empty();
+            projection = AST::PackProjectionKind::First;
         } else if (access->op == PostfixExpression::Operator::Dot &&
             access->member_name == "last") {
-            resolved = !type_pack->second.empty();
-            raw_index = resolved
-                ? static_cast<long long>(type_pack->second.size() - 1) : 0;
+            projection = AST::PackProjectionKind::Last;
         } else {
             return false;
         }
 
-        if (!resolved || raw_index < 0 ||
-            static_cast<size_t>(raw_index) >= type_pack->second.size()) {
-            report(access->location, ErrorCode::ExpressionSyntaxError,
-                std::string("type parameter pack index is out of bounds"));
+        if (!resolve_type_pack_projection(sub, pack_name, projection,
+            index_expression, std::nullopt, access->location,
+            index_text, false, out)) {
             return false;
         }
-
-        out = type_pack->second[static_cast<size_t>(raw_index)];
         name = AST::expression_text(receiver);
         return true;
     }
@@ -538,7 +470,7 @@ namespace gallt {
 
     bool GenericExpander::property_argument_type(
         const AST::Expression* expression, const Substitution& sub,
-        AST::Type& out) {
+        AST::Type& out, bool report_errors) {
         const auto* primary =
             dynamic_cast<const PrimaryExpression*>(expression);
         if (primary == nullptr || !primary->is_layout_type) {
@@ -551,14 +483,16 @@ namespace gallt {
         }
         resolve_type(type, primary->location);
         if (type.kind == TypeKind::Error) { return false; }
-        if (type.kind == TypeKind::Struct &&
+        if (type.is_struct_or_union() &&
             type.resolved_struct == nullptr &&
             !type.generic_ref &&
             lookup_struct_definition(type) == nullptr) {
-            const std::string name = type.source_name.empty()
-                ? type.struct_name : type.source_name;
-            report(primary->location, ErrorCode::UndefinedIdentifier,
-                std::vector<std::string>{ name });
+            if (report_errors) {
+                const std::string name = type.source_name.empty()
+                    ? type.struct_name : type.source_name;
+                report(primary->location, ErrorCode::UndefinedIdentifier,
+                    std::vector<std::string>{ name });
+            }
             return false;
         }
         out = std::move(type);

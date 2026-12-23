@@ -1,5 +1,5 @@
 // lang__emit__error__008.glt
-// expect error ER 0142
+// expect error ER 0136
 
 generic Bad<T> {
     emit "const break\n"

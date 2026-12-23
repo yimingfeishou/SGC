@@ -1,7 +1,7 @@
 // lang__if__error__001.glt
 // expect error ER 0009
 
-@cond USE_MATH = 0
+@set USE_MATH = 0
 
 @if (USE_MATH == 1) {
 guide "../support/lib/mathlib.glt"

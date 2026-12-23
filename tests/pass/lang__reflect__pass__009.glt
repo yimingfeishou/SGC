@@ -7,7 +7,7 @@
 // int
 // 3
 
-typealias int = Count
+typealias Count = int
 
 generic ArrayBox<T, int N> {
     struct Storage {

@@ -1,5 +1,5 @@
 // lang__access__error__004.glt
-// expect error ER 0105
+// expect error ER 0099
 
 namespace source_ns {
     int shared_value = 1

@@ -10,6 +10,7 @@
 #include <optional>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -169,11 +170,16 @@ namespace gallt {
         void collect_generic_definitions();
         bool register_generated_generic_definition(
             std::unique_ptr<AST::GenericDefinition> definition);
+        bool register_generated_generic_definition_in_context(
+            std::unique_ptr<AST::GenericDefinition> definition,
+            const Substitution& sub, SourceLocation loc);
         void collect_declarations();
         void expand_top_level(AST::TopLevel* node);
         void expand_statement(AST::Statement* stmt);
         void expand_expression(std::unique_ptr<AST::Expression>& expr);
         void expand_initializer(AST::Initializer* init);
+        void resolve_type_candidate(
+            AST::ExpressionStatement* statement);
 
         std::optional<std::string> ensure_instantiation(const AST::GenericRef& ref,
             bool whole_block, AST::GenericRef* resolved_ref = nullptr);
@@ -254,6 +260,15 @@ namespace gallt {
             const AST::PostfixExpression* expr, const Substitution& sub);
         bool pack_type_projection(const AST::PostfixExpression* access,
             const Substitution& sub, std::string& out);
+        bool resolve_type_pack_projection(const Substitution& sub,
+            const std::string& pack_name,
+            AST::PackProjectionKind projection,
+            const AST::Expression* index_expression,
+            std::optional<std::size_t> literal_index,
+            SourceLocation location,
+            std::string_view index_text,
+            bool report_missing,
+            AST::Type& out);
         void expand_pack_arguments(std::vector<AST::GenericArgument>& arguments,
             const Substitution& sub, SourceLocation loc);
         bool evaluate_with_substitution(const AST::Expression* expr, const Substitution& sub,
@@ -309,6 +324,8 @@ namespace gallt {
             const Substitution& sub,
             std::vector<AST::TopLevel*>& member_ptrs,
             std::vector<std::unique_ptr<AST::TopLevel>>& owner);
+        std::string generated_namespace_context(
+            const Substitution& sub) const;
         bool adopt_emit_top_levels(std::vector<std::unique_ptr<AST::TopLevel>>& nodes,
             const Substitution& sub,
             std::vector<AST::TopLevel*>& member_ptrs,
@@ -376,7 +393,8 @@ namespace gallt {
             const Substitution& sub, long long& out);
         bool param_type_of(const std::string& name, const Substitution& sub, AST::Type& out) const;
         bool property_argument_type(const AST::Expression* expression,
-            const Substitution& sub, AST::Type& out);
+            const Substitution& sub, AST::Type& out,
+            bool report_errors = true);
         std::unique_ptr<AST::Expression> rewrite_property_expression(
             const AST::PostfixExpression* expr, const Substitution& sub);
         std::unique_ptr<AST::Expression> rewrite_reflection_property(

@@ -1,5 +1,5 @@
 // lang__emit__error__002.glt
-// expect error ER 0100
+// expect error ER 0094
 
 generic Bad<T> {
     emit {

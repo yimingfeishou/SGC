@@ -6,7 +6,6 @@
 
 #include <cerrno>
 #include <cstdlib>
-#include <dlfcn.h>
 #include <fstream>
 #include <poll.h>
 #include <signal.h>
@@ -205,8 +204,14 @@ namespace pal {
         return { "-static" };
     }
 
-    std::vector<std::string> dynamic_library_export_arguments(
-        const std::vector<std::string>& symbols) {
+    bool executable_supports_dynamic_exports(bool static_link) {
+        return !static_link;
+    }
+
+    bool dynamic_library_export_arguments(
+        const std::vector<std::string>& symbols,
+        std::vector<std::string>& arguments) {
+        arguments.clear();
         std::string text = "{\n  global:\n";
 
         for (const std::string& symbol : symbols) {
@@ -219,10 +224,27 @@ namespace pal {
             "sgc_exports_" + process_id_text() + ".map");
 
         if (!write_file(path, text)) {
-            return std::vector<std::string>();
+            return false;
         }
 
-        return { "-Wl,--version-script=" + path };
+        arguments.push_back("-Wl,--version-script=" + path);
+        return true;
+    }
+
+    bool executable_dynamic_export_arguments(
+        const std::vector<std::string>& symbols,
+        bool static_link,
+        std::vector<std::string>& arguments) {
+        arguments.clear();
+        if (static_link) {
+            return true;
+        }
+
+        for (const std::string& symbol : symbols) {
+            arguments.push_back("-Wl,--export-dynamic-symbol=" + symbol);
+        }
+
+        return true;
     }
 
     std::string environment_variable(const std::string& name) {
@@ -446,31 +468,15 @@ namespace pal {
         return true;
     }
 
-    std::string file_open_mode(const std::string& gallt_mode) {
-        std::string out;
-        out.reserve(gallt_mode.size());
-
-        for (char c : gallt_mode) {
-            if (c == 'b') { continue; }
-            out.push_back(c);
-        }
-        return out;
-    }
-
     int file_error_from_errno(int errno_value) noexcept {
         switch (errno_value) {
         case 0: return static_cast<int>(FileError::None);
         case ENOENT: return static_cast<int>(FileError::NotFound);
         case EACCES:
         case EPERM: return static_cast<int>(FileError::Permission);
-        case EEXIST: return static_cast<int>(FileError::AlreadyExists);
         case ENOSPC: return static_cast<int>(FileError::DiskFull);
         default: return static_cast<int>(FileError::Unknown);
         }
-    }
-
-    int file_error_from_system_error(int system_error_value) noexcept {
-        return file_error_from_errno(system_error_value);
     }
 
     int last_file_error() noexcept { return g_last_file_error; }
@@ -478,46 +484,13 @@ namespace pal {
     const char* file_error_text(int code) noexcept {
         switch (static_cast<FileError>(code)) {
         case FileError::None: return "no error";
-        case FileError::InvalidHandle: return "invalid or closed handle";
         case FileError::Permission: return "permission denied";
         case FileError::NotFound: return "path not found";
-        case FileError::AlreadyExists: return "path already exists";
         case FileError::ReadFailed: return "read failure";
         case FileError::WriteFailed: return "write failure";
-        case FileError::SeekFailed: return "seek failure";
         case FileError::DiskFull: return "disk full";
         default: return "unknown error";
         }
-    }
-
-    void* load_library(const std::string& path) {
-        if (path.empty()) {
-            set_last_file_error(static_cast<int>(FileError::InvalidHandle));
-            return nullptr;
-        }
-
-        void* handle = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-
-        if (handle == nullptr) {
-            set_last_file_error(file_exists(path)
-                ? static_cast<int>(FileError::Unknown)
-                : static_cast<int>(FileError::NotFound));
-            return nullptr;
-        }
-
-        set_last_file_error(static_cast<int>(FileError::None));
-        return handle;
-    }
-
-    void close_library(void* handle) noexcept {
-        if (handle != nullptr) {
-            ::dlclose(handle);
-        }
-    }
-
-    void* find_symbol(void* handle, const std::string& name) {
-        if (handle == nullptr || name.empty()) { return nullptr; }
-        return ::dlsym(handle, name.c_str());
     }
 
     int run_process(const std::string& executable,

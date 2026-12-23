@@ -1,5 +1,5 @@
 // lang__reflect__error__011.glt
-// expect error ER 0168
+// expect error ER 0162
 
 int main() {
     const reflect target = cast<reflect>(1)

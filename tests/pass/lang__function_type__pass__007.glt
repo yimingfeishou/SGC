@@ -1,0 +1,32 @@
+// lang__function_type__pass__007.glt
+// expect output
+// 1
+// after
+
+int calls = 0
+
+int bump(int value) {
+    calls += 1
+    return value + 1
+}
+
+struct Marker {
+    int value
+
+    constructor(int input) {
+        calls += 10
+        value = input
+    }
+}
+
+typealias Predicate = int(int)
+
+int main() {
+    int x = 1
+    int(int)
+    Predicate(int)
+    bump(x)
+    Marker(int); output(calls, "\n")
+    Marker(int); output("after\n")
+    return 0
+}

@@ -2,8 +2,8 @@
 // expect output
 // true true true true true
 
-typealias int = AliasInt
-typealias lint = AliasLint
+typealias AliasInt = int
+typealias AliasLint = lint
 
 generic Probe<T, U> {
     bool same_alias() {

@@ -1,7 +1,9 @@
 // lang__file__pass__001.glt
 // expect output
 
+guide "file.glt"
+
 int main() {
-    file* fp = builtin::fileopen("./x.txt", "q")
+    sl::file* fp = sl::fileopen("./x.txt", "q")
     return 0
 }

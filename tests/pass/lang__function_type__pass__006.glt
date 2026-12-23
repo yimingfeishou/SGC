@@ -1,0 +1,24 @@
+// lang__function_type__pass__006.glt
+// expect output
+// CALL
+// same
+// CALL
+// continued
+
+struct Marker {
+    int value
+
+    constructor() {
+        output("CALL\n")
+    }
+}
+
+Marker()
+
+int main() {
+    Marker()
+    Marker(); output("same\n")
+    Marker() \
+    ; output("continued\n")
+    return 0
+}

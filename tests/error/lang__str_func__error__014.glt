@@ -1,0 +1,10 @@
+// lang__str_func__error__014.glt
+// expect error ER 0088
+
+guide "file.glt"
+
+int main() {
+    sl::file* handle = null
+    builtin::strwritefile(handle, "value")
+    return 0
+}

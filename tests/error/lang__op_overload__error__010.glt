@@ -1,5 +1,5 @@
 // lang__op_overload__error__010.glt
-// expect error ER 0119
+// expect error ER 0113
 
 struct Alpha {
     int value

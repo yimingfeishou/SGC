@@ -1,0 +1,34 @@
+// lang__union__pass__003.glt
+// expect output
+// true true true
+
+struct Holder {
+    int* pointer
+}
+
+union Slot {
+    int* pointer
+    luint bits
+}
+
+[nocopy] union RawSlot {
+    int* pointer
+}
+
+int main() {
+    int value = 9
+    Holder holder
+    holder.pointer = &value
+
+    Holder holder_copy = deep_copy(holder)
+    output(holder_copy.pointer == holder.pointer, " ")
+
+    Slot slot = {&value}
+    Slot slot_copy = deep_copy(slot)
+    output(slot_copy.pointer == slot.pointer, " ")
+
+    RawSlot raw = {&value}
+    RawSlot raw_copy = deep_copy(raw)
+    output(raw_copy.pointer == raw.pointer)
+    return 0
+}

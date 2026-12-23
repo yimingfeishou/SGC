@@ -1,0 +1,27 @@
+// lang__union__pass__008.glt
+// expect output
+// 16 8 0
+
+struct IntTriple {
+    int first
+    int second
+    int third
+}
+
+struct RealValue {
+    double value
+}
+
+union TailPadded {
+    IntTriple integers
+    RealValue real
+}
+
+TailPadded global_empty = {}
+
+int main() {
+    TailPadded local_empty = {}
+    output(size(TailPadded), " ", align(TailPadded), " ")
+    output(global_empty.integers.first)
+    return 0
+}

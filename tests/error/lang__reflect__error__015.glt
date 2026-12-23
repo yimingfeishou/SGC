@@ -1,5 +1,5 @@
 // lang__reflect__error__015.glt
-// expect error ER 0163
+// expect error ER 0157
 
 struct User {
     int id

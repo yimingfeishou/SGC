@@ -1,0 +1,36 @@
+// lang__union__pass__005.glt
+// expect output
+// 7 8 9 8
+
+union Number {
+    int integer
+    luint wide
+}
+
+Number make_number(int value) {
+    Number result = {value}
+    return result
+}
+
+int read_number(Number value) {
+    return value.integer
+}
+
+int main() {
+    Number made = make_number(7)
+    output(read_number(made), " ")
+
+    Number* constructed = construct Number()
+    constructed->integer = 8
+    output(constructed->integer, " ")
+    destruct constructed
+
+    Number* placed = heap(Number)
+    construct Number() at placed
+    placed->integer = 9
+    output(placed->integer, " ")
+    destruct placed
+
+    output(size(Number))
+    return 0
+}

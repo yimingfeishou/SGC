@@ -1,0 +1,7 @@
+exports:
+visible:
+anchor
+hidden:
+glt$export$getenv
+internal:
+getenv

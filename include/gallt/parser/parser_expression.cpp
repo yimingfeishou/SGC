@@ -55,9 +55,7 @@ namespace gallt {
                 std::move(type));
         }
 
-        report_error(ErrorCode::ExpressionSyntaxError,
-            "expected type name in compile-time property");
-        return nullptr;
+        return parse_compile_time_expression();
     }
 
     std::unique_ptr<Expression> Parser::parse_expression() {
@@ -299,12 +297,9 @@ namespace gallt {
             current_.type == TokenType::Caret ||
             current_.type == TokenType::Pipe) {
             SourceLocation loc = current_.location;
-            BitwiseExpression::Operator op = BitwiseExpression::Operator::And;
-            if (current_.type == TokenType::Caret) {
-                op = BitwiseExpression::Operator::Xor;
-            } else if (current_.type == TokenType::Pipe) {
-                op = BitwiseExpression::Operator::Or;
-            }
+            const BitwiseExpression::Operator op =
+                bitwise_operator_from_token(current_.type)
+                    .value_or(BitwiseExpression::Operator::And);
             advance();
             auto right = parse_comparison_expression();
 
@@ -340,16 +335,9 @@ namespace gallt {
                 break;
             }
             SourceLocation loc = current_.location;
-            ComparisonExpression::Operator op;
-            switch (current_.type) {
-            case TokenType::Greater: op = ComparisonExpression::Operator::Greater; break;
-            case TokenType::Less: op = ComparisonExpression::Operator::Less; break;
-            case TokenType::Equal: op = ComparisonExpression::Operator::Equal; break;
-            case TokenType::NotEqual: op = ComparisonExpression::Operator::NotEqual; break;
-            case TokenType::GreaterEqual: op = ComparisonExpression::Operator::GreaterEqual; break;
-            case TokenType::LessEqual: op = ComparisonExpression::Operator::LessEqual; break;
-            default: op = ComparisonExpression::Operator::Equal; break;
-            }
+            const ComparisonExpression::Operator op =
+                comparison_operator_from_token(current_.type)
+                    .value_or(ComparisonExpression::Operator::Equal);
             advance();
             auto right = parse_shift_expression();
 
@@ -373,6 +361,9 @@ namespace gallt {
             !shift_followed_by_assign()) {
             SourceLocation loc = current_.location;
             const bool is_left_shift = current_.type == TokenType::Less;
+            const ShiftExpression::Operator op =
+                shift_operator_from_token(current_.type)
+                    .value_or(ShiftExpression::Operator::Left);
             advance();
             advance();
             auto right = parse_additive_expression();
@@ -384,10 +375,8 @@ namespace gallt {
                 return nullptr;
             }
 
-            left = std::make_unique<ShiftExpression>(loc, std::move(left),
-                is_left_shift ? ShiftExpression::Operator::Left
-                              : ShiftExpression::Operator::Right,
-                std::move(right));
+            left = std::make_unique<ShiftExpression>(
+                loc, std::move(left), op, std::move(right));
         }
 
         return left;
@@ -399,12 +388,9 @@ namespace gallt {
 
         while (current_.type == TokenType::Plus || current_.type == TokenType::Minus) {
             SourceLocation loc = current_.location;
-            AdditiveExpression::Operator op;
-            if (current_.type == TokenType::Plus) {
-                op = AdditiveExpression::Operator::Plus;
-            } else {
-                op = AdditiveExpression::Operator::Minus;
-            }
+            const AdditiveExpression::Operator op =
+                additive_operator_from_token(current_.type)
+                    .value_or(AdditiveExpression::Operator::Plus);
             advance();
             auto right = parse_multiplicative_expression();
 
@@ -426,14 +412,9 @@ namespace gallt {
         while (current_.type == TokenType::Star || current_.type == TokenType::Slash ||
             current_.type == TokenType::Percent) {
             SourceLocation loc = current_.location;
-            MultiplicativeExpression::Operator op;
-            if (current_.type == TokenType::Star) {
-                op = MultiplicativeExpression::Operator::Multiply;
-            } else if (current_.type == TokenType::Slash) {
-                op = MultiplicativeExpression::Operator::Divide;
-            } else {
-                op = MultiplicativeExpression::Operator::Remainder;
-            }
+            const MultiplicativeExpression::Operator op =
+                multiplicative_operator_from_token(current_.type)
+                    .value_or(MultiplicativeExpression::Operator::Multiply);
             advance();
             auto right = parse_power_expression();
 
@@ -476,18 +457,9 @@ namespace gallt {
             current_.type == TokenType::Plus ||
             current_.type == TokenType::Minus) {
             SourceLocation loc = current_.location;
-            UnaryExpression::Operator op;
-            switch (current_.type) {
-            case TokenType::Increment: op = UnaryExpression::Operator::Increment; break;
-            case TokenType::Decrement: op = UnaryExpression::Operator::Decrement; break;
-            case TokenType::LogicalNot: op = UnaryExpression::Operator::LogicalNot; break;
-            case TokenType::AddressOf: op = UnaryExpression::Operator::AddressOf; break;
-            case TokenType::Tilde: op = UnaryExpression::Operator::BitwiseNot; break;
-            case TokenType::Star: op = UnaryExpression::Operator::Dereference; break;
-            case TokenType::Plus: op = UnaryExpression::Operator::UnaryPlus; break;
-            case TokenType::Minus: op = UnaryExpression::Operator::UnaryMinus; break;
-            default: op = UnaryExpression::Operator::LogicalNot; break;
-            }
+            const UnaryExpression::Operator op =
+                unary_operator_from_token(current_.type)
+                    .value_or(UnaryExpression::Operator::LogicalNot);
             advance();
             auto operand = parse_unary_expression();
             if (operand == nullptr) {
@@ -657,6 +629,20 @@ namespace gallt {
 
     std::unique_ptr<Expression> Parser::parse_primary_expression() {
         SourceLocation loc = current_.location;
+        const auto builtin_type = builtin_type_from_token(current_.type);
+        if (builtin_type.has_value() &&
+            current_.type != TokenType::Keyword_Reflect) {
+            const TokenType after = lookahead_type(1);
+            if (after == TokenType::RightParen ||
+                after == TokenType::Comma) {
+                std::string type_name(current_.lexeme);
+                advance();
+                return std::make_unique<PrimaryExpression>(
+                    loc, type_name);
+            }
+            return nullptr;
+        }
+
         switch (current_.type) {
         case TokenType::IntegerLiteral:
         case TokenType::FloatLiteral:
@@ -666,47 +652,6 @@ namespace gallt {
             Token lit = current_;
             advance();
             return std::make_unique<PrimaryExpression>(loc, lit);
-        }
-
-        case TokenType::Keyword_Int:
-        case TokenType::Keyword_Lint:
-        case TokenType::Keyword_Sint:
-        case TokenType::Keyword_Uint:
-        case TokenType::Keyword_Luint:
-        case TokenType::Keyword_Suint:
-        case TokenType::Keyword_Float:
-        case TokenType::Keyword_Double:
-        case TokenType::Keyword_Char:
-        case TokenType::Keyword_Uchar:
-        case TokenType::Keyword_Bool:
-        case TokenType::Keyword_String: {
-            TokenType after = lookahead_type(1);
-            if (after == TokenType::RightParen || after == TokenType::Comma) {
-                std::string type_name(current_.lexeme);
-                advance();
-                return std::make_unique<PrimaryExpression>(loc, type_name);
-            }
-            return reject_legacy_type_conversion(loc);
-        }
-
-        case TokenType::Keyword_Void: {
-            TokenType after = lookahead_type(1);
-            if (after == TokenType::RightParen || after == TokenType::Comma) {
-                std::string type_name(current_.lexeme);
-                advance();
-                return std::make_unique<PrimaryExpression>(loc, type_name);
-            }
-            return reject_legacy_type_conversion(loc);
-        }
-
-        case TokenType::Keyword_File: {
-            TokenType after = lookahead_type(1);
-            if (after == TokenType::RightParen || after == TokenType::Comma) {
-                std::string type_name(current_.lexeme);
-                advance();
-                return std::make_unique<PrimaryExpression>(loc, type_name);
-            }
-            return reject_legacy_type_conversion(loc);
         }
 
         case TokenType::Keyword_Reflect:
@@ -743,12 +688,6 @@ namespace gallt {
 
         case TokenType::Identifier: {
             std::string id(current_.lexeme);
-            const bool plain_type_name =
-                declared_name_kind(id) == DeclaredNameKind::Type;
-            if ((plain_type_name && looks_like_pointer_type_cast()) ||
-                looks_like_qualified_pointer_type_cast()) {
-                return reject_legacy_type_conversion(loc);
-            }
             if (looks_like_generic_instantiation()) {
                 GenericRef ref = parse_generic_reference(id);
                 return std::make_unique<PrimaryExpression>(loc, std::move(ref));
@@ -792,30 +731,10 @@ namespace gallt {
                 }
                 return std::make_unique<PrimaryExpression>(loc, cm, std::move(operand));
             }
-            bool construct_type_start = false;
-            switch (lookahead_type(1)) {
-            case TokenType::Identifier:
-            case TokenType::Keyword_Int:
-            case TokenType::Keyword_Lint:
-            case TokenType::Keyword_Sint:
-            case TokenType::Keyword_Uint:
-            case TokenType::Keyword_Luint:
-            case TokenType::Keyword_Suint:
-            case TokenType::Keyword_Float:
-            case TokenType::Keyword_Double:
-            case TokenType::Keyword_Char:
-            case TokenType::Keyword_Uchar:
-            case TokenType::Keyword_Bool:
-            case TokenType::Keyword_String:
-            case TokenType::Keyword_File:
-            case TokenType::Keyword_Reflect:
-            case TokenType::Keyword_Void:
-                construct_type_start = true;
-                break;
-            default:
-                construct_type_start = false;
-                break;
-            }
+            const TokenType construct_type_token = lookahead_type(1);
+            const bool construct_type_start =
+                construct_type_token == TokenType::Identifier ||
+                builtin_type_from_token(construct_type_token).has_value();
             if (id == "construct" && construct_type_start) {
                 advance();
                 Type construct_type = parse_type(true, false);
@@ -871,9 +790,51 @@ namespace gallt {
             if (!expect(TokenType::LeftParen, "expected '(' after 'heap'")) {
                 return nullptr;
             }
-            Type heap_type = parse_type(false);
+            Type heap_type;
+            const std::size_t argument_start = mark();
+            auto type_candidate =
+                try_parse_type_candidate(false, true);
+            const bool type_candidate_ok =
+                type_candidate.has_value() &&
+                (lookahead_type(
+                    type_candidate->end - argument_start) ==
+                        TokenType::RightParen ||
+                    lookahead_type(
+                        type_candidate->end - argument_start) ==
+                        TokenType::Comma);
+            bool reported_non_type = false;
+            if (type_candidate_ok) {
+                reset_to(type_candidate->end);
+                heap_type = std::move(type_candidate->type);
+            } else {
+                auto expression_candidate =
+                    try_parse_expression_candidate(false);
+                const bool call_candidate_ok =
+                    expression_candidate.has_value() &&
+                    statement_candidate_is_call(
+                        expression_candidate->expression.get()) &&
+                    (lookahead_type(
+                        expression_candidate->end - argument_start) ==
+                            TokenType::RightParen ||
+                        lookahead_type(
+                            expression_candidate->end - argument_start) ==
+                            TokenType::Comma);
+                if (call_candidate_ok) {
+                    reset_to(expression_candidate->end);
+                    report_error_at(loc,
+                        ErrorCode::HeapFirstArgNotType,
+                        "heap() first argument must be a type name");
+                    heap_type = Type::make_void();
+                    reported_non_type = true;
+                } else {
+                    heap_type = parse_type(false);
+                }
+            }
             if (heap_type.kind == TypeKind::Void) {
-                report_error(ErrorCode::HeapFirstArgNotType, "heap() first argument must be a type");
+                if (!reported_non_type) {
+                    report_error(ErrorCode::HeapFirstArgNotType,
+                        "heap() first argument must be a type");
+                }
             }
             std::unique_ptr<Expression> size_expr = nullptr;
             if (current_.type == TokenType::Comma) {
@@ -916,13 +877,17 @@ namespace gallt {
 
         std::optional<Type> type_target;
         std::size_t type_target_end = target_checkpoint.token_index;
-        silent_diagnostics_ = true;
-        silent_failure_ = false;
-        Type parsed_type = parse_type(true, true);
-        if (!silent_failure_ &&
-            current_.type == TokenType::Greater) {
-            type_target = std::move(parsed_type);
-            type_target_end = mark();
+        if (starts_known_type()) {
+            silent_diagnostics_ = true;
+            silent_failure_ = false;
+            speculative_parse_ = true;
+            Type parsed_type = parse_type(true, true);
+            if (!silent_failure_ &&
+                current_.type == TokenType::Greater &&
+                type_candidate_can_stand(parsed_type)) {
+                type_target = std::move(parsed_type);
+                type_target_end = mark();
+            }
         }
 
         restore_parse_checkpoint(target_checkpoint);
@@ -932,13 +897,16 @@ namespace gallt {
             target_checkpoint.token_index;
         silent_diagnostics_ = true;
         silent_failure_ = false;
+        speculative_parse_ = true;
         ++reflect_target_depth_;
         std::unique_ptr<Expression> parsed_expression =
             parse_expression();
         --reflect_target_depth_;
         if (!silent_failure_ &&
             parsed_expression != nullptr &&
-            current_.type == TokenType::Greater) {
+            current_.type == TokenType::Greater &&
+            expression_candidate_can_stand(
+                parsed_expression.get())) {
             expression_target = std::move(parsed_expression);
             expression_target_end = mark();
         }
@@ -957,9 +925,11 @@ namespace gallt {
             expression_target != nullptr) {
             reset_to(std::max(type_target_end,
                 expression_target_end));
-            result = std::make_unique<ReflectExpression>(
+            auto reflection = std::make_unique<ReflectExpression>(
                 loc, std::move(*type_target),
                 std::move(expression_target));
+            reflection->target_kind = ReflectTargetKind::Type;
+            result = std::move(reflection);
         } else if (type_target.has_value()) {
             reset_to(type_target_end);
             result = std::make_unique<ReflectExpression>(
@@ -975,32 +945,6 @@ namespace gallt {
             return nullptr;
         }
         return result;
-    }
-
-    std::unique_ptr<Expression> Parser::reject_legacy_type_conversion(
-        SourceLocation loc) {
-        report_error_at(loc, ErrorCode::ExpressionSyntaxError,
-            "type conversion must be written as cast<[type]>(value)");
-
-        const bool function_pointer_suffix = cast_type_has_function_pointer_suffix();
-        Type target = parse_type(true, false);
-
-        if (function_pointer_suffix) {
-            auto suffix = parse_function_pointer_suffix(target);
-            if (suffix.has_value()) { target = std::move(suffix.value()); }
-        }
-
-        if (current_.type != TokenType::LeftParen) { return nullptr; }
-
-        advance();
-        auto operand = parse_expression();
-        if (operand == nullptr) { return nullptr; }
-        if (!expect(TokenType::RightParen, "expected ')' after expression")) {
-            return nullptr;
-        }
-
-        in_error_recovery_ = false;
-        return operand;
     }
 
     bool Parser::parse_conversion_target_type(Type& out, bool allow_void,
@@ -1021,12 +965,7 @@ namespace gallt {
             return false;
         }
 
-        Type target = parse_type(allow_void, false);
-
-        if (current_.type == TokenType::LeftParen) {
-            auto suffix = parse_function_pointer_suffix(target);
-            if (suffix.has_value()) { target = std::move(suffix.value()); }
-        }
+        Type target = parse_type(allow_void, true);
 
         if (!expect(TokenType::Greater,
             std::string("expected '>' after ") + keyword + " target type")) {

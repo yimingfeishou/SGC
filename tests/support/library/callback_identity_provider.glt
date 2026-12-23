@@ -1,0 +1,35 @@
+struct Payload {
+    int value
+
+    copy_constructor (Payload* other) {
+        value = other->value
+    }
+
+    destructor () {
+        return
+    }
+}
+
+export int text_length(string text) {
+    return builtin::strlen(text)
+}
+
+export bool matches_length(int(string)* p) {
+    return p == &text_length
+}
+
+export string echo(string text) {
+    return text
+}
+
+export bool matches_echo(string(string)* p) {
+    return p == &echo
+}
+
+export int observe(Payload value) {
+    return value.value
+}
+
+export bool matches_observe(int(Payload)* p) {
+    return p == &observe
+}

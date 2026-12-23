@@ -1,0 +1,7 @@
+// lang__function_type__error__003.glt
+// expect error ER 0019
+
+int main() {
+    int(int, bool) callbacks[2]
+    return 0
+}

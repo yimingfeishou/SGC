@@ -1,0 +1,13 @@
+// lang__generics__pass__135.glt
+// expect output false
+
+generic Probe<T> {
+    bool invalid() {
+        return T.has_member<5>
+    }
+}
+
+int main() {
+    output(Probe<int>.invalid())
+    return 0
+}

@@ -23,9 +23,10 @@ export int text_len(string* ptext) {
     return builtin::strlen(text)
 }
 
-export string make_text(int n) {
+export void make_text(int n, string* out) {
     if (n > 0) {
-        return "positive"
+        *out = "positive"
+    } else {
+        *out = "non-positive"
     }
-    return "non-positive"
 }

@@ -1,0 +1,58 @@
+struct P8 {
+    int* p
+}
+
+struct P16 {
+    int* a
+    int* b
+}
+
+struct DD16 {
+    double a
+    double b
+}
+
+struct I24 {
+    lint a
+    lint b
+    lint c
+}
+
+export P8 make_p8(int* p) {
+    P8 value = {p}
+    return value
+}
+
+export int* get_p8_p(P8 value) {
+    return value.p
+}
+
+export P16 make_p16(int* a, int* b) {
+    P16 value = {a, b}
+    return value
+}
+
+export int* get_p16_a(P16 value) {
+    return value.a
+}
+
+export DD16 make_dd16(double a, double b) {
+    DD16 value = {a, b}
+    return value
+}
+
+export int check_dd16(DD16 value) {
+    if (value.a + value.b == 4.0) {
+        return 1
+    }
+    return 0
+}
+
+export I24 make_i24(lint a, lint b, lint c) {
+    I24 value = {a, b, c}
+    return value
+}
+
+export lint sum_i24(I24 value) {
+    return value.a + value.b + value.c
+}

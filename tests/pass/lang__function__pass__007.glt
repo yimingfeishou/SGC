@@ -2,7 +2,7 @@
 // expect output
 // 4 9 3
 
-@cond ON = 1
+@set ON = 1
 
 @if (ON == 1)
 struct Pair {

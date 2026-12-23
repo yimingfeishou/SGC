@@ -160,7 +160,7 @@ namespace gallt {
                     if (p.is_type && p.constraint.kind == GenericConstraint::Kind::Types) {
 
                         for (const Type& t : p.constraint.types) {
-                            if (t.kind != TypeKind::Struct) { continue; }
+                            if (!t.is_struct_or_union()) { continue; }
                             if (t.generic_ref) { continue; }
                             if (!Type::is_builtin_name(t.struct_name) &&
                                 struct_defs_.find(t.struct_name) == struct_defs_.end()) {
@@ -176,6 +176,7 @@ namespace gallt {
                         [&](const Type& t) -> std::string {
                         switch (t.kind) {
                         case TypeKind::Struct:
+                        case TypeKind::Union:
                             if (!Type::is_builtin_name(t.struct_name) &&
                                 struct_defs_.find(t.struct_name) == struct_defs_.end()) {
                                 return "T";
@@ -194,6 +195,7 @@ namespace gallt {
                     std::function<void(const Type&)> scan = [&](const Type& t) {
                         switch (t.kind) {
                         case TypeKind::Struct:
+                        case TypeKind::Union:
                             if (t.generic_ref) {
                                 for (const GenericArgument& argument :
                                     t.generic_ref->arguments) {
@@ -227,7 +229,7 @@ namespace gallt {
                     }
                     std::map<std::string, std::string> full_structure;
                     std::function<void(const Type&)> verify = [&](const Type& t) {
-                        if (t.kind == TypeKind::Struct && t.generic_ref) {
+                        if (t.is_struct_or_union() && t.generic_ref) {
                             for (const GenericArgument& argument :
                                 t.generic_ref->arguments) {
                                 if (argument.is_type) {
@@ -236,7 +238,7 @@ namespace gallt {
                             }
                             return;
                         }
-                        if (t.kind == TypeKind::Struct &&
+                        if (t.is_struct_or_union() &&
                             !t.generic_ref &&
                             !Type::is_builtin_name(t.struct_name) &&
                             struct_defs_.find(t.struct_name) == struct_defs_.end()) {
@@ -251,7 +253,7 @@ namespace gallt {
                             return;
                         }
                         if (t.kind == TypeKind::Pointer && t.pointee_type) {
-                            if (t.pointee_type->kind == TypeKind::Struct &&
+                            if (t.pointee_type->is_struct_or_union() &&
                                 !t.pointee_type->generic_ref &&
                                 !Type::is_builtin_name(t.pointee_type->struct_name) &&
                                 struct_defs_.find(t.pointee_type->struct_name) == struct_defs_.end()) {
@@ -269,7 +271,7 @@ namespace gallt {
                             return;
                         }
                         if (t.kind == TypeKind::Array && t.element_type) {
-                            if (t.element_type->kind == TypeKind::Struct &&
+                            if (t.element_type->is_struct_or_union() &&
                                 !t.element_type->generic_ref &&
                                 !Type::is_builtin_name(t.element_type->struct_name) &&
                                 struct_defs_.find(t.element_type->struct_name) == struct_defs_.end()) {

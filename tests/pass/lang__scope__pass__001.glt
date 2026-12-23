@@ -2,7 +2,7 @@
 // expect output
 // 1 200 7 3
 
-@cond DEBUG = 1
+@set DEBUG = 1
 
 @if (is_defined("DEBUG") && DEBUG == 1) {
     struct Point {

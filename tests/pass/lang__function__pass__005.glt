@@ -2,8 +2,8 @@
 // expect output
 // seven
 
-@cond BASE = 2
-@cond TOTAL = BASE * 3 + 1
+@set BASE = 2
+@set TOTAL = BASE * 3 + 1
 
 int main() {
     @if (TOTAL == 7) {

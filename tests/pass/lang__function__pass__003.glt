@@ -2,7 +2,7 @@
 // expect output
 // two
 
-@cond MODE = 2
+@set MODE = 2
 
 int main() {
     @if (MODE == 1) {

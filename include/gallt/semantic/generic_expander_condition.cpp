@@ -23,7 +23,7 @@ namespace gallt {
 
     bool GenericExpander::is_bool_property_name(
         const std::string& property) const {
-        static constexpr std::array<std::string_view, 32> kProperties = {
+        static constexpr std::array<std::string_view, 33> kProperties = {
             "is_integer",
             "is_floating_point",
             "is_float",
@@ -31,6 +31,7 @@ namespace gallt {
             "is_char",
             "is_bool",
             "is_struct",
+            "is_union",
             "is_string",
             "is_pointer",
             "is_array",
@@ -177,37 +178,67 @@ namespace gallt {
                 return false;
             }
             if (property == "has_member") {
-                out.member_arguments.reserve(args.size());
-                for (std::size_t i = 0; i < args.size(); ++i) {
+                const StructDefinitionLookup struct_lookup =
+                    [this](const AST::Type& candidate)
+                        -> const AST::StructDefinition* {
+                    return lookup_struct_definition(candidate);
+                };
+                const AST::StructDefinition* definition =
+                    struct_definition_for(
+                        out.receiver_type, struct_lookup);
+
+                for (const AST::Expression* argument : args) {
                     const std::size_t errors_before =
                         diag_.error_count();
                     std::string member_name;
                     if (!constexpr_string_value(
-                        args[i], sub, member_name)) {
-                        if (diag_.error_count() == errors_before) {
-                            report(receiver->location,
-                                ErrorCode::CompileTimePropertyArgNotString,
-                                std::vector<std::string>{
-                                    std::to_string(i + 1), property });
+                        argument, sub, member_name)) {
+                        if (diag_.error_count() != errors_before) {
+                            return false;
                         }
-                        return false;
+                        out.resolved = true;
+                        out.resolved_value = false;
+                        return true;
                     }
-                    out.member_arguments.push_back(
-                        std::move(member_name));
+                    if (definition == nullptr ||
+                        struct_member_for(
+                            out.receiver_type, member_name,
+                            struct_lookup) == nullptr) {
+                        out.resolved = true;
+                        out.resolved_value = false;
+                        return true;
+                    }
                 }
+                out.resolved = true;
+                out.resolved_value = true;
                 return true;
             }
 
-            out.type_arguments.reserve(args.size());
-            for (const Expression* argument : args) {
+            for (const AST::Expression* argument : args) {
                 AST::Type argument_type;
+                const std::size_t errors_before =
+                    diag_.error_count();
                 if (!property_argument_type(
-                    argument, sub, argument_type)) {
-                    return false;
+                    argument, sub, argument_type, false)) {
+                    if (diag_.error_count() != errors_before) {
+                        return false;
+                    }
+                    out.resolved = true;
+                    out.resolved_value = false;
+                    return true;
                 }
-                out.type_arguments.push_back(
-                    std::move(argument_type));
+                const bool matches = property == "is_same"
+                    ? (out.receiver_type == argument_type)
+                    : implicitly_convertible(
+                        out.receiver_type, argument_type);
+                if (!matches) {
+                    out.resolved = true;
+                    out.resolved_value = false;
+                    return true;
+                }
             }
+            out.resolved = true;
+            out.resolved_value = true;
             return true;
         }
 
@@ -215,7 +246,8 @@ namespace gallt {
             property == "is_floating_point" ||
             property == "is_float" || property == "is_double" ||
             property == "is_char" || property == "is_bool" ||
-            property == "is_struct" || property == "is_string" ||
+            property == "is_struct" || property == "is_union" ||
+            property == "is_string" ||
             property == "is_pointer" || property == "is_array" ||
             property == "is_scalar" || property == "is_aggregate" ||
             property == "is_const" ||
@@ -267,45 +299,16 @@ namespace gallt {
             return true;
         }
 
+        if (call.resolved) {
+            out = call.resolved_value;
+            return true;
+        }
+
         const StructDefinitionLookup struct_lookup =
             [this](const AST::Type& candidate)
                 -> const AST::StructDefinition* {
             return lookup_struct_definition(candidate);
         };
-
-        if (property == "is_same" || property == "is_convertible" ||
-            property == "has_member") {
-            if (property == "has_member") {
-                const StructDefinition* def =
-                    struct_definition_for(type, struct_lookup);
-                if (def == nullptr) {
-                    out = false;
-                    return true;
-                }
-                for (const std::string& member_name :
-                    call.member_arguments) {
-                    if (struct_member_for(type, member_name,
-                        struct_lookup) == nullptr) {
-                        out = false;
-                        return true;
-                    }
-                }
-                out = true;
-                return true;
-            }
-            for (const AST::Type& arg_type : call.type_arguments) {
-                if (property == "is_same") {
-                    if (!(type == arg_type)) { out = false; return true; }
-                } else {
-                    if (!implicitly_convertible(type, arg_type)) {
-                        out = false;
-                        return true;
-                    }
-                }
-            }
-            out = true;
-            return true;
-        }
 
         auto matches = [&](TypeKind kind) { out = (type.kind == kind); return true; };
 
@@ -381,6 +384,7 @@ namespace gallt {
         if (property == "is_char") { return matches(TypeKind::Char); }
         if (property == "is_bool") { return matches(TypeKind::Bool); }
         if (property == "is_struct") { return matches(TypeKind::Struct); }
+        if (property == "is_union") { return matches(TypeKind::Union); }
         if (property == "is_string") { return matches(TypeKind::String); }
         if (property == "is_pointer") {
             out = type.kind == TypeKind::Pointer ||
@@ -398,7 +402,8 @@ namespace gallt {
         }
         if (property == "is_aggregate") {
             out = type.kind == TypeKind::Array ||
-                type.kind == TypeKind::Struct;
+                type.kind == TypeKind::Struct ||
+                type.kind == TypeKind::Union;
             return true;
         }
         if (property == "is_constructed") {
@@ -407,7 +412,6 @@ namespace gallt {
         }
         if (property == "is_special") {
             out = type.kind == TypeKind::String ||
-                type.kind == TypeKind::File ||
                 type.kind == TypeKind::Void ||
                 type.is_plain_function();
             return true;

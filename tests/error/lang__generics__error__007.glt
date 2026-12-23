@@ -1,5 +1,5 @@
 // lang__generics__error__007.glt
-// expect error ER 0068
+// expect error ER 0062
 
 generic First<T> {
     T value() {

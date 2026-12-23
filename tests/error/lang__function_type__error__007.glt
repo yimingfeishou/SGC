@@ -1,0 +1,10 @@
+// lang__function_type__error__007.glt
+// expect error ER 0019
+
+int(int) factory() {
+    return null
+}
+
+int main() {
+    return 0
+}

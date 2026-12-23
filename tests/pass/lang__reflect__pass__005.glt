@@ -2,7 +2,7 @@
 // expect output
 // 11 5
 
-typealias int(int, int)* = Binary
+typealias Binary = int(int, int)*
 
 generic FunctionPointerShape<T> {
     int value() {

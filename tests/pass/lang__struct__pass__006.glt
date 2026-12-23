@@ -6,7 +6,7 @@ int add(int a, int b) { return a + b }
 int sub(int a, int b) { return a - b }
 struct Calculator {
     string brand
-    int operation(int, int)*
+    int(int, int)* operation
 }
 int main() {
     Calculator calc1 = {"Basic", &add}
@@ -14,7 +14,7 @@ int main() {
     Calculator calc2 = {"Pro", null}
     calc2.operation = &sub
     output(calc2.operation(10, 4))
-    int op(int, int)* = &add
+    int(int, int)* op = &add
     Calculator calc3 = {"Advanced", op}
     output(calc3.operation(1, 2))
     return 0

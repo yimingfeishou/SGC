@@ -1,0 +1,12 @@
+// lang__address__error__004.glt
+// expect error ER 0036
+
+int add(int a, int b) {
+    return a + b
+}
+
+int main() {
+    int(int, int)* function = &add
+    int(int, int)* invalid = &bitcopy<int(int, int)*>(function)
+    return 0
+}

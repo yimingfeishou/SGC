@@ -1,8 +1,8 @@
 // lang__typealias__error__002.glt
 // expect error ER 0002
 
-typealias first = second
 typealias second = first
+typealias first = second
 
 int main() {
     return 0

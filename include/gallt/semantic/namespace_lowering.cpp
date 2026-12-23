@@ -867,12 +867,46 @@ namespace gallt {
                 ? *source : source_generic;
             ref.generic_name = member->second;
             ref.namespace_path.clear();
-        } else if (auto target = lookup_alias(ref.generic_name)) {
-            if (namespaces_.count(*target) == 0) {
-                if (auto source = source_name_for_internal(*target)) {
-                    ref.display_name = *source;
+        } else if (ref.generic_name.find('$') == std::string::npos) {
+            bool resolved = false;
+            if (!namespace_prefix_.empty()) {
+                auto namespaced = namespaces_.find(namespace_prefix_);
+                if (namespaced != namespaces_.end()) {
+                    auto member =
+                        namespaced->second.members.find(ref.generic_name);
+                    if (member != namespaced->second.members.end()) {
+                        auto kind =
+                            namespaced->second.member_kinds.find(
+                                ref.generic_name);
+                        if (kind == namespaced->second.member_kinds.end() ||
+                            kind->second != "generic") {
+                            report(ref.location, ErrorCode::GenericUndefined,
+                                std::vector<std::string>{
+                                    join_path(namespace_prefix_,
+                                        ref.generic_name) });
+                            return;
+                        }
+                        if (auto source =
+                            source_name_for_internal(member->second)) {
+                            ref.display_name = *source;
+                        }
+                        ref.generic_name = member->second;
+                        ref.namespace_path.clear();
+                        resolved = true;
+                    }
                 }
-                ref.generic_name = *target;
+            }
+
+            if (!resolved) {
+                if (auto target = lookup_alias(ref.generic_name)) {
+                    if (namespaces_.count(*target) == 0) {
+                        if (auto source =
+                            source_name_for_internal(*target)) {
+                            ref.display_name = *source;
+                        }
+                        ref.generic_name = *target;
+                    }
+                }
             }
         }
 
@@ -883,7 +917,7 @@ namespace gallt {
     }
 
     void NamespaceLowering::rewrite_type(AST::Type& type) {
-        if (type.kind == TypeKind::Struct && !type.generic_ref &&
+        if (type.is_struct_or_union() && !type.generic_ref &&
             !type.struct_name.empty()) {
             if (auto alias = resolve_type_alias(type.struct_name)) {
                 const std::string alias_name =
@@ -901,7 +935,7 @@ namespace gallt {
 
         if (type.generic_ref) {
             rewrite_generic_ref(*type.generic_ref);
-        } else if (type.kind == TypeKind::Struct && !type.struct_name.empty()) {
+        } else if (type.is_struct_or_union() && !type.struct_name.empty()) {
             if (is_plain_qualified_identifier(type.struct_name)) {
                 std::vector<std::string> path = split_qualified(type.struct_name);
                 if (auto resolved = resolve_qualified(path, type_location_hint_, false)) {
@@ -922,7 +956,22 @@ namespace gallt {
             }
         }
         if (type.element_type) { rewrite_type(*type.element_type); }
-        if (type.pointee_type) { rewrite_type(*type.pointee_type); }
+        if (type.pointee_type) {
+            rewrite_type(*type.pointee_type);
+            if (type.kind == TypeKind::Pointer &&
+                type.pointee_type->is_plain_function()) {
+                const bool pointer_is_const = type.is_const;
+                Type pointer = Type::make_pointer(type.pointee_type);
+                if (pointer_is_const) {
+                    pointer.is_const = true;
+                    if (!pointer.alias_name.empty()) {
+                        pointer.alias_name += " const";
+                    }
+                }
+                type = std::move(pointer);
+                return;
+            }
+        }
         if (type.return_type) { rewrite_type(*type.return_type); }
 
         for (Type& param : type.parameter_types) { rewrite_type(param); }
@@ -1372,7 +1421,12 @@ namespace gallt {
         }
 
         bool EnterExpressionStatement(ExpressionStatement* node) override {
-            owner_.rewrite_expression(node->expr);
+            if (node->expr != nullptr) {
+                owner_.rewrite_expression(node->expr);
+            }
+            if (node->has_type_candidate) {
+                owner_.rewrite_type(node->type_candidate);
+            }
             return false;
         }
 
@@ -1462,9 +1516,9 @@ namespace gallt {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
-        bool EnterUncondDefinition(UncondDefinition*) override { return false; }
+        bool EnterConditionRemoval(ConditionRemoval*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 
@@ -1899,11 +1953,29 @@ namespace gallt {
 
     bool NamespaceLowering::lower_new_top_levels(
         std::vector<std::unique_ptr<AST::TopLevel>>& nodes) {
+        return lower_new_top_levels(nodes, std::string());
+    }
+
+    bool NamespaceLowering::lower_new_top_levels(
+        std::vector<std::unique_ptr<AST::TopLevel>>& nodes,
+        const std::string& namespace_context,
+        bool register_namespace_members) {
         if (nodes.empty()) { return true; }
+
+        const std::string saved_namespace = namespace_prefix_;
+        const bool contextual = !namespace_context.empty();
+        if (contextual) {
+            namespace_prefix_ = namespace_context;
+            push_scope();
+            enter_namespace_scope(namespace_context);
+        }
+
         if (scopes_.empty()) { push_scope(); }
 
         const std::size_t errors_before = diag_.error_count();
-        collect_members(nodes, "", false, nodes.front()->location);
+        collect_members(nodes,
+            register_namespace_members ? namespace_prefix_ : std::string(),
+            register_namespace_members, nodes.front()->location);
 
         for (auto& node : nodes) {
             std::string name = declaration_name(node.get());
@@ -1916,16 +1988,50 @@ namespace gallt {
 
         std::vector<std::unique_ptr<TopLevel>> out;
         out.reserve(nodes.size());
-        lower_top_levels(nodes, out, false);
+        lower_top_levels(nodes, out, register_namespace_members);
         nodes = std::move(out);
+
+        if (contextual) {
+            pop_scope();
+            namespace_prefix_ = saved_namespace;
+        }
+
         return diag_.error_count() == errors_before;
     }
 
+    std::string NamespaceLowering::namespace_context_for_generic(
+        const std::string& internal_generic_name) const {
+        auto source = source_name_for_internal(internal_generic_name);
+        if (!source.has_value()) { return std::string(); }
+        const std::size_t separator = source->rfind("::");
+        if (separator == std::string::npos) { return std::string(); }
+        return source->substr(0, separator);
+    }
+
     bool NamespaceLowering::rewrite_new_generated_top_level(AST::TopLevel* node) {
+        return rewrite_new_generated_top_level(node, std::string());
+    }
+
+    bool NamespaceLowering::rewrite_new_generated_top_level(
+        AST::TopLevel* node, const std::string& namespace_context) {
         if (node == nullptr) { return true; }
+
+        const std::string saved_namespace = namespace_prefix_;
+        const bool contextual = !namespace_context.empty();
+        if (contextual) {
+            namespace_prefix_ = namespace_context;
+            push_scope();
+            enter_namespace_scope(namespace_context);
+        }
 
         const std::size_t errors_before = diag_.error_count();
         rewrite_top_level(node);
+
+        if (contextual) {
+            pop_scope();
+            namespace_prefix_ = saved_namespace;
+        }
+
         return diag_.error_count() == errors_before;
     }
 

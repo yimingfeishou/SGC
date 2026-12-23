@@ -13,8 +13,8 @@ Box<int> make_box(int value) {
     return box
 }
 
-typealias Box<int>** = IntBoxPointers
-typealias Box<int>(int)* = BoxFactory
+typealias IntBoxPointers = Box<int>**
+typealias BoxFactory = Box<int>(int)*
 
 int main() {
     Box<int> box = {5}

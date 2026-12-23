@@ -1,8 +1,10 @@
 // lang__file__error__004.glt
-// expect error ER 0051
+// expect error ER 0012
+
+guide "file.glt"
 
 int main() {
-    file* fp = builtin::fileopen("./missing.txt", "w")
-    int n = builtin::filewrite(fp, 5)
+    sl::file* fp = sl::fileopen("./missing.txt", "w")
+    int n = sl::filewrite(fp, 5)
     return 0
 }

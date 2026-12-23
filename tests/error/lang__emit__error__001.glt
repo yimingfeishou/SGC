@@ -1,5 +1,5 @@
 // lang__emit__error__001.glt
-// expect error ER 0098
+// expect error ER 0092
 
 int report() {
     emit "    return 1\n"

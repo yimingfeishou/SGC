@@ -1,0 +1,12 @@
+// lang__union__error__007.glt
+// expect error ER 0147
+
+[nodtor] union NoDestroy {
+    int value
+}
+
+int main() {
+    NoDestroy* value = construct NoDestroy()
+    destruct value
+    return 0
+}

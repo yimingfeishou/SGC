@@ -12,6 +12,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace gallt {
 
@@ -35,6 +36,8 @@ namespace gallt {
         std::unique_ptr<AST::Program> parse();
 
         void seed_generic_names(const std::unordered_set<std::string>& names);
+        void seed_generic_type_names(
+            const std::unordered_set<std::string>& names);
         void seed_generic_non_type_names(
             const std::unordered_set<std::string>& names);
         void seed_declared_names(
@@ -59,8 +62,6 @@ namespace gallt {
         Lexer& lexer_;
         DiagnosticEngine& diag_;
         Token current_;
-        Token peek_;
-        bool has_peek_ = false;
         bool has_error_ = false;
 
         mutable std::vector<Token> tokens_;
@@ -90,6 +91,7 @@ namespace gallt {
             bool generic_argument_recovered = false;
             int recovery_attempts = 0;
             bool recovery_blocked = false;
+            bool speculative_parse = false;
         };
 
         ParseCheckpoint save_parse_checkpoint() const;
@@ -102,6 +104,8 @@ namespace gallt {
         std::unordered_set<std::string> declared_type_names_;
         std::unordered_set<std::string> declared_value_names_;
         std::unordered_set<std::string> generic_member_type_names_;
+        std::unordered_map<std::string, std::unordered_set<std::string>>
+            generic_type_members_;
         std::unordered_set<std::string> declared_type_paths_;
         std::unordered_set<std::string> declared_value_paths_;
         std::unordered_set<std::string> declared_namespaces_;
@@ -192,11 +196,12 @@ namespace gallt {
         int function_body_depth_ = 0;
         bool generated_emit_context_ = false;
         bool parsing_type_alias_target_ = false;
+        bool speculative_parse_ = false;
 
         void advance();
-        void peek_token();
         bool expect(TokenType type, const std::string& err_msg);
         bool match(TokenType type);
+        bool prepare_diagnostic_report();
         void report_error(ErrorCode code, const std::string& msg);
         void report_error_at(SourceLocation loc, ErrorCode code, const std::string& msg);
         void report_error_template(ErrorCode code, const std::vector<std::string>& values);
@@ -215,6 +220,15 @@ namespace gallt {
         std::unique_ptr<AST::ExternDeclaration> parse_extern_declaration();
         std::unique_ptr<AST::TopLevel> parse_function_definition(
             bool exported = false, SourceLocation export_location = SourceLocation{});
+        bool parse_function_parameter_clause(
+            std::vector<AST::Type>& parameter_types,
+            std::vector<std::string>& parameter_names,
+            std::vector<std::unique_ptr<AST::Expression>>& parameter_defaults,
+            bool& variadic, bool& c_variadic, bool& const_qualified,
+            const std::string& function_kind);
+        std::unique_ptr<AST::Block> parse_function_body(
+            const std::string& function_kind, bool recover_missing,
+            bool report_only_without_new_error, SourceLocation function_location);
         std::unique_ptr<AST::TopLevel> parse_export_definition();
         std::unique_ptr<AST::TopLevel> parse_export_member(const char* context);
         const char* export_kind_for_token(TokenType type) const;
@@ -225,7 +239,6 @@ namespace gallt {
         bool at_shift_or_assign_head() const;
         std::unique_ptr<AST::TopLevel> parse_operator_definition();
         bool looks_like_operator_definition();
-        std::string operator_token_text() const;
         std::unique_ptr<AST::StructDefinition> parse_struct_definition();
         std::unique_ptr<AST::NamespaceDefinition> parse_namespace_definition();
         std::unique_ptr<AST::AccessNamespaceStatement> parse_access_namespace();
@@ -236,6 +249,8 @@ namespace gallt {
         std::unique_ptr<AST::Expression> parse_access_generic_expression(
             AST::GenericRef ref, SourceLocation location);
         std::unique_ptr<AST::AdditionNamespaceStatement> parse_addition_namespace();
+        std::optional<std::vector<std::string>> parse_qualified_identifier_path(
+            const char* first_context);
         std::vector<std::unique_ptr<AST::TopLevel>> parse_namespace_members();
         std::unique_ptr<AST::EmitStatement> parse_emit_statement(bool inside_generic);
         bool at_const_if_statement() const;
@@ -246,11 +261,53 @@ namespace gallt {
         bool compile_time_statement_allowed() const;
         std::unique_ptr<AST::TopLevel> parse_condition_statement();
         std::unique_ptr<AST::Statement> parse_condition_node(bool top_level);
+        std::unique_ptr<AST::Statement> wrap_top_level_as_statement(
+            std::unique_ptr<AST::TopLevel> item);
         std::unique_ptr<AST::ConditionalBlock> parse_conditional_block(
             bool top_level, bool consume_endif = true);
         std::unique_ptr<AST::Statement> parse_conditional_branch_top_level();
         std::unique_ptr<AST::Statement> parse_conditional_block_form_branch(
             bool top_level);
+        bool at_conditional_branch_terminator() const;
+        template<typename Item, typename ParseItem, typename AppendItem>
+        void parse_conditional_branch_items(
+            ParseItem parse_item, AppendItem append_item,
+            RecoveryContext recovery);
+        template<typename Item, typename ParseItem, typename AppendItem>
+        void parse_braced_items(
+            ParseItem parse_item, AppendItem append_item,
+            RecoveryContext recovery, const char* failure_message) {
+            while (current_.type != TokenType::RightBrace &&
+                current_.type != TokenType::EndOfFile) {
+                skip_newlines();
+
+                if (current_.type == TokenType::RightBrace ||
+                    current_.type == TokenType::EndOfFile) {
+                    break;
+                }
+
+                if (in_error_recovery_) {
+                    synchronize(recovery);
+                    continue;
+                }
+
+                const std::size_t start = mark();
+                const SourceLocation start_loc = current_location();
+                std::unique_ptr<Item> item = parse_item();
+                if (item != nullptr) {
+                    append_item(std::move(item));
+                    continue;
+                }
+
+                if (!in_error_recovery_) {
+                    report_error(ErrorCode::ExpressionSyntaxError,
+                        failure_message);
+                }
+                synchronize(recovery);
+                ensure_progress(start);
+                append_item(make_error_statement(start_loc));
+            }
+        }
         std::unique_ptr<AST::Expression> parse_condition_expression();
         std::unique_ptr<AST::Statement> parse_top_level_block();
         bool at_type_alias_declaration() const;
@@ -269,7 +326,7 @@ namespace gallt {
         std::unique_ptr<AST::Block> parse_generic_member_block();
         std::unique_ptr<AST::Statement> parse_generic_member_item();
         void skip_generic_definition_tail();
-        std::string qualified_generic_name(const std::string& name) const;
+        AST::Type make_generic_type(AST::GenericRef ref);
         std::vector<AST::GenericArgument> parse_generic_arguments();
         AST::GenericRef parse_generic_reference(std::string_view name,
             bool parse_member = true);
@@ -304,7 +361,8 @@ namespace gallt {
         std::unique_ptr<AST::FallthroughStatement> parse_fallthrough_statement();
         std::unique_ptr<AST::ReturnStatement> parse_return_statement();
         std::unique_ptr<AST::Block> parse_control_body(
-            bool require_block, const std::string& context);
+            bool require_block, const std::string& context,
+            bool member_block = false);
         std::unique_ptr<AST::Block> parse_block();
         std::unique_ptr<AST::ExpressionStatement> parse_expression_statement();
         std::unique_ptr<AST::EmptyStatement> parse_empty_statement();
@@ -312,11 +370,61 @@ namespace gallt {
         AST::Type parse_type(bool allow_void = true,
             bool allow_function_suffix = true);
         AST::Type parse_type_specifier(bool allow_void = true);
-        bool looks_like_size_align_type_argument() const;
         bool try_parse_size_align_type_argument(AST::Type& out);
         bool is_active_type_pack(const std::string& name) const;
 
-        std::optional<AST::Type> parse_function_pointer_suffix(AST::Type base_type);
+        std::optional<AST::Type> parse_function_type_suffix(
+            AST::Type base_type);
+
+        struct ParsedVariableDeclarator {
+            AST::Type type;
+            std::optional<size_t> array_size;
+            std::unique_ptr<AST::Expression> array_size_expr;
+            std::optional<AST::Type> function_pointer_type;
+        };
+
+        struct TypeCandidate {
+            AST::Type type;
+            std::size_t end = 0;
+        };
+
+        struct ExpressionCandidate {
+            std::unique_ptr<AST::Expression> expression;
+            std::size_t end = 0;
+        };
+
+        struct StatementCandidate {
+            bool has_type_candidate = false;
+            bool prefer_type = false;
+            AST::Type type_candidate;
+            std::unique_ptr<AST::Expression> expression;
+        };
+
+        std::optional<TypeCandidate> try_parse_type_candidate(
+            bool allow_void = true,
+            bool allow_function_suffix = true,
+            bool allow_free_type_names = false);
+        std::optional<ExpressionCandidate> try_parse_expression_candidate(
+            bool compile_time = false);
+        bool type_candidate_can_stand(const AST::Type& type,
+            bool allow_free_type_names = false) const;
+        bool type_name_can_stand(const std::string& name,
+            bool allow_free_type_names = false) const;
+        bool expression_candidate_can_stand(
+            const AST::Expression* expression) const;
+        bool statement_is_single_logical_line(
+            std::size_t start, std::size_t end) const;
+        bool statement_candidate_is_call(
+            const AST::Expression* expression) const;
+        std::optional<StatementCandidate> try_parse_statement_candidate();
+
+        std::optional<ParsedVariableDeclarator> finish_variable_declarator(
+            SourceLocation loc, AST::Type type, bool allow_empty_array,
+            bool reject_array_of_void, bool record_function_pointer_type,
+            const std::string& void_message);
+
+        std::unique_ptr<AST::Initializer> parse_optional_variable_initializer(
+            const std::string& error_message);
 
         AST::Type finish_declarator_type(AST::Type base, bool allow_empty_array,
             std::optional<size_t>* out_array_size = nullptr,
@@ -347,20 +455,17 @@ namespace gallt {
         std::unique_ptr<AST::Expression> parse_primary_expression();
         std::unique_ptr<AST::Expression> parse_reflect_expression();
 
-        std::unique_ptr<AST::Expression> reject_legacy_type_conversion(
-            SourceLocation loc);
-
         bool parse_conversion_target_type(AST::Type& out, bool allow_void,
             const char* keyword);
 
         std::unique_ptr<AST::Expression> parse_postfix_operator(
             std::unique_ptr<AST::Expression> base);
 
-        bool looks_like_pointer_type_cast() const;
-        bool looks_like_qualified_pointer_type_cast();
-        bool cast_type_has_function_pointer_suffix() const;
         bool declaration_name_after_star_suffix(std::size_t index) const;
         bool declaration_name_after_pointer_suffix(std::size_t index) const;
+        bool starts_known_type() const;
+        std::size_t scan_parenthesized_parameter_list(
+            std::size_t index) const;
         bool starts_generic_reference() const;
         bool try_parse_generic_reference(AST::GenericRef& out,
             bool parse_member = true);
@@ -368,19 +473,14 @@ namespace gallt {
 
         std::vector<std::unique_ptr<AST::Expression>> parse_argument_list();
 
-        std::unique_ptr<AST::Statement> parse_for_init();
-
         std::unique_ptr<AST::Expression> parse_optional_expression();
 
         bool is_stmt_end() const;
         bool expect_stmt_end(const std::string& context);
 
-        std::optional<size_t> evaluate_constant_expression(AST::Expression* expr);
         std::optional<size_t> try_parse_integer_literal();
 
         SourceLocation current_location() const;
-
-        bool is_valid_identifier(const std::string& name) const;
 
         enum class DeclaredNameKind {
             Unknown,

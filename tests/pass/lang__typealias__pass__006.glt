@@ -12,7 +12,7 @@ generic Box<T> {
     }
 }
 
-typealias int = number
+typealias number = int
 
 int main() {
     Box<number>.Box box = {13}

@@ -178,13 +178,13 @@ namespace {
                 continue;
             }
 
-            if (auto* cond = dynamic_cast<AST::CondDefinition*>(node.get())) {
-                handle_condition_definition(cond);
+            if (auto* definition = dynamic_cast<AST::ConditionDefinition*>(node.get())) {
+                handle_condition_definition(definition);
                 continue;
             }
 
-            if (auto* uncond = dynamic_cast<AST::UncondDefinition*>(node.get())) {
-                handle_condition_removal(uncond);
+            if (auto* removal = dynamic_cast<AST::ConditionRemoval*>(node.get())) {
+                handle_condition_removal(removal);
                 continue;
             }
 
@@ -198,6 +198,13 @@ namespace {
                 node.release();
                 std::unique_ptr<AST::Statement> statement(as_statement);
                 process_top_level_statement(statement, kept);
+                continue;
+            }
+
+            if (dynamic_cast<AST::TopLevelStatement*>(
+                    node.get()) != nullptr) {
+                process_top_level_node(node.get());
+                kept.push_back(std::move(node));
                 continue;
             }
 
@@ -229,14 +236,14 @@ namespace {
             return;
         }
 
-        if (auto* cond = dynamic_cast<AST::CondDefinition*>(stmt.get())) {
-            handle_condition_definition(cond);
+        if (auto* definition = dynamic_cast<AST::ConditionDefinition*>(stmt.get())) {
+            handle_condition_definition(definition);
             stmt.reset();
             return;
         }
 
-        if (auto* uncond = dynamic_cast<AST::UncondDefinition*>(stmt.get())) {
-            handle_condition_removal(uncond);
+        if (auto* removal = dynamic_cast<AST::ConditionRemoval*>(stmt.get())) {
+            handle_condition_removal(removal);
             stmt.reset();
             return;
         }
@@ -270,6 +277,16 @@ namespace {
                 process_top_level_statement(child, kept);
             }
 
+            return;
+        }
+
+        if (auto* top_level_statement =
+                dynamic_cast<AST::TopLevelStatement*>(
+                    stmt.get())) {
+            std::unique_ptr<AST::Statement> inner =
+                std::move(top_level_statement->statement);
+            stmt.reset();
+            process_top_level_statement(inner, kept);
             return;
         }
 
@@ -310,6 +327,9 @@ namespace {
             process_top_level_list(addition->members);
         } else if (auto* generic = dynamic_cast<AST::GenericDefinition*>(node)) {
             process_top_level_list(generic->members);
+        } else if (auto* top_level_statement =
+                dynamic_cast<AST::TopLevelStatement*>(node)) {
+            process_statement(top_level_statement->statement);
         } else if (auto* func = dynamic_cast<AST::FunctionDefinition*>(node)) {
             for (std::unique_ptr<AST::Expression>& def : func->param_defaults) {
                 transform_expression(def);
@@ -335,14 +355,14 @@ namespace {
             return;
         }
 
-        if (auto* cond = dynamic_cast<AST::CondDefinition*>(stmt.get())) {
-            handle_condition_definition(cond);
+        if (auto* definition = dynamic_cast<AST::ConditionDefinition*>(stmt.get())) {
+            handle_condition_definition(definition);
             stmt.reset();
             return;
         }
 
-        if (auto* uncond = dynamic_cast<AST::UncondDefinition*>(stmt.get())) {
-            handle_condition_removal(uncond);
+        if (auto* removal = dynamic_cast<AST::ConditionRemoval*>(stmt.get())) {
+            handle_condition_removal(removal);
             stmt.reset();
             return;
         }
@@ -432,7 +452,9 @@ namespace {
         }
 
         if (auto* expr_stmt = dynamic_cast<AST::ExpressionStatement*>(stmt.get())) {
-            transform_expression(expr_stmt->expr);
+            if (expr_stmt->expr != nullptr) {
+                transform_expression(expr_stmt->expr);
+            }
             return;
         }
 
@@ -482,7 +504,7 @@ namespace {
         stmts = std::move(kept);
     }
 
-    void ConditionCompiler::handle_condition_definition(AST::CondDefinition* node) {
+    void ConditionCompiler::handle_condition_definition(AST::ConditionDefinition* node) {
         long long value = 0;
 
         if (node->value != nullptr) {
@@ -497,7 +519,7 @@ namespace {
                 if (diag_.error_count() == errors_before) {
                     report(node->location, ErrorCode::CompileTimeConditionNotBoolean,
                         std::string(
-                            "@cond value must be a compile-time constant expression"));
+                            "@set value must be a compile-time constant expression"));
                 }
             }
         }
@@ -507,7 +529,7 @@ namespace {
         entry.value = value;
     }
 
-    void ConditionCompiler::handle_condition_removal(AST::UncondDefinition* node) {
+    void ConditionCompiler::handle_condition_removal(AST::ConditionRemoval* node) {
         conditions_.erase(node->name);
     }
 

@@ -1,0 +1,11 @@
+// lang__const__pass__055.glt
+// expect output false true 9
+
+const bool folded_and = false && (1 / 0 == 0)
+const bool folded_or = true || (1 / 0 == 0)
+const int selected = false ? (1 / 0) : 9
+
+int main() {
+    output(folded_and, " ", folded_or, " ", selected)
+    return 0
+}

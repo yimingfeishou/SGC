@@ -1,0 +1,12 @@
+// lang__union__error__008.glt
+// expect error ER 0080
+
+[nomove] union NoMove {
+    int value
+}
+
+int main() {
+    NoMove source = {1}
+    NoMove target = move(source)
+    return 0
+}

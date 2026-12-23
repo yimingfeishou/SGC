@@ -263,6 +263,16 @@ namespace gallt {
         parameter_origin->complete_declaration_set =
             symbol.function_node != nullptr;
 
+        if (symbol.c_variadic) {
+            AST::Type function = AST::Type::make_function(
+                std::make_shared<AST::Type>(symbol.type),
+                symbol.param_types, false, nullptr, false, true);
+            function.parameter_names = symbol.param_names;
+            function.function_parameter_origin =
+                std::move(parameter_origin);
+            return function;
+        }
+
         if (symbol.is_variadic && !symbol.param_types.empty()) {
             std::vector<AST::Type> fixed(symbol.param_types.begin(),
                 symbol.param_types.end() - 1);

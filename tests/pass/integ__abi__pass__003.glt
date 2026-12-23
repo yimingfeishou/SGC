@@ -1,0 +1,19 @@
+// integ__abi__pass__003.glt
+// expect output
+// true 36 abcdefghijklmnopqrstuvwxyz0123456789
+
+clib("abi_bridge_provider.lib")
+
+extern int add from abi_bridge_provider (int a, int b)
+extern bool provider_matches from abi_bridge_provider (int(int, int)* p)
+extern int text_length from abi_bridge_provider (string text)
+extern string echo from abi_bridge_provider (string text)
+
+int main() {
+    string value = "abcdefghijklmnopqrstuvwxyz0123456789"
+    bool same = provider_matches(&add)
+    int length = text_length(value)
+    string result = echo(value)
+    output(same, " ", length, " ", result, "\n")
+    return 0
+}

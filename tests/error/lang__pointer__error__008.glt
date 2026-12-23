@@ -3,6 +3,6 @@
 
 double fn(int a) { return 0.0 }
 int main() {
-    int p(int, int)* = &fn
+    int(int, int)* p = &fn
     return 0
 }

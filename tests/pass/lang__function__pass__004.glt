@@ -2,8 +2,8 @@
 // expect output
 // quiet
 
-@cond VERBOSE = 1
-@uncond VERBOSE
+@set VERBOSE = 1
+@unset VERBOSE
 
 int main() {
     @if (is_defined("VERBOSE")) {

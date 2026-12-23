@@ -1,0 +1,290 @@
+// variant.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the sl namespace
+// Copyright (c) Yimingfeishou
+// This module provides a heap-backed tagged union with indexed alternatives.
+// The active alternative is selected by a runtime tag while an internal box
+// owns the active value and its lifetime.
+
+@if (!is_defined("__VARIANT_GLT"))
+@set __VARIANT_GLT
+
+guide "sl.glt"
+
+addition namespace sl {
+
+    // Stores one value of T and hides its concrete pointer type behind void*
+    // operations used by the public variant implementation.
+    generic __variant_box_generic<T> {
+        // Owns exactly one value and provides the lifetime anchor used by the
+        // public variant storage pointer.
+        struct __variant_box {
+            T value
+
+            // Constructs a box containing the supplied value.
+            constructor (T input) {
+                value = input
+            }
+        }
+
+        // Creates a boxed copy of value and returns its erased storage.
+        void* __box_create(T value) {
+            __variant_box* box = construct __variant_box(value)
+            if (box == null) {
+                return null
+            }
+            return bitcopy<void*>(box)
+        }
+
+        // Destroys a boxed value and releases its allocation.
+        void __box_destroy(void* storage) {
+            if (storage == null) {
+                return
+            }
+            __variant_box* box = bitcopy<__variant_box*>(storage)
+            box->destructor()
+            free(storage)
+        }
+
+        // Copies a boxed value into independent storage and returns the copy.
+        void* __box_clone(void* storage) {
+            if (storage == null) {
+                return null
+            }
+            __variant_box* source = bitcopy<__variant_box*>(storage)
+            return __box_create(source->value)
+        }
+
+        // Returns a typed pointer to the value stored in a box.
+        T* __box_value(void* storage) {
+            if (storage == null) {
+                return null
+            }
+            __variant_box* box = bitcopy<__variant_box*>(storage)
+            return &box->value
+        }
+    }
+
+    // Provides a type-safe tagged union for one or more alternatives. The
+    // first alternative has index zero and every remaining alternative gets
+    // emit-generated indexed operations.
+    generic variant_generic<First, Rest...> {
+        // Destroys the alternative selected by tag without changing the
+        // caller's tag or storage fields.
+        void __variant_destroy_state(int tag, void* storage) {
+            if (storage == null || tag < 0) {
+                return
+            }
+            if (tag == 0) {
+                __variant_box_generic<First>.__box_destroy(storage)
+            }
+
+            const for (int i = 0; i < Rest.length; i++) {
+                if (tag == i + 1) {
+                    __variant_box_generic<Rest[i]>.__box_destroy(storage)
+                }
+            }
+        }
+
+        // Copies the active alternative into new storage. The result tag is
+        // written only after a successful clone and allocation failure yields
+        // null.
+        void* __variant_clone_state(int tag, void* storage, int* result_tag) {
+            if (result_tag == null || storage == null || tag < 0) {
+                return null
+            }
+            if (tag == 0) {
+                void* copied = __variant_box_generic<First>.__box_clone(storage)
+                if (copied != null) {
+                    *result_tag = 0
+                }
+                return copied
+            }
+
+            const for (int i = 0; i < Rest.length; i++) {
+                if (tag == i + 1) {
+                    void* copied = __variant_box_generic<Rest[i]>.__box_clone(storage)
+                    if (copied != null) {
+                        *result_tag = i + 1
+                    }
+                    return copied
+                }
+            }
+            return null
+        }
+
+        emit "struct variant {\n"
+        emit "    int __tag\n"
+        emit "    void* __storage\n"
+        emit "\n"
+        emit "    // Creates a valueless variant with no active alternative.\n"
+        emit "    constructor () {\n"
+        emit "        __tag = -1\n"
+        emit "        __storage = null\n"
+        emit "    }\n"
+        emit "\n"
+        emit "    // Destroys the active alternative and releases its boxed storage.\n"
+        emit "    destructor () {\n"
+        emit "        __variant_destroy_state(__tag, __storage)\n"
+        emit "    }\n"
+        emit "\n"
+        emit "    // Copies the active alternative into independent boxed storage.\n"
+        emit "    copy_constructor (variant* other) {\n"
+        emit "        __tag = -1\n"
+        emit "        __storage = null\n"
+        emit "        if (other == null) { return }\n"
+        emit "        int copied_tag = -1\n"
+        emit "        void* copied = __variant_clone_state(other->__tag, other->__storage, &copied_tag)\n"
+        emit "        if (copied != null) {\n"
+        emit "            __tag = copied_tag\n"
+        emit "            __storage = copied\n"
+        emit "        }\n"
+        emit "    }\n"
+        emit "\n"
+        emit "    // Transfers the active boxed alternative and clears the source.\n"
+        emit "    move_constructor (variant* other) {\n"
+        emit "        __tag = -1\n"
+        emit "        __storage = null\n"
+        emit "        if (other == null) { return }\n"
+        emit "        __tag = other->__tag\n"
+        emit "        __storage = other->__storage\n"
+        emit "        other->__tag = -1\n"
+        emit "        other->__storage = null\n"
+        emit "    }\n"
+        emit "\n"
+        emit "    // Replaces this variant with an independent copy of other.\n"
+        emit "    copy_assignment (variant* other) {\n"
+        emit "        if (other == null || other == this) { return }\n"
+        emit "        __variant_destroy_state(__tag, __storage)\n"
+        emit "        __tag = -1\n"
+        emit "        __storage = null\n"
+        emit "        int copied_tag = -1\n"
+        emit "        void* copied = __variant_clone_state(other->__tag, other->__storage, &copied_tag)\n"
+        emit "        if (copied != null) {\n"
+        emit "            __tag = copied_tag\n"
+        emit "            __storage = copied\n"
+        emit "        }\n"
+        emit "    }\n"
+        emit "\n"
+        emit "    // Transfers the active alternative from other to this variant.\n"
+        emit "    move_assignment (variant* other) {\n"
+        emit "        if (other == null || other == this) { return }\n"
+        emit "        __variant_destroy_state(__tag, __storage)\n"
+        emit "        __tag = other->__tag\n"
+        emit "        __storage = other->__storage\n"
+        emit "        other->__tag = -1\n"
+        emit "        other->__storage = null\n"
+        emit "    }\n"
+        emit "}\n"
+        emit "\n"
+
+        // Returns the number of alternatives in this variant type.
+        int alternative_count() {
+            return Rest.length + 1
+        }
+
+        // Returns the active alternative index, or -1 for null and valueless
+        // variants.
+        int index(variant* value) {
+            if (value == null || value->__tag < 0 || value->__tag > alternative_count() - 1) {
+                return -1
+            }
+            return value->__tag
+        }
+
+        // Reports whether a non-null variant contains an active alternative.
+        bool has_value(variant* value) {
+            return index(value) >= 0
+        }
+
+        // Reports whether a variant currently holds the supplied alternative.
+        bool holds(variant* value, int alternative) {
+            return index(value) == alternative
+        }
+
+        // Releases the active alternative and leaves the variant valueless.
+        void reset(variant* value) {
+            if (value == null) {
+                return
+            }
+            __variant_destroy_state(value->__tag, value->__storage)
+            value->__tag = -1
+            value->__storage = null
+        }
+
+        // Installs the first alternative and destroys any previous value.
+        bool set_0(variant* target, First value) {
+            if (target == null) {
+                return false
+            }
+            __variant_destroy_state(target->__tag, target->__storage)
+            target->__tag = -1
+            target->__storage = null
+            void* storage = __variant_box_generic<First>.__box_create(value)
+            if (storage == null) {
+                return false
+            }
+            target->__storage = storage
+            target->__tag = 0
+            return true
+        }
+
+        // Creates a variant containing the first alternative.
+        variant make_0(First value) {
+            variant result
+            set_0(&result, value)
+            return result
+        }
+
+        // Reports whether the first alternative is active.
+        bool is_0(variant* target) {
+            return target != null && target->__tag == 0 && target->__storage != null
+        }
+
+        // Returns a pointer to the first alternative, or null for any other
+        // tag or a null target.
+        First* get_0(variant* target) {
+            if (!is_0(target)) {
+                return null
+            }
+            return __variant_box_generic<First>.__box_value(target->__storage)
+        }
+
+        const for (int i = 0; i < Rest.length; i++) {
+            emit "    // Installs the alternative at compile-time index ", i + 1, ".\n"
+            emit "    bool set_", i + 1, "(variant* target, ", Rest[i].typename, " value) {\n"
+            emit "        if (target == null) { return false }\n"
+            emit "        __variant_destroy_state(target->__tag, target->__storage)\n"
+            emit "        target->__tag = -1\n"
+            emit "        target->__storage = null\n"
+            emit "        void* storage = __variant_box_generic<", Rest[i].typename, ">.__box_create(value)\n"
+            emit "        if (storage == null) { return false }\n"
+            emit "        target->__storage = storage\n"
+            emit "        target->__tag = ", i + 1, "\n"
+            emit "        return true\n"
+            emit "    }\n"
+            emit "\n"
+            emit "    // Creates a variant containing the alternative at compile-time index ", i + 1, ".\n"
+            emit "    variant make_", i + 1, "(", Rest[i].typename, " value) {\n"
+            emit "        variant result\n"
+            emit "        set_", i + 1, "(&result, value)\n"
+            emit "        return result\n"
+            emit "    }\n"
+            emit "\n"
+            emit "    // Reports whether the alternative at compile-time index ", i + 1, " is active.\n"
+            emit "    bool is_", i + 1, "(variant* target) {\n"
+            emit "        return target != null && target->__tag == ", i + 1, " && target->__storage != null\n"
+            emit "    }\n"
+            emit "\n"
+            emit "    // Returns a pointer to the alternative at compile-time index ", i + 1, " or null.\n"
+            emit "    ", Rest[i].typename, "* get_", i + 1, "(variant* target) {\n"
+            emit "        if (!is_", i + 1, "(target)) { return null }\n"
+            emit "        return __variant_box_generic<", Rest[i].typename, ">.__box_value(target->__storage)\n"
+            emit "    }\n"
+            emit "\n"
+        }
+    }
+}
+
+@endif

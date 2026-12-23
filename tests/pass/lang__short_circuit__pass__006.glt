@@ -1,0 +1,19 @@
+// lang__short_circuit__pass__006.glt
+// expect output 0 false true true true
+
+int calls = 0
+
+bool bump() {
+    calls = calls + 1
+    return true
+}
+
+const bool lazy_and = false && bump()
+const bool lazy_or = true || bump()
+const bool lazy_else = false ? bump() : true
+const bool lazy_then = true ? true : bump()
+
+int main() {
+    output(calls, " ", lazy_and, " ", lazy_or, " ", lazy_else, " ", lazy_then)
+    return 0
+}

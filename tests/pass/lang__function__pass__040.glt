@@ -3,7 +3,7 @@
 // x
 
 @if (!is_defined("DEBUG")) {
-    @cond DEBUG = 1
+    @set DEBUG = 1
 }
 int main() {
     output("x\n")

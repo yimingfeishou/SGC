@@ -2,7 +2,7 @@
 // expect output
 // AB
 
-@cond VALUE = 1
+@set VALUE = 1
 
 int main() {
     @if (VALUE == 1)

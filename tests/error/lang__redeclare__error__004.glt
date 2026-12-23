@@ -1,5 +1,5 @@
 // lang__redeclare__error__004.glt
-// expect error ER 0058
+// expect error ER 0052
 
 generic Box<T> {
     struct Box {

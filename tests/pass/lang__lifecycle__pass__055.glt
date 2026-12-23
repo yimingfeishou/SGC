@@ -1,0 +1,27 @@
+// lang__lifecycle__pass__055.glt
+// expect output
+// 11 1 22 2
+
+int destroyed = 0
+
+struct Tracked {
+    constructor () {
+    }
+
+    destructor () {
+        destroyed = destroyed + 1
+    }
+}
+
+int choose(bool take_first) {
+    Tracked local = Tracked()
+    if (take_first) {
+        return 11
+    }
+    return 22
+}
+
+int main() {
+    output(choose(true), " ", destroyed, " ", choose(false), " ", destroyed, "\n")
+    return 0
+}

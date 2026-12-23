@@ -1,0 +1,40 @@
+// sl__pointer__pass__003.glt
+// expect output
+// 2 false false
+// 1 true false
+// 0 true
+// 0 true
+
+guide "pointer.glt"
+access namespace sl
+
+int main() {
+    shared_ptr_generic<int>
+    shared_ptr first
+    shared_ptr second
+    int* raw = heap(int)
+    if (raw == null) {
+        return 1
+    }
+    *raw = 10
+    if (!reset(&first, raw)) {
+        free(raw)
+        return 2
+    }
+    second = first
+    output(use_count(&first), " ", empty(&second), " ", unique(&first), "\n")
+    first = move(second)
+    weak_ptr_generic<int>
+    weak_ptr observer = weak_ptr(&first)
+    weak_ptr copied
+    copied = observer
+    output(shared_ptr_generic<int>.use_count(&first), " ", shared_ptr_generic<int>.empty(&second), " ", weak_ptr_generic<int>.expired(&copied), "\n")
+    shared_ptr_generic<int>.reset(&first)
+    shared_ptr locked
+    weak_ptr_generic<int>.lock(&copied, &locked)
+    output(weak_ptr_generic<int>.use_count(&copied), " ", weak_ptr_generic<int>.expired(&copied), "\n")
+    weak_ptr_generic<int>.reset(&copied)
+    weak_ptr_generic<int>.reset(&observer)
+    output(weak_ptr_generic<int>.use_count(&copied), " ", shared_ptr_generic<int>.empty(&locked), "\n")
+    return 0
+}

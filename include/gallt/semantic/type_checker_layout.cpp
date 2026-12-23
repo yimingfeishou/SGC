@@ -68,7 +68,7 @@ namespace gallt {
                 type_contains_struct_by_value(*type.element_type, target, visited);
         }
 
-        if (type.kind != TypeKind::Struct) {
+        if (!type.is_struct_or_union()) {
             return false;
         }
 
@@ -95,23 +95,13 @@ namespace gallt {
     std::size_t TypeChecker::type_size_of(const AST::Type& type) {
         std::size_t size = 0;
         std::size_t align = 1;
-        const StructDefinitionLookup lookup =
-            [this](const AST::Type& candidate)
-                -> const AST::StructDefinition* {
-            return get_struct_definition(candidate.struct_name);
-        };
-        return type_layout_of(type, lookup, size, align) ? size : 0;
+        return type_layout(type, size, align) ? size : 0;
     }
 
     std::size_t TypeChecker::type_align_of(const AST::Type& type) {
         std::size_t size = 0;
         std::size_t align = 1;
-        const StructDefinitionLookup lookup =
-            [this](const AST::Type& candidate)
-                -> const AST::StructDefinition* {
-            return get_struct_definition(candidate.struct_name);
-        };
-        return type_layout_of(type, lookup, size, align) ? align : 1;
+        return type_layout(type, size, align) ? align : 1;
     }
 
     bool TypeChecker::type_layout_of_name(const std::string& name, std::size_t& size,
@@ -125,10 +115,15 @@ namespace gallt {
             named = AST::Type::make_struct(name);
         } else {
             const Symbol* symbol = sym_table_.lookup(name);
-            if (symbol == nullptr || symbol->kind == SymbolKind::Function) {
+            if (symbol == nullptr) {
                 return false;
             }
-            named = symbol->type;
+            if (symbol->kind == SymbolKind::Function) {
+                named = function_type_of(*symbol);
+                named.function_pointer = true;
+            } else {
+                named = symbol->type;
+            }
         }
         size = type_size_of(named);
         align = type_align_of(named);
@@ -136,42 +131,13 @@ namespace gallt {
     }
 
     bool TypeChecker::is_complete_type(const AST::Type& type) {
-        if (type.kind == TypeKind::Void) { return true; }
-        if (type_has_unresolved_generic(type)) { return true; }
-        if (type.kind == TypeKind::Int || type.kind == TypeKind::Lint ||
-            type.kind == TypeKind::Uint || type.kind == TypeKind::Luint ||
-            type.kind == TypeKind::Sint || type.kind == TypeKind::Suint ||
-            type.kind == TypeKind::Float ||
-            type.kind == TypeKind::Double || type.kind == TypeKind::Char ||
-            type.kind == TypeKind::Uchar ||
-            type.kind == TypeKind::Bool || type.kind == TypeKind::String ||
-            type.kind == TypeKind::File ||
-            type.kind == TypeKind::Reflect) {
-            return true;
-        }
-        if (type.kind == TypeKind::Pointer) {
-            return true;
-        }
-        if (type.kind == TypeKind::Array) {
-            if (!type.array_size.has_value() || type.array_size.value() == 0) { return false; }
-            if (type.element_type) { return is_complete_type(*type.element_type); }
-            return false;
-        }
-        if (type.kind == TypeKind::Struct) {
-            return get_struct_definition(type.struct_name) != nullptr;
-        }
-        if (type.kind == TypeKind::Function) {
-            if (type.return_type && !is_complete_type(*type.return_type) && type.return_type->kind != TypeKind::Void) {
-                return false;
-            }
-            for (const auto& p : type.parameter_types) {
-                if (!is_complete_type(p) && p.kind != TypeKind::Void) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        return false;
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(
+                candidate.struct_name);
+        };
+        return complete_type_for(type, lookup);
     }
 
     std::optional<size_t> TypeChecker::evaluate_const_expression(AST::Expression* expr) {
@@ -234,7 +200,7 @@ namespace gallt {
             check_expression(expr);
 
             ConstexprValue value;
-            if (!evaluate_constexpr_expression(expr, value)) {
+            if (!evaluate_constexpr_expression(expr, value, false)) {
                 return std::nullopt;
             }
 
@@ -257,7 +223,7 @@ namespace gallt {
     }
 
     std::optional<long long> TypeChecker::evaluate_signed_const_integer_expression(
-        AST::Expression* expr) {
+        const AST::Expression* expr) {
         if (expr == nullptr) { return std::nullopt; }
         ConstantEvaluationContext ctx;
         ctx.type_layout = [this](const std::string& type_name, std::size_t& size,
@@ -281,7 +247,17 @@ namespace gallt {
         double float_value = 0.0;
         bool is_float = false;
         if (!evaluate_constant_expression(expr, int_value, float_value, is_float, ctx)) {
-            return std::nullopt;
+            ConstexprValue value;
+            if (!evaluate_constexpr_expression(expr, value, false)) {
+                return std::nullopt;
+            }
+            if (value.type.kind == TypeKind::String ||
+                !value.type.is_arithmetic()) {
+                return std::nullopt;
+            }
+            is_float = value.type.is_floating();
+            int_value = value.as_integer();
+            float_value = value.as_floating();
         }
         if (is_float) {
             const auto truncated = static_cast<long long>(float_value);
@@ -628,17 +604,29 @@ namespace gallt {
         }
 
         if (auto* e = dynamic_cast<LogicalAndExpression*>(expr)) {
+            if (!is_compile_time_constant_expression(
+                e->left.get(), allow_object_address)) {
+                return false;
+            }
+            const std::optional<long long> left =
+                evaluate_signed_const_integer_expression(e->left.get());
+            if (!left.has_value()) { return false; }
+            if (*left == 0) { return true; }
             return is_compile_time_constant_expression(
-                    e->left.get(), allow_object_address) &&
-                is_compile_time_constant_expression(
-                    e->right.get(), allow_object_address);
+                e->right.get(), allow_object_address);
         }
 
         if (auto* e = dynamic_cast<LogicalOrExpression*>(expr)) {
+            if (!is_compile_time_constant_expression(
+                e->left.get(), allow_object_address)) {
+                return false;
+            }
+            const std::optional<long long> left =
+                evaluate_signed_const_integer_expression(e->left.get());
+            if (!left.has_value()) { return false; }
+            if (*left != 0) { return true; }
             return is_compile_time_constant_expression(
-                    e->left.get(), allow_object_address) &&
-                is_compile_time_constant_expression(
-                    e->right.get(), allow_object_address);
+                e->right.get(), allow_object_address);
         }
 
         if (auto* post = dynamic_cast<PostfixExpression*>(expr)) {
@@ -837,18 +825,39 @@ namespace gallt {
         }
 
         if (auto* binary = dynamic_cast<const LogicalAndExpression*>(expr)) {
-            return expression_has_side_effect(binary->left.get()) ||
-                expression_has_side_effect(binary->right.get());
+            if (expression_has_side_effect(binary->left.get())) {
+                return true;
+            }
+            const std::optional<long long> left =
+                evaluate_signed_const_integer_expression(binary->left.get());
+            if (left.has_value() && *left == 0) { return false; }
+            return expression_has_side_effect(binary->right.get());
         }
 
         if (auto* binary = dynamic_cast<const LogicalOrExpression*>(expr)) {
-            return expression_has_side_effect(binary->left.get()) ||
-                expression_has_side_effect(binary->right.get());
+            if (expression_has_side_effect(binary->left.get())) {
+                return true;
+            }
+            const std::optional<long long> left =
+                evaluate_signed_const_integer_expression(binary->left.get());
+            if (left.has_value() && *left != 0) { return false; }
+            return expression_has_side_effect(binary->right.get());
         }
 
         if (auto* conditional = dynamic_cast<const ConditionalExpression*>(expr)) {
-            return expression_has_side_effect(conditional->condition.get()) ||
-                expression_has_side_effect(conditional->then_expr.get()) ||
+            if (expression_has_side_effect(conditional->condition.get())) {
+                return true;
+            }
+            const std::optional<long long> condition =
+                evaluate_signed_const_integer_expression(
+                    conditional->condition.get());
+            if (condition.has_value()) {
+                return expression_has_side_effect(
+                    *condition != 0
+                        ? conditional->then_expr.get()
+                        : conditional->else_expr.get());
+            }
+            return expression_has_side_effect(conditional->then_expr.get()) ||
                 expression_has_side_effect(conditional->else_expr.get());
         }
 
@@ -1048,20 +1057,45 @@ namespace gallt {
             }
 
             if (auto* binary = dynamic_cast<const LogicalAndExpression*>(expr)) {
-                return expression_has_observable_effect(binary->left.get()) ||
-                    expression_has_observable_effect(binary->right.get());
+                if (expression_has_observable_effect(binary->left.get())) {
+                    return true;
+                }
+                const std::optional<long long> left =
+                    evaluate_signed_const_integer_expression(
+                        binary->left.get());
+                if (left.has_value() && *left == 0) { return false; }
+                return expression_has_observable_effect(
+                    binary->right.get());
             }
 
             if (auto* binary = dynamic_cast<const LogicalOrExpression*>(expr)) {
-                return expression_has_observable_effect(binary->left.get()) ||
-                    expression_has_observable_effect(binary->right.get());
+                if (expression_has_observable_effect(binary->left.get())) {
+                    return true;
+                }
+                const std::optional<long long> left =
+                    evaluate_signed_const_integer_expression(
+                        binary->left.get());
+                if (left.has_value() && *left != 0) { return false; }
+                return expression_has_observable_effect(
+                    binary->right.get());
             }
 
             if (auto* conditional =
                 dynamic_cast<const ConditionalExpression*>(expr)) {
+                if (expression_has_observable_effect(
+                    conditional->condition.get())) {
+                    return true;
+                }
+                const std::optional<long long> condition =
+                    evaluate_signed_const_integer_expression(
+                        conditional->condition.get());
+                if (condition.has_value()) {
+                    return expression_has_observable_effect(
+                        *condition != 0
+                            ? conditional->then_expr.get()
+                            : conditional->else_expr.get());
+                }
                 return expression_has_observable_effect(
-                        conditional->condition.get()) ||
-                    expression_has_observable_effect(
                         conditional->then_expr.get()) ||
                     expression_has_observable_effect(
                         conditional->else_expr.get());
@@ -1156,6 +1190,10 @@ namespace gallt {
 
             if (auto* statement =
                 dynamic_cast<const ExpressionStatement*>(stmt)) {
+                if (statement->resolved_as_type ||
+                    statement->expr == nullptr) {
+                    return false;
+                }
                 return expression_has_observable_effect(statement->expr.get());
             }
 
@@ -1333,7 +1371,7 @@ namespace gallt {
 
             auto type = expression_types_.find(expression->expr.get());
             if (type != expression_types_.end() &&
-                type->second.kind == TypeKind::Struct &&
+                type->second.is_struct_or_union() &&
                 type->second.struct_name == decl->type.struct_name) {
                 const bool moving = is_move_source(expression->expr.get());
                 const std::string& special_name = moving
@@ -1428,7 +1466,6 @@ namespace gallt {
         case TypeKind::Uchar:
         case TypeKind::Bool:
         case TypeKind::String:
-        case TypeKind::File:
         case TypeKind::Void:
             return true;
         case TypeKind::Pointer:
@@ -1437,10 +1474,14 @@ namespace gallt {
             return type.array_size.has_value() && type.array_size.value() > 0 &&
                 type.element_type && can_query_layout_type(*type.element_type);
         case TypeKind::Struct:
+        case TypeKind::Union:
             return get_struct_definition(type.struct_name) != nullptr;
         case TypeKind::Reflect:
             return false;
         case TypeKind::Function:
+            if (!type.function_pointer) {
+                return false;
+            }
             if (type.return_type && !can_query_layout_type(*type.return_type)) {
                 return false;
             }
@@ -1457,162 +1498,56 @@ namespace gallt {
     }
 
     bool TypeChecker::type_is_copyable(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type ? type_is_copyable(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def =
-                get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_copy) { return false; }
-
-            for (const auto& member : def->members) {
-                if (!type_is_copyable(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(candidate.struct_name);
+        };
+        return lifecycle_transfer::is_operation_available(type,
+            lifecycle_transfer::LifecycleOperation::CopyConstruct, lookup);
     }
 
     bool TypeChecker::type_is_movable(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type ? type_is_movable(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def =
-                get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_move) { return false; }
-
-            for (const auto& member : def->members) {
-                if (!type_is_movable(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(candidate.struct_name);
+        };
+        return lifecycle_transfer::is_operation_available(type,
+            lifecycle_transfer::LifecycleOperation::MoveConstruct, lookup);
     }
 
     bool TypeChecker::type_is_copy_constructible(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type
-                ? type_is_copy_constructible(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def = get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_copy || def->no_copy_ctor) { return false; }
-
-            for (const auto& special : def->special_members) {
-                if (special != nullptr &&
-                    special->kind == SpecialMemberFunction::Kind::CopyConstructor) {
-                    return true;
-                }
-            }
-
-            for (const auto& member : def->members) {
-                if (!type_is_copy_constructible(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        return type_is_copyable(type);
     }
 
     bool TypeChecker::type_is_move_constructible(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type
-                ? type_is_move_constructible(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def = get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_move || def->no_move_ctor) { return false; }
-
-            for (const auto& special : def->special_members) {
-                if (special != nullptr &&
-                    special->kind == SpecialMemberFunction::Kind::MoveConstructor) {
-                    return true;
-                }
-            }
-
-            for (const auto& member : def->members) {
-                if (!type_is_move_constructible(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        return type_is_movable(type);
     }
 
     bool TypeChecker::type_is_copy_assignable(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type
-                ? type_is_copy_assignable(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def = get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_copy || def->no_copy_assign) { return false; }
-
-            for (const auto& special : def->special_members) {
-                if (special != nullptr &&
-                    special->kind == SpecialMemberFunction::Kind::CopyAssignment) {
-                    return true;
-                }
-            }
-
-            for (const auto& member : def->members) {
-                if (!type_is_copy_assignable(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(candidate.struct_name);
+        };
+        return lifecycle_transfer::is_operation_available(type,
+            lifecycle_transfer::LifecycleOperation::CopyAssign, lookup);
     }
 
     bool TypeChecker::type_is_move_assignable(const AST::Type& type) const {
-        switch (type.kind) {
-        case TypeKind::Array:
-            return type.element_type
-                ? type_is_move_assignable(*type.element_type) : true;
-        case TypeKind::Struct: {
-            AST::StructDefinition* def = get_struct_definition(type.struct_name);
-            if (def == nullptr) { return true; }
-            if (def->no_move || def->no_move_assign) { return false; }
-
-            for (const auto& special : def->special_members) {
-                if (special != nullptr &&
-                    special->kind == SpecialMemberFunction::Kind::MoveAssignment) {
-                    return true;
-                }
-            }
-
-            for (const auto& member : def->members) {
-                if (!type_is_move_assignable(member.type)) { return false; }
-            }
-
-            return true;
-        }
-        default:
-            return true;
-        }
+        const StructDefinitionLookup lookup =
+            [this](const AST::Type& candidate)
+                -> const AST::StructDefinition* {
+            return get_struct_definition(candidate.struct_name);
+        };
+        return lifecycle_transfer::is_operation_available(type,
+            lifecycle_transfer::LifecycleOperation::MoveAssign, lookup);
     }
 
     ErrorCode TypeChecker::copy_violation_code(const AST::Type& type,
         bool assignment) const {
-        AST::StructDefinition* def = type.kind == TypeKind::Struct
+        AST::StructDefinition* def = type.is_struct_or_union()
             ? get_struct_definition(type.struct_name) : nullptr;
         if (def != nullptr && !def->no_copy) {
             if (assignment && def->no_copy_assign) {
@@ -1627,7 +1562,7 @@ namespace gallt {
 
     ErrorCode TypeChecker::move_violation_code(const AST::Type& type,
         bool assignment) const {
-        AST::StructDefinition* def = type.kind == TypeKind::Struct
+        AST::StructDefinition* def = type.is_struct_or_union()
             ? get_struct_definition(type.struct_name) : nullptr;
         if (def != nullptr && !def->no_move) {
             if (assignment && def->no_move_assign) {

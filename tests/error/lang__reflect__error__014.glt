@@ -1,5 +1,5 @@
 // lang__reflect__error__014.glt
-// expect error ER 0166
+// expect error ER 0160
 
 struct Holder {
     reflect target

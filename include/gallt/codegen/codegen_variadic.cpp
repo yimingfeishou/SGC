@@ -40,6 +40,7 @@ namespace gallt {
         case TypeKind::Function:
             return "null";
         case TypeKind::Struct:
+        case TypeKind::Union:
         case TypeKind::String:
         case TypeKind::Array:
             return "zeroinitializer";
@@ -168,39 +169,12 @@ namespace gallt {
 
     bool CodeGenerator::gen_variadic_call_arguments(
         std::vector<AST::Expression*>& all_args,
-        const std::vector<AST::Type>& params, std::vector<std::string>& ir_args,
+        const AST::Type& element, std::size_t fixed,
+        std::vector<std::string>& ir_args,
         std::vector<std::string>& ir_arg_types,
         std::vector<std::string>& owned_args, std::string& heap_storage) {
-        const std::size_t fixed = params.size() - 1;
-        const AST::Type& element = params.back();
         const std::string element_type = llvm_type(element);
         heap_storage.clear();
-
-        for (std::size_t i = 0; i < all_args.size() && i < fixed; ++i) {
-            AST::Expression* argument = all_args[i];
-            bool explicit_move = false;
-            bool explicit_copy = false;
-            AST::Expression* source = unwrap_copy_move_argument(argument,
-                explicit_move, explicit_copy);
-
-            ExprValue arg = gen_expr(source);
-            if (!arg.owned_string.empty()) {
-                owned_args.push_back(arg.owned_string);
-            }
-            const bool move_argument = !explicit_copy &&
-                (explicit_move || !expression_is_lvalue(source));
-            const bool aggregate_argument =
-                aggregate_parameter_uses_pointer(params[i]) &&
-                (arg.type.kind == TypeKind::Struct ||
-                    arg.type.kind == TypeKind::String);
-
-            if (aggregate_argument) {
-                ir_args.push_back(aggregate_call_argument(params[i], arg, move_argument));
-            } else {
-                ir_args.push_back(convert_value(arg.value, arg.type, params[i]));
-            }
-            ir_arg_types.push_back(parameter_ir_type(params[i]));
-        }
 
         const std::size_t tail = all_args.size() > fixed
             ? all_args.size() - fixed : 0;
@@ -252,7 +226,7 @@ namespace gallt {
 
             for (std::size_t i = 0; i < tail; ++i) {
                 std::string slot = new_temp("packslot");
-                emit_line(slot + " = getelementptr [" + std::to_string(tail) +
+                emit_line(slot + " = getelementptr inbounds [" + std::to_string(tail) +
                     " x " + element_type + "], ptr " + storage + ", i32 0, i32 " +
                     std::to_string(i));
                 store_pack_element(element, slot, all_args[fixed + i], owned_args);
@@ -268,6 +242,7 @@ namespace gallt {
         const std::size_t element_size = type_size(element);
         const std::string element_bytes = std::to_string(element_size == 0 ? 1
             : element_size);
+        const std::string element_alignment = std::to_string(type_align(element));
         std::string total = "0";
 
         for (std::size_t k = 0; k < tail; ++k) {
@@ -294,7 +269,7 @@ namespace gallt {
         for (std::size_t k = 0; k < tail; ++k) {
             const VariadicPackLocal* source = expansion_source(fixed + k);
             std::string slot = new_temp("packslot");
-            emit_line(slot + " = getelementptr " + element_type + ", ptr " +
+            emit_line(slot + " = getelementptr inbounds " + element_type + ", ptr " +
                 base + ", i32 " + offset);
             std::string next = new_temp("packoffset");
 
@@ -316,8 +291,9 @@ namespace gallt {
                 std::string copy_bytes = new_temp("packcopybytes");
                 emit_line(copy_bytes + " = mul i64 " + length64 + ", " +
                     element_bytes);
-                emit_line("call void @llvm.memcpy.p0.p0.i64(ptr align 1 " + slot +
-                    ", ptr align 1 " + source_data + ", i64 " + copy_bytes +
+                emit_line("call void @llvm.memcpy.p0.p0.i64(ptr align " +
+                    element_alignment + " " + slot + ", ptr align " +
+                    element_alignment + " " + source_data + ", i64 " + copy_bytes +
                     ", i1 false)");
                 emit_line("br label %" + after_label);
                 start_block(after_label);
@@ -337,7 +313,7 @@ namespace gallt {
     void CodeGenerator::store_pack_element(const AST::Type& element,
         const std::string& slot, AST::Expression* expr,
         std::vector<std::string>& owned_args) {
-        ExprValue arg = gen_expr(expr);
+        ExprValue arg = gen_aggregate_argument_source(expr, element);
         if (!arg.owned_string.empty()) {
             owned_args.push_back(arg.owned_string);
         }
@@ -346,7 +322,7 @@ namespace gallt {
         std::string converted;
 
         if (aggregate_parameter_uses_pointer(element) &&
-            (arg.type.kind == TypeKind::Struct ||
+            (arg.type.is_struct_or_union() ||
                 arg.type.kind == TypeKind::String)) {
             std::string pointer = aggregate_argument_pointer(element, arg);
 
@@ -436,15 +412,16 @@ namespace gallt {
             return false;
         }
 
-        std::string counter = emit_alloca("i32", "packindex");
-        emit_line("store i32 0, ptr " + counter);
         std::string condition_label = new_label("outpackcond");
         std::string body_label = new_label("outpackbody");
         std::string end_label = new_label("outpackend");
+        std::string next = new_temp("packnext");
+        std::string initial_block = current_label_;
         emit_line("br label %" + condition_label);
         start_block(condition_label);
         std::string index = new_temp("packindex");
-        emit_line(index + " = load i32, ptr " + counter);
+        emit_line(index + " = phi i32 [ 0, %" + initial_block + " ], [ " +
+            next + ", %" + body_label + " ]");
         std::string in_range = new_temp("packinrange");
         emit_line(in_range + " = icmp slt i32 " + index + ", " +
             pack_length_value(*pack));
@@ -470,9 +447,7 @@ namespace gallt {
         }
 
         emit_output_value(pack->element, address, value, use_stderr);
-        std::string next = new_temp("packnext");
         emit_line(next + " = add i32 " + index + ", 1");
-        emit_line("store i32 " + next + ", ptr " + counter);
         emit_line("br label %" + condition_label);
         start_block(end_label);
         return true;

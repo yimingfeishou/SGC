@@ -1,0 +1,13 @@
+// lang__const__error__045.glt
+// expect error ER 0165
+
+int out_of_bounds() const {
+    int values[1] = {1}
+    return values[1]
+}
+
+const int value = out_of_bounds()
+
+int main() {
+    return value
+}

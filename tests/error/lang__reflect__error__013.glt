@@ -1,5 +1,5 @@
 // lang__reflect__error__013.glt
-// expect error ER 0167
+// expect error ER 0161
 
 reflect make_reflection() {
     return reflect<int>

@@ -1,0 +1,24 @@
+// lang__union__pass__014.glt
+// expect output
+// 8 8
+
+union Wide {
+    int first
+    lint second
+}
+
+generic UnionLayout<T> {
+    int size_value() {
+        return size(T)
+    }
+
+    int align_value() {
+        return align(T)
+    }
+}
+
+int main() {
+    output(UnionLayout<Wide>.size_value(), " ")
+    output(UnionLayout<Wide>.align_value())
+    return 0
+}

@@ -32,6 +32,7 @@ namespace gallt {
         std::vector<std::string> param_names;
         std::vector<std::vector<std::string>> parameter_name_declarations;
         bool is_variadic = false;
+        bool c_variadic = false;
         AST::FunctionDefinition* function_node = nullptr;
         AST::ExternDeclaration* extern_node = nullptr;
         bool is_builtin = false;
@@ -161,6 +162,7 @@ namespace gallt {
         for (const Symbol& existing : set) {
             if (existing.param_types.size() != sym.param_types.size()) { continue; }
             if (existing.is_variadic != sym.is_variadic) { continue; }
+            if (existing.c_variadic != sym.c_variadic) { continue; }
             bool same = true;
 
             for (std::size_t i = 0; i < existing.param_types.size(); ++i) {

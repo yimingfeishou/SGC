@@ -1,0 +1,16 @@
+// lang__string__pass__005.glt
+// expect output
+// text 7
+
+struct Mixed {
+    string text
+    int number
+}
+
+int main() {
+    Mixed value
+    value.text = "text"
+    value.number = 7
+    output(value.text, " ", value.number)
+    return 0
+}

@@ -1,5 +1,5 @@
 // lang__generics__error__055.glt
-// expect error ER 0104
+// expect error ER 0098
 
 generic G<T: int> {
     const if (f(1) > 0) {

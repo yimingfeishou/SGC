@@ -1,5 +1,5 @@
 // lang__namespace__error__013.glt
-// expect error ER 0093
+// expect error ER 0087
 
 namespace builtin {
     int custom() {

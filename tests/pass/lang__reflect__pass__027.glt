@@ -64,7 +64,7 @@ generic TypeStability<T> {
     }
 }
 
-typealias void(string text)* = UnstableType
+typealias UnstableType = void(string text)*
 
 int main() {
     output(Choice<int>.stable(), " ", Same<int>.stable(), " ", Mixed<int>.stable(), " ")

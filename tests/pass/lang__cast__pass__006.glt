@@ -2,6 +2,8 @@
 // expect output
 // false false
 
+guide "file.glt"
+
 struct Point {
     int x
 }
@@ -13,7 +15,7 @@ int add(int a, int b) {
 int main() {
     Point point = {5}
     Point* handle = &point
-    file stream = bitcopy<file>(handle)
+    sl::file* stream = bitcopy<sl::file*>(handle)
     int(int, int)* callback = bitcopy<int(int, int)*>(handle)
     output(stream == null, " ", callback == null)
     return 0

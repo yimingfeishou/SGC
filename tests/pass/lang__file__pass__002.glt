@@ -1,8 +1,10 @@
 // lang__file__pass__002.glt
 // expect output
 
+guide "file.glt"
+
 int main() {
-    file* fp = builtin::fileopen("./missing.txt", "r")
-    builtin::fileseek(fp, 0, 5)
+    sl::file* fp = sl::fileopen("./missing.txt", "r")
+    sl::fileseek(fp, 0, 5)
     return 0
 }

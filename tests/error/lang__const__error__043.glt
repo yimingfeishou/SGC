@@ -1,0 +1,14 @@
+// lang__const__error__043.glt
+// expect error ER 0165
+
+int partial(int value) const {
+    if (value > 0) {
+        return 1
+    }
+}
+
+const int result = partial(0)
+
+int main() {
+    return result
+}

@@ -1,5 +1,5 @@
 // lang__const__error__030.glt
-// expect error ER 0100
+// expect error ER 0094
 
 generic Bad<T> {
     emit "1 + 2\n"

@@ -1,5 +1,5 @@
 // lang__varargs__error__009.glt
-// expect error ER 0141
+// expect error ER 0135
 
 int pick(int a, int... rest) {
     return rest.length

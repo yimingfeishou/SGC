@@ -1,0 +1,20 @@
+// sl__math__pass__007.glt
+// expect output
+// true true true true true
+
+guide "math.glt"
+access namespace sl
+
+int main() {
+    double root_two = cbrt(2.0)
+    double negative_root_two = cbrt(-2.0)
+    double large = cbrt(1.0e300)
+    double small = cbrt(1.0e-300)
+    bool near_two = abs(root_two - 1.2599210498948732) < 1.0e-15
+    bool cube_error = abs(root_two * root_two * root_two - 2.0) < 1.0e-14
+    bool symmetric = abs(root_two + negative_root_two) < 1.0e-15
+    bool large_ok = large > 9.99999999999999e99 && large < 1.00000000000001e100
+    bool small_ok = small > 9.99999999999999e-101 && small < 1.00000000000001e-100
+    output(near_two, " ", cube_error, " ", symmetric, " ", large_ok, " ", small_ok, "\n")
+    return 0
+}

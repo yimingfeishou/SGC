@@ -1,0 +1,105 @@
+// lang__function_pointer__pass__008.glt
+// expect output
+// copy 7 1 1 1 0
+// fp_copy 7 1 1 1 0
+// fp_move 11 0 1 0 1 true
+// order 3 2 2 2 0 21
+// fp_order 3 2 2 2 0 21
+
+int allocations = 0
+int frees = 0
+int copies = 0
+int moves = 0
+int order = 0
+
+struct Buffer {
+    int* data
+
+    constructor (int value) {
+        data = heap(int, 1)
+        data[0] = value
+        allocations = allocations + 1
+    }
+
+    copy_constructor (Buffer* other) {
+        data = heap(int, 1)
+        data[0] = other->data[0]
+        allocations = allocations + 1
+        copies = copies + 1
+    }
+
+    move_constructor (Buffer* other) {
+        data = other->data
+        other->data = null
+        moves = moves + 1
+    }
+
+    destructor () {
+        if (data != null) {
+            int destroyed_value = data[0]
+            free(data)
+            data = null
+            frees = frees + 1
+            order = order * 10 + destroyed_value
+        }
+    }
+}
+
+int value_of(Buffer value) {
+    return value.data[0]
+}
+
+int sum_pair(Buffer left, Buffer right) {
+    return left.data[0] + right.data[0]
+}
+
+int main() {
+    Buffer source = Buffer(7)
+    allocations = 0
+    frees = 0
+    copies = 0
+    moves = 0
+
+    int direct = value_of(source)
+    output("copy ", direct, " ", allocations, " ", frees, " ", copies, " ", moves, "\n")
+
+    allocations = 0
+    frees = 0
+    copies = 0
+    moves = 0
+
+    int(Buffer)* function = &value_of
+    int indirect = function(source)
+    output("fp_copy ", indirect, " ", allocations, " ", frees, " ", copies, " ", moves, "\n")
+
+    Buffer moved_source = Buffer(11)
+    allocations = 0
+    frees = 0
+    copies = 0
+    moves = 0
+
+    int moved = function(move(moved_source))
+    output("fp_move ", moved, " ", allocations, " ", frees, " ", copies, " ", moves, " ", moved_source.data == null, "\n")
+
+    Buffer first = Buffer(1)
+    Buffer second = Buffer(2)
+    allocations = 0
+    frees = 0
+    copies = 0
+    moves = 0
+    order = 0
+
+    int direct_pair = sum_pair(first, second)
+    output("order ", direct_pair, " ", allocations, " ", frees, " ", copies, " ", moves, " ", order, "\n")
+
+    allocations = 0
+    frees = 0
+    copies = 0
+    moves = 0
+    order = 0
+
+    int(Buffer, Buffer)* pair_function = &sum_pair
+    int indirect_pair = pair_function(first, second)
+    output("fp_order ", indirect_pair, " ", allocations, " ", frees, " ", copies, " ", moves, " ", order, "\n")
+    return 0
+}

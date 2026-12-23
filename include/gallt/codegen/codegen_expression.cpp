@@ -138,6 +138,136 @@ namespace gallt {
         return result;
     }
 
+    bool CodeGenerator::append_call_argument(
+        const AbiParamPlan& parameter, const AST::Type& want,
+        AST::Expression* argument, bool direct_c_extern,
+        std::vector<std::string>& rendered_args,
+        std::vector<std::string>& owned_args) {
+        bool explicit_move = false;
+        bool explicit_copy = false;
+        AST::Expression* source = unwrap_copy_move_argument(argument,
+            explicit_move, explicit_copy);
+        ExprValue arg = gen_aggregate_argument_source(source, want);
+        if (!arg.owned_string.empty()) {
+            owned_args.push_back(arg.owned_string);
+        }
+        const bool move_argument = !explicit_copy &&
+            (explicit_move || !expression_is_lvalue(source));
+        const bool transfer_object = !direct_c_extern;
+        auto fail = [&]() {
+            if (diagnostics_ != nullptr) {
+                diagnostics_->report_error(argument->location,
+                    ErrorCode::ExpressionSyntaxError,
+                    "function argument cannot be materialized");
+            }
+            return false;
+        };
+
+        std::string materialized;
+        switch (parameter.kind) {
+        case AbiParamKind::Value: {
+            if (want.is_struct_or_union()) {
+                aggregate_value(arg);
+            }
+            materialized = convert_value(arg.value, arg.type, want);
+            if (materialized.empty()) { return fail(); }
+            std::string text =
+                abi_physical_ir_type(parameter.type);
+            const std::string attribute =
+                abi_attribute_text(parameter.attribute);
+            if (!attribute.empty()) {
+                text += " " + attribute;
+            }
+            text += " " + materialized;
+            rendered_args.push_back(std::move(text));
+            return true;
+        }
+        case AbiParamKind::GalltPointer: {
+            materialized = aggregate_call_argument(
+                want, arg, move_argument);
+            if (materialized.empty()) { return fail(); }
+            rendered_args.push_back("ptr align " +
+                std::to_string(parameter.align) + " " + materialized);
+            return true;
+        }
+        case AbiParamKind::CStringPointer: {
+            std::string address = !arg.address.empty()
+                ? arg.address : arg.value;
+            if (address.empty()) { return fail(); }
+            materialized = string_cstr_pointer(address);
+            rendered_args.push_back("ptr " + materialized);
+            return true;
+        }
+        case AbiParamKind::CIndirectPointer: {
+            if (transfer_object) {
+                materialized = transfer_parameter_object(
+                    want, arg, move_argument);
+            } else {
+                std::string source_address =
+                    abi_source_address(want, arg, "cabi_arg");
+                if (!source_address.empty()) {
+                    materialized = emit_alloca(
+                        llvm_type(want), "cabi_copy");
+                    if (type_size(want) > 0) {
+                        emit_line(
+                            "call void @llvm.memcpy.p0.p0.i64(ptr align " +
+                            std::to_string(type_align(want)) +
+                            " " + materialized +
+                            ", ptr align " +
+                            std::to_string(type_align(want)) +
+                            " " + source_address + ", i64 " +
+                            std::to_string(type_size(want)) +
+                            ", i1 false)");
+                    }
+                }
+            }
+            if (materialized.empty()) { return fail(); }
+            rendered_args.push_back("ptr align " +
+                std::to_string(parameter.align) + " " + materialized);
+            return true;
+        }
+        case AbiParamKind::CByVal: {
+            materialized = transfer_object
+                ? transfer_parameter_object(
+                    want, arg, move_argument)
+                : abi_source_address(want, arg, "cabi_arg");
+            if (materialized.empty()) { return fail(); }
+            rendered_args.push_back("ptr byval(" +
+                abi_byval_type(parameter) + ") align " +
+                std::to_string(parameter.align) + " " + materialized);
+            return true;
+        }
+        case AbiParamKind::AggregateDirect: {
+            materialized = transfer_object
+                ? transfer_parameter_object(
+                    want, arg, move_argument)
+                : abi_source_address(want, arg, "cabi_arg");
+            if (materialized.empty() || parameter.pieces.empty()) {
+                return fail();
+            }
+            const AbiPiece& piece = parameter.pieces.front();
+            std::string value = pack_abi_piece(materialized, piece);
+            rendered_args.push_back(
+                abi_piece_ir_type(piece) + " " + value);
+            return true;
+        }
+        case AbiParamKind::AggregateSplit: {
+            materialized = transfer_object
+                ? transfer_parameter_object(
+                    want, arg, move_argument)
+                : abi_source_address(want, arg, "cabi_arg");
+            if (materialized.empty()) { return fail(); }
+            for (const AbiPiece& piece : parameter.pieces) {
+                std::string value = pack_abi_piece(materialized, piece);
+                rendered_args.push_back(
+                    abi_piece_ir_type(piece) + " " + value);
+            }
+            return true;
+        }
+        }
+        return false;
+    }
+
     CodeGenerator::ExprValue CodeGenerator::gen_expr(AST::Expression* expr) {
         if (expr == nullptr) {
             return ExprValue{};
@@ -155,7 +285,14 @@ namespace gallt {
         }
 
         if (auto* assign = dynamic_cast<AST::AssignmentExpression*>(expr)) {
-            ExprValue left = gen_expr(assign->left.get());
+            ExprValue left;
+            std::string assigned_value;
+            left.type = resolved_type(assign->left.get());
+            left.address = gen_address(assign->left.get());
+            left.is_lvalue = !left.address.empty();
+            if (left.address.empty()) {
+                left = gen_expr(assign->left.get());
+            }
             if (left.address.empty()) { return ExprValue{}; }
 
             const bool prefer_move =
@@ -171,7 +308,7 @@ namespace gallt {
                     }
                 }
 
-                if (left.type.kind == AST::TypeKind::Struct && source_expr != nullptr) {
+                if (left.type.is_struct_or_union() && source_expr != nullptr) {
                     std::string source_address = operand_address(source_expr);
                     if (!source_address.empty()) {
                         if (prefer_move) {
@@ -182,10 +319,6 @@ namespace gallt {
                         ExprValue result;
                         result.type = left.type;
                         result.address = left.address;
-                        result.is_lvalue = true;
-                        result.value = new_temp("assign_result");
-                        emit_line(result.value + " = load " + llvm_type(left.type) +
-                            ", ptr " + left.address);
                         return result;
                     }
                 }
@@ -194,7 +327,8 @@ namespace gallt {
             ExprValue right = gen_expr(assign->right.get());
 
             if (assign->op == AST::AssignmentExpression::Operator::Assign) {
-                emit_aggregate_assign(left.address, left.type, right, true, prefer_move);
+                assigned_value = emit_aggregate_assign(
+                    left.address, left.type, right, true, prefer_move);
             } else {
                 std::string old_value = new_temp("old");
                 std::string type_text = llvm_type(left.type);
@@ -218,6 +352,7 @@ namespace gallt {
                             ", ptr " + old_value + ", i64 " + idx);
                     }
                     emit_line("store ptr " + result + ", ptr " + left.address);
+                    assigned_value = result;
                 } else {
                     std::string result = new_temp("cmpd");
                     std::string type_text2 = llvm_type(left.type);
@@ -284,16 +419,14 @@ namespace gallt {
 
                     std::string converted = convert_value(result, op_type, left.type);
                     emit_line("store " + type_text2 + " " + converted + ", ptr " + left.address);
+                    assigned_value = converted;
                 }
             }
 
             ExprValue result;
             result.type = resolved_type(expr);
             result.address = left.address;
-            result.is_lvalue = true;
-            std::string type_text = llvm_type(result.type);
-            result.value = new_temp("assignresult");
-            emit_line(result.value + " = load " + type_text + ", ptr " + result.address);
+            result.value = assigned_value;
             return result;
         }
 
@@ -321,8 +454,6 @@ namespace gallt {
             start_block(eval_label);
             ExprValue right = gen_expr(logical->right.get());
             std::string rhs_i1 = truth_condition(right.value, right.type);
-            std::string rhs_i8 = new_temp("or_rhs");
-            emit_line(rhs_i8 + " = zext i1 " + rhs_i1 + " to i8");
             std::string rhs_block = current_label_.empty() ? eval_label : current_label_;
             emit_line("br label %" + end_label);
 
@@ -332,9 +463,11 @@ namespace gallt {
             start_block(end_label);
             ExprValue result;
             result.type = Type::make_bool();
-            result.value = new_temp("or_result");
-            emit_line(result.value + " = phi i8 [ 1, %" + true_label +
-                " ], [ " + rhs_i8 + ", %" + rhs_block + " ]");
+            std::string boolean = new_temp("or_result");
+            emit_line(boolean + " = phi i1 [ true, %" + true_label +
+                " ], [ " + rhs_i1 + ", %" + rhs_block + " ]");
+            result.value = new_temp("or_bool");
+            emit_line(result.value + " = zext i1 " + boolean + " to i8");
             return result;
         }
 
@@ -350,8 +483,6 @@ namespace gallt {
             start_block(eval_label);
             ExprValue right = gen_expr(logical_and->right.get());
             std::string rhs_i1 = truth_condition(right.value, right.type);
-            std::string rhs_i8 = new_temp("and_rhs");
-            emit_line(rhs_i8 + " = zext i1 " + rhs_i1 + " to i8");
             std::string rhs_block = current_label_.empty() ? eval_label : current_label_;
             emit_line("br label %" + end_label);
 
@@ -361,9 +492,11 @@ namespace gallt {
             start_block(end_label);
             ExprValue result;
             result.type = Type::make_bool();
-            result.value = new_temp("and_result");
-            emit_line(result.value + " = phi i8 [ 0, %" + false_label +
-                " ], [ " + rhs_i8 + ", %" + rhs_block + " ]");
+            std::string boolean = new_temp("and_result");
+            emit_line(boolean + " = phi i1 [ false, %" + false_label +
+                " ], [ " + rhs_i1 + ", %" + rhs_block + " ]");
+            result.value = new_temp("and_bool");
+            emit_line(result.value + " = zext i1 " + boolean + " to i8");
             return result;
         }
 
@@ -399,9 +532,27 @@ namespace gallt {
             }
 
             bool left_is_address = l.type.kind == TypeKind::Pointer ||
-                l.type.kind == TypeKind::File || l.type.kind == TypeKind::Function;
+                l.type.kind == TypeKind::Function;
             bool right_is_address = r.type.kind == TypeKind::Pointer ||
-                r.type.kind == TypeKind::File || r.type.kind == TypeKind::Function;
+                r.type.kind == TypeKind::Function;
+            if (left_is_address && right_is_address) {
+                std::string op;
+                switch (comp->op) {
+                case AST::ComparisonExpression::Operator::Equal: op = "eq"; break;
+                case AST::ComparisonExpression::Operator::NotEqual: op = "ne"; break;
+                case AST::ComparisonExpression::Operator::Greater: op = "ugt"; break;
+                case AST::ComparisonExpression::Operator::Less: op = "ult"; break;
+                case AST::ComparisonExpression::Operator::GreaterEqual: op = "uge"; break;
+                case AST::ComparisonExpression::Operator::LessEqual: op = "ule"; break;
+                }
+                std::string t = new_temp("ptrcmp");
+                emit_line(t + " = icmp " + op + " ptr " + l.value + ", " + r.value);
+                ExprValue result;
+                result.type = Type::make_bool();
+                result.value = new_temp("bool");
+                emit_line(result.value + " = zext i1 " + t + " to i8");
+                return result;
+            }
             if (left_is_address || right_is_address) {
                 std::string lv;
                 std::string rv;
@@ -542,7 +693,11 @@ namespace gallt {
 
             ExprValue condition = gen_expr(cond->condition.get());
             std::string predicate = truth_condition(condition.value, condition.type);
-            std::string slot = emit_alloca(llvm_type(v.type), "cond_slot");
+            const bool scalar_result = v.type.is_scalar();
+            std::string slot;
+            if (!scalar_result) {
+                slot = emit_alloca(llvm_type(v.type), "cond_slot");
+            }
 
             std::string then_label = new_label("condthen");
             std::string else_label = new_label("condelse");
@@ -551,13 +706,37 @@ namespace gallt {
                 ", label %" + else_label);
             start_block(then_label);
             ExprValue taken = gen_expr(cond->then_expr.get());
-            emit_aggregate_assign(slot, v.type, taken);
+            std::string taken_value;
+            std::string taken_block;
+            if (scalar_result) {
+                taken_value = convert_value(taken.value, taken.type, v.type);
+                taken_block = current_label_;
+            } else {
+                emit_aggregate_assign(slot, v.type, taken);
+            }
             emit_line("br label %" + end_label);
             start_block(else_label);
             ExprValue alternative = gen_expr(cond->else_expr.get());
-            emit_aggregate_assign(slot, v.type, alternative);
+            std::string alternative_value;
+            std::string alternative_block;
+            if (scalar_result) {
+                alternative_value = convert_value(
+                    alternative.value, alternative.type, v.type);
+                alternative_block = current_label_;
+            } else {
+                emit_aggregate_assign(slot, v.type, alternative);
+            }
             emit_line("br label %" + end_label);
             start_block(end_label);
+
+            if (scalar_result) {
+                v.value = new_temp("condval");
+                emit_line(v.value + " = phi " + llvm_type(v.type) + " [ " +
+                    taken_value + ", %" + taken_block + " ], [ " +
+                    alternative_value + ", %" + alternative_block + " ]");
+                return v;
+            }
+
             v.address = slot;
 
             if (v.type.kind == TypeKind::String) {
@@ -569,7 +748,7 @@ namespace gallt {
                 statement_temporaries_.push_back(record);
             }
 
-            if (v.type.kind == TypeKind::Struct || v.type.kind == TypeKind::Array) {
+            if (v.type.is_aggregate()) {
                 return v;
             }
 
@@ -579,13 +758,12 @@ namespace gallt {
         }
 
         if (auto* add = dynamic_cast<AST::AdditiveExpression*>(expr)) {
-            ExprValue l = gen_expr(add->left.get());
-            ExprValue r = gen_expr(add->right.get());
             AST::Type result_type = resolved_type(expr);
-
             if (result_type.kind == TypeKind::String) {
                 return gen_binary_string_plus(add->left.get(), add->right.get());
             }
+            ExprValue l = gen_expr(add->left.get());
+            ExprValue r = gen_expr(add->right.get());
 
             if (l.type.kind == TypeKind::Pointer || r.type.kind == TypeKind::Pointer) {
                 bool left_ptr = l.type.kind == TypeKind::Pointer;
@@ -604,7 +782,8 @@ namespace gallt {
                     emit_line(diff + " = sub i64 " + ia + ", " + ib);
                     std::size_t elem_size = ptr_type.pointee_type ? type_size(*ptr_type.pointee_type) : 1u;
                     out = new_temp("ptrsub");
-                    emit_line(out + " = sdiv i64 " + diff + ", " + std::to_string(elem_size));
+                    emit_line(out + " = sdiv exact i64 " + diff + ", " +
+                        std::to_string(elem_size));
                     std::string truncated = new_temp("ptrsubint");
                     emit_line(truncated + " = trunc i64 " + out + " to i32");
                     out = truncated;
@@ -711,53 +890,46 @@ namespace gallt {
                 }
 
                 std::string work_ir = llvm_type(work_type);
-                std::string base_addr = emit_alloca(work_ir, "powbase");
-                std::string acc_addr = emit_alloca(work_ir, "powacc");
-                std::string idx_addr = emit_alloca("i64", "powidx");
-                emit_line("store " + work_ir + " " +
-                    convert_value(l.value, l.type, work_type) + ", ptr " + base_addr);
-                emit_line("store " + work_ir + " " +
-                    convert_value("1", Type::make_int(), work_type) +
-                    ", ptr " + acc_addr);
-                emit_line("store i64 0, ptr " + idx_addr);
-
+                std::string base = convert_value(l.value, l.type, work_type);
+                std::string initial_accumulator = convert_value(
+                    "1", Type::make_int(), work_type);
                 std::string exponent = to_i64_value(r.value, r.type);
                 std::string cond_label = new_label("powcond");
                 std::string body_label = new_label("powbody");
                 std::string end_label = new_label("powend");
+                std::string next_index = new_temp("pownext");
+                std::string product = new_temp("powmul");
+                std::string initial_block = current_label_;
                 emit_line("br label %" + cond_label);
                 start_block(cond_label);
                 std::string index = new_temp("powi");
-                emit_line(index + " = load i64, ptr " + idx_addr);
+                emit_line(index + " = phi i64 [ 0, %" + initial_block +
+                    " ], [ " + next_index + ", %" + body_label + " ]");
+                std::string accumulator = new_temp("powaccv");
+                emit_line(accumulator + " = phi " + work_ir + " [ " +
+                    initial_accumulator + ", %" + initial_block + " ], [ " +
+                    product + ", %" + body_label + " ]");
                 std::string in_range = new_temp("powin");
                 emit_line(in_range + " = icmp slt i64 " + index + ", " + exponent);
                 emit_line("br i1 " + in_range + ", label %" + body_label +
                     ", label %" + end_label);
                 start_block(body_label);
-                std::string acc = new_temp("powaccv");
-                emit_line(acc + " = load " + work_ir + ", ptr " + acc_addr);
-                std::string base = new_temp("powbasev");
-                emit_line(base + " = load " + work_ir + ", ptr " + base_addr);
-                std::string product = new_temp("powmul");
-                emit_line(product + " = mul " + work_ir + " " + acc + ", " + base);
-                emit_line("store " + work_ir + " " + product + ", ptr " + acc_addr);
-                std::string next_index = new_temp("pownext");
+                emit_line(product + " = mul " + work_ir + " " +
+                    accumulator + ", " + base);
                 emit_line(next_index + " = add i64 " + index + ", 1");
-                emit_line("store i64 " + next_index + ", ptr " + idx_addr);
                 emit_line("br label %" + cond_label);
                 start_block(end_label);
                 ExprValue v;
                 v.type = result_type;
-                std::string accumulated = new_temp("powres");
-                emit_line(accumulated + " = load " + work_ir + ", ptr " + acc_addr);
-                v.value = convert_value(accumulated, work_type, result_type);
+                v.value = convert_value(accumulator, work_type, result_type);
                 return v;
             }
 
             std::string ld = convert_value(l.value, l.type, Type::make_double());
             std::string rd = convert_value(r.value, r.type, Type::make_double());
             std::string tmp = new_temp("pow");
-            emit_line(tmp + " = call double @pow(double " + ld + ", double " + rd + ")");
+            emit_line(tmp + " = call double @llvm.pow.f64(double " + ld +
+                ", double " + rd + ")");
             ExprValue v;
             v.type = result_type;
             v.value = convert_value(tmp, Type::make_double(), result_type);
@@ -817,12 +989,11 @@ namespace gallt {
         }
 
         if (from.kind == TypeKind::Pointer || from.kind == TypeKind::Function) {
-            if (to.kind == TypeKind::Pointer || to.kind == TypeKind::Function ||
-                to.kind == TypeKind::File) {
+            if (to.kind == TypeKind::Pointer || to.kind == TypeKind::Function) {
                 return value;
             }
 
-            if (to.kind == TypeKind::String || to.kind == TypeKind::Struct ||
+            if (to.kind == TypeKind::String || to.is_struct_or_union() ||
                 to.kind == TypeKind::Array) {
                 return "zeroinitializer";
             }
@@ -844,20 +1015,16 @@ namespace gallt {
             }
             return value;
         }
-        if (to.kind == TypeKind::Pointer || to.kind == TypeKind::Function ||
-            to.kind == TypeKind::File || from.kind == TypeKind::File) {
-            if (from.kind == TypeKind::File) { return value; }
-            if (to.kind == TypeKind::Pointer || to.kind == TypeKind::Function) {
-                std::string out = new_temp("inttoptr");
-                const int from_bits = from.integer_bit_width();
-                if (from_bits > 0) {
-                    emit_line(out + " = inttoptr " + int_ir(from_bits) + " " + value +
-                        " to ptr");
-                } else {
-                    emit_line(out + " = inttoptr i64 0 to ptr");
-                }
-                return out;
+        if (to.kind == TypeKind::Pointer || to.kind == TypeKind::Function) {
+            std::string out = new_temp("inttoptr");
+            const int from_bits = from.integer_bit_width();
+            if (from_bits > 0) {
+                emit_line(out + " = inttoptr " + int_ir(from_bits) + " " + value +
+                    " to ptr");
+            } else {
+                emit_line(out + " = inttoptr i64 0 to ptr");
             }
+            return out;
         }
         std::string tmp = new_temp("cast");
         if (to.kind == TypeKind::Bool) {
@@ -953,8 +1120,7 @@ namespace gallt {
             return tmp;
         }
 
-        if (type.kind == TypeKind::Pointer || type.kind == TypeKind::Function ||
-            type.kind == TypeKind::File) {
+        if (type.kind == TypeKind::Pointer || type.kind == TypeKind::Function) {
             std::string tmp = new_temp("cond");
             emit_line(tmp + " = icmp ne ptr " + value + ", null");
             return tmp;
@@ -982,9 +1148,15 @@ namespace gallt {
         }
 
         const bool left_address = ltype.kind == TypeKind::Pointer ||
-            ltype.kind == TypeKind::File || ltype.kind == TypeKind::Function;
+            ltype.kind == TypeKind::Function;
         const bool right_address = rtype.kind == TypeKind::Pointer ||
-            rtype.kind == TypeKind::File || rtype.kind == TypeKind::Function;
+            rtype.kind == TypeKind::Function;
+
+        if (left_address && right_address) {
+            std::string result = new_temp("ptrcmp");
+            emit_line(result + " = icmp eq ptr " + left.value + ", " + right.value);
+            return result;
+        }
 
         if (left_address || right_address) {
             std::string lv;
@@ -1115,7 +1287,7 @@ namespace gallt {
 
                 std::string ptr = new_temp("strdata");
                 std::size_t array_len = bytes.empty() ? 1u : bytes.size();
-                emit_line(ptr + " = getelementptr [" + std::to_string(array_len) +
+                emit_line(ptr + " = getelementptr inbounds [" + std::to_string(array_len) +
                     " x i8], ptr @" + global + ", i64 0, i64 0");
                 emit_line("call void @gallt_string_init(ptr " + temp +
                     ", ptr " + ptr + ", i64 " + std::to_string(bytes.size()) + ")");
@@ -1138,7 +1310,7 @@ namespace gallt {
                         if (local->type.kind == TypeKind::Array &&
                             local->type.element_type) {
                             out.value = new_temp("constdecay");
-                            emit_line(out.value + " = getelementptr " +
+                            emit_line(out.value + " = getelementptr inbounds " +
                                 llvm_type(local->type) + ", ptr " + local->address +
                                 ", i64 0, i64 0");
                             out.value_is_pointer_value = true;
@@ -1165,7 +1337,7 @@ namespace gallt {
                     std::string elem_type = llvm_type(*local->type.element_type);
                     std::size_t n = local->type.array_size.value_or(0);
                     std::string array_type = "[" + std::to_string(n) + " x " + elem_type + "]";
-                    emit_line(out.value + " = getelementptr " + array_type +
+                    emit_line(out.value + " = getelementptr inbounds " + array_type +
                         ", ptr " + local->address + ", i64 0, i64 0");
                     out.value_is_pointer_value = true;
                 } else {
@@ -1176,9 +1348,9 @@ namespace gallt {
                 return out;
             }
             {
-                std::string reference = function_reference_for(expr);
+                std::string reference = function_address_reference_for(expr);
                 if (reference.empty()) {
-                    reference = function_reference(expr->identifier);
+                    reference = function_address_reference(expr->identifier);
                 }
                 if (!reference.empty()) {
                     out.value = reference;
@@ -1218,8 +1390,6 @@ namespace gallt {
             if (expr->kind == AST::PrimaryExpression::Kind::PlacementConstruct) {
                 ExprValue target = gen_expr(expr->placement_target.get());
                 storage = target.value;
-                emit_line("store " + llvm_type(constructed) +
-                    " zeroinitializer, ptr " + storage);
             } else {
                 std::size_t elem_size = type_size(constructed);
                 storage = new_temp("construct");
@@ -1232,58 +1402,18 @@ namespace gallt {
 
             if (!expr->lowered_ctor.empty()) {
                 std::string ctor_name = expr->lowered_ctor;
+                const AST::FunctionDefinition* resolved_ctor = nullptr;
                 if (auto resolved = resolved_functions_.find(expr);
                     resolved != resolved_functions_.end() && resolved->second != nullptr) {
                     ctor_name = resolved->second->name;
+                    resolved_ctor = resolved->second;
                 }
-                std::string callee = function_reference(ctor_name);
-                if (!callee.empty()) {
-                    const AST::FunctionDefinition* ctor_def =
-                        function_for_reference(callee);
-                    std::vector<AST::Expression*> ctor_args;
-
-                    for (auto& arg : expr->construct_args) { ctor_args.push_back(arg.get()); }
-                    collect_constructor_defaults(ctor_name, ctor_args);
-
-                    std::string call_text = "call void " + callee + "(ptr " + storage;
-                    std::vector<std::string> owned_ctor_args;
-
-                    for (std::size_t i = 0; i < ctor_args.size(); ++i) {
-                        bool explicit_move = false;
-                        bool explicit_copy = false;
-                        AST::Expression* argument = unwrap_copy_move_argument(ctor_args[i],
-                            explicit_move, explicit_copy);
-                        ExprValue value = gen_expr(argument);
-                        AST::Type want = value.type;
-                        const std::size_t parameter_index = i + 1;
-
-                        if (ctor_def != nullptr &&
-                            parameter_index < ctor_def->parameters.size()) {
-                            want = ctor_def->parameters[parameter_index];
-                        }
-
-                        if (aggregate_parameter_uses_pointer(want) &&
-                            (value.type.kind == TypeKind::Struct ||
-                                value.type.kind == TypeKind::String)) {
-                            call_text += ", ptr " + aggregate_call_argument(want, value,
-                                !explicit_copy &&
-                                    (explicit_move || !expression_is_lvalue(argument)));
-                        } else {
-                            call_text += ", " + llvm_type(want) + " " +
-                                convert_value(value.value, value.type, want);
-                        }
-
-                        if (!value.owned_string.empty()) {
-                            owned_ctor_args.push_back(value.owned_string);
-                        }
-                    }
-                    call_text += ")";
-                    emit_line(call_text);
-
-                    for (const std::string& owned : owned_ctor_args) {
-                        emit_line("call void @gallt_string_destroy(ptr " + owned + ")");
-                    }
+                std::vector<AST::Expression*> ctor_args;
+                for (auto& arg : expr->construct_args) {
+                    ctor_args.push_back(arg.get());
                 }
+                emit_constructor_call(storage, ctor_name, resolved_ctor,
+                    std::move(ctor_args));
                 return out;
             }
 
@@ -1296,7 +1426,7 @@ namespace gallt {
             AST::Type operand_type;
             std::string source_address = operand_address(expr->paren_expr.get(), &operand_type);
             if (source_address.empty() ||
-                (operand_type.kind != AST::TypeKind::Struct &&
+                (!operand_type.is_struct_or_union() &&
                     operand_type.kind != AST::TypeKind::String)) {
                 return gen_expr(expr->paren_expr.get());
             }
@@ -1337,13 +1467,10 @@ namespace gallt {
 
             out.type = operand_type;
             out.address = temp;
-            out.is_lvalue = true;
-            out.value = new_temp("copy_move_value");
             out.ownership = expr->copy_move_kind ==
                 AST::PrimaryExpression::CopyMoveKind::ShallowCopy
                 ? ResourceOwnership::NonOwning
                 : ResourceOwnership::Owning;
-            emit_line(out.value + " = load " + llvm_type(operand_type) + ", ptr " + temp);
             return out;
         }
         case AST::PrimaryExpression::Kind::QualifiedName:
@@ -1389,21 +1516,48 @@ namespace gallt {
                     }
                 }
 
-                ExprValue base = gen_expr(post->base.get());
+                AST::Type base_type = resolved_type(post->base.get());
+                ExprValue base;
+                std::string elem_type;
+                std::string base_pointer;
+
+                if (base_type.kind == TypeKind::Array &&
+                    base_type.element_type) {
+                    elem_type = llvm_type(*base_type.element_type);
+                    base_pointer = gen_address(post->base.get());
+                    if (base_pointer.empty()) {
+                        base = gen_expr(post->base.get());
+                        if (base.value_is_pointer_value &&
+                            !base.value.empty()) {
+                            base_pointer = base.value;
+                        } else if (materialize_value_view(base, "arraybase")) {
+                            base_pointer = base.address;
+                        } else {
+                            if (diagnostics_ != nullptr) {
+                                diagnostics_->report_error(post->location,
+                                    ErrorCode::ExpressionSyntaxError,
+                                    "array subscript base cannot be materialized");
+                            }
+                            return std::string();
+                        }
+                    }
+                } else if (base_type.kind == TypeKind::Pointer &&
+                    base_type.pointee_type) {
+                    base = gen_expr(post->base.get());
+                    elem_type = llvm_type(*base_type.pointee_type);
+                    base_pointer = base.value;
+                } else {
+                    return std::string();
+                }
+
                 ExprValue idx = gen_expr(post->subscript_expr.get());
                 std::string i64 = to_i64_value(idx.value, idx.type);
-                std::string elem_type;
-                std::string base_pointer = base.value;
-
-                if (base.type.kind == TypeKind::Array && base.type.element_type) {
-                    elem_type = llvm_type(*base.type.element_type);
-                    std::string address = gen_address(post->base.get());
-                    if (!address.empty()) {
-                        base_pointer = address;
-                    } else if (base.value_is_pointer_value &&
-                        !base.value.empty()) {
-                        base_pointer = base.value;
-                    } else if (materialize_value_view(base, "arraybase")) {
+                if (base_pointer.empty() && base.value_is_pointer_value &&
+                    !base.value.empty()) {
+                    base_pointer = base.value;
+                }
+                if (base_pointer.empty()) {
+                    if (materialize_value_view(base, "arraybase")) {
                         base_pointer = base.address;
                     } else {
                         if (diagnostics_ != nullptr) {
@@ -1413,10 +1567,6 @@ namespace gallt {
                         }
                         return std::string();
                     }
-                } else if (base.type.kind == TypeKind::Pointer && base.type.pointee_type) {
-                    elem_type = llvm_type(*base.type.pointee_type);
-                } else {
-                    return std::string();
                 }
                 std::string ptr = new_temp("indexptr");
                 emit_line(ptr + " = getelementptr " + elem_type +
@@ -1445,34 +1595,38 @@ namespace gallt {
                     }
                 }
 
-                if (!operator_arrow) {
-                    base = gen_expr(post->base.get());
-                }
-
                 AST::Type struct_type;
                 std::string base_addr;
 
                 if (post->op == AST::PostfixExpression::Operator::Arrow) {
+                    if (!operator_arrow) {
+                        base = gen_expr(post->base.get());
+                    }
                     if (base.type.kind == TypeKind::Pointer && base.type.pointee_type) {
                         struct_type = *base.type.pointee_type;
                     }
                     base_addr = base.value;
                 } else {
-                    struct_type = base.type;
-                    if (!base.address.empty()) {
-                        base_addr = base.address;
-                    } else if (struct_type.kind == TypeKind::Struct &&
-                        !base.value.empty()) {
-                        base_addr = emit_alloca(llvm_type(struct_type),
-                            "member_base");
-                        emit_line("store " + llvm_type(struct_type) + " " +
-                            base.value + ", ptr " + base_addr);
-                    } else {
-                        return std::string();
+                    struct_type = resolved_type(post->base.get());
+                    base_addr = gen_address(post->base.get());
+                    if (base_addr.empty()) {
+                        base = gen_expr(post->base.get());
+                        struct_type = base.type;
+                        if (!base.address.empty()) {
+                            base_addr = base.address;
+                        } else if (struct_type.is_struct_or_union() &&
+                            !base.value.empty()) {
+                            base_addr = emit_alloca(llvm_type(struct_type),
+                                "member_base");
+                            emit_line("store " + llvm_type(struct_type) + " " +
+                                base.value + ", ptr " + base_addr);
+                        } else {
+                            return std::string();
+                        }
                     }
                 }
 
-                if (struct_type.kind != TypeKind::Struct) { return std::string(); }
+                if (!struct_type.is_struct_or_union()) { return std::string(); }
                 const AST::StructDefinition* struct_def =
                     lookup_struct_definition(struct_type);
                 if (struct_def == nullptr) { return std::string(); }
@@ -1489,8 +1643,11 @@ namespace gallt {
                 }
 
                 if (!found) { return std::string(); }
+                if (struct_type.kind == TypeKind::Union) {
+                    return base_addr;
+                }
                 std::string ptr = new_temp("memberptr");
-                emit_line(ptr + " = getelementptr " + llvm_type(struct_type) +
+                emit_line(ptr + " = getelementptr inbounds " + llvm_type(struct_type) +
                     ", ptr " + base_addr + ", i32 0, i32 " + std::to_string(index));
                 return ptr;
             }
@@ -1513,10 +1670,11 @@ namespace gallt {
 
         if (expr->op == AST::UnaryExpression::Operator::AddressOf) {
             if (auto* prim = dynamic_cast<AST::PrimaryExpression*>(expr->operand.get())) {
-                if (prim->kind == AST::PrimaryExpression::Kind::Identifier) {
-                    std::string reference = function_reference_for(prim);
+                if (prim->kind == AST::PrimaryExpression::Kind::Identifier &&
+                    lookup_local(prim->identifier) == nullptr) {
+                    std::string reference = function_address_reference_for(prim);
                     if (reference.empty()) {
-                        reference = function_reference(prim->identifier);
+                        reference = function_address_reference(prim->identifier);
                     }
                     if (!reference.empty()) {
                         out.value = reference;
@@ -1601,10 +1759,16 @@ namespace gallt {
         if (expr->op == AST::UnaryExpression::Operator::Increment ||
             expr->op == AST::UnaryExpression::Operator::Decrement) {
             std::string address = gen_address(expr->operand.get());
-            ExprValue old = gen_expr(expr->operand.get());
             if (address.empty()) { return out; }
+            ExprValue old;
+            old.type = resolved_type(expr->operand.get());
+            old.address = address;
+            old.is_lvalue = true;
             std::string one;
             std::string type_text = llvm_type(old.type);
+            old.value = new_temp("old");
+            emit_line(old.value + " = load " + type_text +
+                ", ptr " + old.address);
 
             if (old.type.kind == TypeKind::Pointer) {
                 std::string pointee = old.type.pointee_type ? llvm_type(*old.type.pointee_type) : "i8";
@@ -1671,7 +1835,7 @@ namespace gallt {
             out.address = address;
             if (out.type.kind == TypeKind::Array && out.type.element_type) {
                 out.value = new_temp("arraydecay");
-                emit_line(out.value + " = getelementptr " + llvm_type(out.type) +
+                emit_line(out.value + " = getelementptr inbounds " + llvm_type(out.type) +
                     ", ptr " + address + ", i64 0, i64 0");
                 out.value_is_pointer_value = true;
                 return out;
@@ -1697,7 +1861,7 @@ namespace gallt {
             out.address = address;
             if (out.type.kind == TypeKind::Array && out.type.element_type) {
                 out.value = new_temp("arraydecay");
-                emit_line(out.value + " = getelementptr " + llvm_type(out.type) +
+                emit_line(out.value + " = getelementptr inbounds " + llvm_type(out.type) +
                     ", ptr " + address + ", i64 0, i64 0");
                 out.value_is_pointer_value = true;
                 return out;
@@ -1753,11 +1917,14 @@ namespace gallt {
                 const std::string target_storage =
                     emit_alloca(llvm_type(target_type), "bitcopytarget");
                 const std::size_t copy_size = std::min(source_size, target_size);
-                emit_line("call void @llvm.memcpy.p0.p0.i64(ptr " +
-                    target_storage + ", ptr " + source_storage + ", i64 " +
+                emit_line("call void @llvm.memcpy.p0.p0.i64(ptr align " +
+                    std::to_string(type_align(target_type)) + " " +
+                    target_storage + ", ptr align " +
+                    std::to_string(type_align(source_type)) + " " +
+                    source_storage + ", i64 " +
                     std::to_string(copy_size) + ", i1 false)");
                 if (target_type.kind == TypeKind::String ||
-                    target_type.kind == TypeKind::Struct ||
+                    target_type.is_struct_or_union() ||
                     target_type.kind == TypeKind::Array) {
                     out.value = target_storage;
                     out.address = target_storage;
@@ -1775,8 +1942,8 @@ namespace gallt {
             AST::Type cast_target_type = expr->cast_type;
             cast_source_type.is_const = false;
             cast_target_type.is_const = false;
-            if (cast_source_type.kind == TypeKind::Struct &&
-                cast_target_type.kind == TypeKind::Struct &&
+            if (cast_source_type.is_struct_or_union() &&
+                cast_target_type.is_struct_or_union() &&
                 cast_source_type == cast_target_type) {
                 std::string source_address = operand.address;
                 if (source_address.empty()) {
@@ -1827,16 +1994,17 @@ namespace gallt {
                 if (expr->cast_type.kind == TypeKind::String) {
                     std::string storage =
                         emit_alloca(llvm_type(expr->cast_type), "zerostring");
-                    emit_line("call void @llvm.memset.p0.i64(ptr " + storage +
-                        ", i8 0, i64 32, i1 false)");
+                    emit_line("call void @llvm.memset.p0.i64(ptr align 8 " +
+                        storage + ", i8 0, i64 32, i1 false)");
                     out.value = storage;
                     out.owned_string = storage;
-                } else if (expr->cast_type.kind == TypeKind::Struct ||
+                } else if (expr->cast_type.is_struct_or_union() ||
                     expr->cast_type.kind == TypeKind::Array) {
                     std::string storage =
                         emit_alloca(llvm_type(expr->cast_type), "zeroaggregate");
-                    emit_line("call void @llvm.memset.p0.i64(ptr " + storage +
-                        ", i8 0, i64 " +
+                    emit_line("call void @llvm.memset.p0.i64(ptr align " +
+                        std::to_string(type_align(expr->cast_type)) + " " +
+                        storage + ", i8 0, i64 " +
                         std::to_string(type_size(expr->cast_type)) +
                         ", i1 false)");
                     if (type_needs_cleanup(expr->cast_type)) {
@@ -1855,7 +2023,7 @@ namespace gallt {
             }
 
             std::string cast_operand_value = operand.value;
-            if (operand.type.kind == TypeKind::Struct &&
+            if (operand.type.is_struct_or_union() &&
                 !operand.address.empty()) {
                 cast_operand_value = new_temp("cast_source");
                 emit_line(cast_operand_value + " = load " +
@@ -1908,6 +2076,15 @@ namespace gallt {
             return out;
         }
         case AST::PostfixExpression::Operator::FunctionCall: {
+            if (constexpr_initializers_ != nullptr) {
+                auto found = constexpr_initializers_->find(expr);
+                if (found != constexpr_initializers_->end() &&
+                    materialize_constexpr_aggregate(
+                        found->second, resolved_type(expr), out)) {
+                    return out;
+                }
+            }
+
             if (auto* member = dynamic_cast<AST::PostfixExpression*>(expr->base.get())) {
                 if (member->op == AST::PostfixExpression::Operator::Dot &&
                     member->member_name == "get") {
@@ -1957,14 +2134,7 @@ namespace gallt {
                 builtin_catalog::find_internal_function(direct_name);
             if (builtin != nullptr) {
                 const std::string name(builtin->name);
-                if (builtin->family ==
-                    builtin_catalog::BuiltinFamily::File) {
-                    return emit_file_builtin_call(expr, name);
-                }
-                if (builtin->family ==
-                    builtin_catalog::BuiltinFamily::String) {
-                    return emit_string_builtin_call(expr, name);
-                }
+                return emit_string_builtin_call(expr, name);
             }
 
             if (direct_name == "size" || direct_name == "align") {
@@ -1978,15 +2148,17 @@ namespace gallt {
                     def->constructor_names.empty() &&
                     expr->arguments.empty()) {
                     require_lifecycle_functions(def);
-                    AST::Type temp_type = AST::Type::make_struct(direct->identifier);
+                    AST::Type temp_type = def->is_union
+                        ? AST::Type::make_union(direct->identifier)
+                        : AST::Type::make_struct(direct->identifier);
                     const bool direct_destination =
-                        !pending_sret_destination_.empty() &&
+                        !pending_sret_destinations_.empty() &&
                         !type_has_observable_transfer(temp_type);
                     std::string storage = direct_destination
-                        ? pending_sret_destination_
+                        ? pending_sret_destinations_.back()
                         : emit_alloca(llvm_type(temp_type), "value_temp");
                     if (direct_destination) {
-                        pending_sret_destination_.clear();
+                        pending_sret_destinations_.pop_back();
                     }
                     std::string callee = function_reference(
                         lifecycle_symbol(def, LifecycleKind::Constructor));
@@ -2013,15 +2185,17 @@ namespace gallt {
                 if (ctor_def != nullptr && !ctor_def->constructor_names.empty()) {
                     const AST::StructDefinition* def = ctor_def;
                     require_lifecycle_functions(def);
-                    AST::Type temp_type = AST::Type::make_struct(direct->identifier);
+                    AST::Type temp_type = def->is_union
+                        ? AST::Type::make_union(direct->identifier)
+                        : AST::Type::make_struct(direct->identifier);
                     const bool direct_destination =
-                        !pending_sret_destination_.empty() &&
+                        !pending_sret_destinations_.empty() &&
                         !type_has_observable_transfer(temp_type);
                     std::string storage = direct_destination
-                        ? pending_sret_destination_
+                        ? pending_sret_destinations_.back()
                         : emit_alloca(llvm_type(temp_type), "value_temp");
                     if (direct_destination) {
-                        pending_sret_destination_.clear();
+                        pending_sret_destinations_.pop_back();
                     }
                     const AST::FunctionDefinition* resolved_ctor = nullptr;
                     if (auto resolved = resolved_functions_.find(direct);
@@ -2055,44 +2229,12 @@ namespace gallt {
 
                     std::string ctor_name = resolved_ctor == nullptr
                         ? def->constructor_names[index] : resolved_ctor->name;
-                    std::string callee = function_reference(ctor_name);
-                    if (!callee.empty()) {
-                        std::vector<AST::Expression*> ctor_args;
-                        for (auto& arg : expr->arguments) { ctor_args.push_back(arg.get()); }
-                        collect_constructor_defaults(ctor_name, ctor_args);
-                        std::string call_text = "call void " + callee + "(ptr " + storage;
-                        std::vector<AST::Type> resolved_params;
-                        if (resolved_ctor != nullptr && !resolved_ctor->parameters.empty()) {
-                            resolved_params.assign(resolved_ctor->parameters.begin() + 1,
-                                resolved_ctor->parameters.end());
-                        }
-                        const std::vector<AST::Type>& params = resolved_ctor != nullptr
-                            ? resolved_params : def->constructor_param_types[index];
-
-                        for (std::size_t i = 0; i < ctor_args.size(); ++i) {
-                            bool explicit_move = false;
-                            bool explicit_copy = false;
-                            AST::Expression* argument = unwrap_copy_move_argument(
-                                ctor_args[i], explicit_move, explicit_copy);
-                            ExprValue value = gen_expr(argument);
-                            AST::Type want = i < params.size() ? params[i] : value.type;
-                            if (aggregate_parameter_uses_pointer(want) &&
-                                (value.type.kind == TypeKind::Struct ||
-                                    value.type.kind == TypeKind::String)) {
-                                call_text += ", ptr " +
-                                    aggregate_call_argument(want, value,
-                                        !explicit_copy &&
-                                            (explicit_move ||
-                                                !expression_is_lvalue(argument)));
-                            } else {
-                                call_text += ", " + llvm_type(want) + " " +
-                                    convert_value(value.value, value.type, want);
-                            }
-                            destroy_owned_string(value);
-                        }
-                        call_text += ")";
-                        emit_line(call_text);
+                    std::vector<AST::Expression*> ctor_args;
+                    for (auto& arg : expr->arguments) {
+                        ctor_args.push_back(arg.get());
                     }
+                    emit_constructor_call(storage, ctor_name, resolved_ctor,
+                        std::move(ctor_args));
 
                     if (def->needs_destruction && !direct_destination) {
                         CleanupRecord record;
@@ -2120,7 +2262,7 @@ namespace gallt {
                                 owner = *owner.pointee_type;
                             }
 
-                            if (owner.kind == TypeKind::Struct) {
+                            if (owner.is_struct_or_union()) {
                             ExprValue base_value = gen_expr(member_access->base.get());
                             std::string address = base_value.value;
                             if (member_access->op == AST::PostfixExpression::Operator::Dot) {
@@ -2154,58 +2296,58 @@ namespace gallt {
             std::string callee;
             bool variadic_callee = false;
             bool c_variadic_callee = false;
+            const AST::FunctionDefinition* direct_function = nullptr;
+            const AST::ExternDeclaration* direct_extern = nullptr;
 
             if (!direct_name.empty()) {
                 if (AST::PrimaryExpression* callee_node =
                     dynamic_cast<AST::PrimaryExpression*>(expr->base.get())) {
                     auto resolved = resolved_functions_.find(callee_node);
                     if (resolved != resolved_functions_.end() && resolved->second != nullptr) {
-                        const AST::FunctionDefinition* f = resolved->second;
-                        callee = source_function_symbol(f->name);
-                        params = f->parameters;
-                        variadic_callee = f->is_variadic;
-                        func_type = AST::Type::make_function(
-                            std::make_shared<AST::Type>(f->return_type), params);
+                        direct_function = resolved->second;
                     } else {
                         auto resolved_ext = resolved_externs_.find(callee_node);
                         if (resolved_ext != resolved_externs_.end() &&
                             resolved_ext->second != nullptr) {
-                            const AST::ExternDeclaration* e = resolved_ext->second;
-                            callee = llvm_identifier_operand('@',
-                                extern_ir_symbol(e));
-                            params = e->parameters;
-                            c_variadic_callee = e->c_variadic;
-                            func_type = AST::Type::make_function(
-                                std::make_shared<AST::Type>(e->return_type), params);
+                            direct_extern = resolved_ext->second;
                         }
                     }
                 }
-                if (!callee.empty()) {
-                } else {
-                auto fit = function_by_name_.find(direct_name);
-                if (fit != function_by_name_.end()) {
-                    AST::FunctionDefinition* f = fit->second;
-                    callee = source_function_symbol(f->name);
-                    params = f->parameters;
-                    variadic_callee = f->is_variadic;
-                    func_type = AST::Type::make_function(
-                        std::make_shared<AST::Type>(f->return_type), params);
-                } else {
-                    auto eit = extern_by_name_.find(direct_name);
-                    if (eit != extern_by_name_.end()) {
-                        AST::ExternDeclaration* e = eit->second;
-                        callee = llvm_identifier_operand('@',
-                            extern_ir_symbol(e));
-                        params = e->parameters;
-                        c_variadic_callee = e->c_variadic;
-                        func_type = AST::Type::make_function(
-                            std::make_shared<AST::Type>(e->return_type), params);
+                if (direct_function == nullptr && direct_extern == nullptr) {
+                    auto fit = function_by_name_.find(direct_name);
+                    if (fit != function_by_name_.end()) {
+                        direct_function = fit->second;
+                    } else {
+                        auto eit = extern_by_name_.find(direct_name);
+                        if (eit != extern_by_name_.end()) {
+                            direct_extern = eit->second;
+                        }
                     }
                 }
-                }
 
-                if (callee.empty()) {
+                if (direct_function != nullptr) {
+                    callee = source_function_symbol(direct_function->name);
+                    params = direct_function->parameters;
+                    variadic_callee =
+                        function_has_pack_parameter(direct_function);
+                    func_type = AST::Type::make_function(
+                        std::make_shared<AST::Type>(
+                            direct_function->return_type), params);
+                } else if (direct_extern != nullptr) {
+                    callee = llvm_identifier_operand('@',
+                        extern_ir_symbol(direct_extern));
+                    params = direct_extern->parameters;
+                    c_variadic_callee = direct_extern->c_variadic;
+                    func_type = AST::Type::make_function(
+                        std::make_shared<AST::Type>(
+                            direct_extern->return_type), params, false,
+                        nullptr, false, c_variadic_callee);
+                } else {
                     direct_name.clear();
+                }
+            }
+
+            if (direct_name.empty()) {
                     ExprValue base = gen_expr(expr->base.get());
                     if (base.type.kind == TypeKind::Function) {
                         func_type = base.type;
@@ -2216,27 +2358,12 @@ namespace gallt {
                     }
                     variadic_callee = func_type.is_variadic &&
                         func_type.variadic_element_type != nullptr;
+                    c_variadic_callee = func_type.is_c_variadic;
                     params = func_type.parameter_types;
                     if (variadic_callee) {
                         params.push_back(*func_type.variadic_element_type);
                     }
                     callee = base.value;
-                }
-            } else {
-                ExprValue base = gen_expr(expr->base.get());
-                if (base.type.kind == TypeKind::Function) {
-                    func_type = base.type;
-                } else if (base.type.kind == TypeKind::Pointer && base.type.pointee_type &&
-                    base.type.pointee_type->kind == TypeKind::Function) {
-                    func_type = *base.type.pointee_type;
-                }
-                variadic_callee = func_type.is_variadic &&
-                    func_type.variadic_element_type != nullptr;
-                params = func_type.parameter_types;
-                if (variadic_callee) {
-                    params.push_back(*func_type.variadic_element_type);
-                }
-                callee = base.value;
             }
 
             if (callee.empty() || func_type.return_type == nullptr) {
@@ -2244,24 +2371,41 @@ namespace gallt {
             }
 
             return_type = *func_type.return_type;
-            std::string ret_ir = llvm_type(return_type);
-            if (return_type.kind == TypeKind::Function) { ret_ir = "ptr"; }
-
-            bool extern_call = !direct_name.empty() &&
-                function_is_extern(direct_name);
-            const bool string_function_pointer_sret =
-                direct_name.empty() &&
-                return_type.kind == AST::TypeKind::String &&
-                !variadic_callee && !c_variadic_callee;
-            bool sret_call = (returns_via_sret(return_type) ||
-                    string_function_pointer_sret) &&
-                (!extern_call || gallt_abi_);
+            const AbiConvention callee_convention =
+                direct_function != nullptr
+                ? function_definition_convention()
+                : (direct_extern != nullptr
+                    ? extern_call_convention(direct_extern)
+                    : (c_variadic_callee
+                        ? AbiConvention::PlatformC
+                        : function_pointer_convention()));
+            const AbiBoundaryKind callee_boundary =
+                direct_function != nullptr
+                ? function_definition_boundary(direct_function)
+                : (direct_extern != nullptr
+                    ? extern_call_boundary()
+                    : (c_variadic_callee
+                        ? AbiBoundaryKind::ExternC
+                        : function_pointer_boundary()));
+            std::vector<AST::Type> abi_params = params;
+            if (variadic_callee && !abi_params.empty()) {
+                abi_params.pop_back();
+            }
+            FunctionAbiPlan plan = direct_function != nullptr
+                ? function_definition_plan(direct_function)
+                : plan_function_abi(callee_convention, callee_boundary,
+                    return_type,
+                    abi_params, c_variadic_callee);
+            const bool c_extern_call =
+                direct_extern != nullptr || c_variadic_callee;
+            std::string ret_ir = abi_return_llvm_type(plan.return_plan);
+            bool sret_call = plan.return_plan.kind == AbiReturnKind::Sret;
             std::string sret_storage;
 
             if (sret_call) {
-                if (!pending_sret_destination_.empty()) {
-                    sret_storage = pending_sret_destination_;
-                    pending_sret_destination_.clear();
+                if (!pending_sret_destinations_.empty()) {
+                    sret_storage = pending_sret_destinations_.back();
+                    pending_sret_destinations_.pop_back();
                 } else {
                     sret_storage = emit_alloca(llvm_type(return_type), "sret_temp");
                     bool needs_cleanup = type_contains_string(return_type);
@@ -2280,9 +2424,8 @@ namespace gallt {
                 ret_ir = "void";
             }
 
-            std::vector<std::string> ir_args;
+            std::vector<std::string> rendered_args;
             std::vector<std::string> owned_args;
-            std::vector<std::string> ir_arg_types;
             std::string pack_heap;
             std::vector<AST::Expression*> all_args;
 
@@ -2294,102 +2437,128 @@ namespace gallt {
                 all_args = expr->borrowed_arguments;
             }
 
-            if (variadic_callee && !params.empty()) {
-                gen_variadic_call_arguments(all_args, params, ir_args, ir_arg_types,
-                    owned_args, pack_heap);
-            } else {
-                bool argument_missing = false;
-                for (size_t i = 0; i < all_args.size(); ++i) {
-                    AST::Expression* argument = all_args[i];
-                    bool explicit_move = false;
-                    bool explicit_copy = false;
-                    AST::Expression* source = unwrap_copy_move_argument(argument,
-                        explicit_move, explicit_copy);
+            bool argument_missing = false;
+            auto report_missing_argument = [&](AST::Expression* source) {
+                argument_missing = true;
+                if (diagnostics_ != nullptr) {
+                    diagnostics_->report_error(source->location,
+                        ErrorCode::ExpressionSyntaxError,
+                        "function argument cannot be materialized");
+                }
+            };
 
-                    ExprValue arg = gen_expr(source);
-                    if (!arg.owned_string.empty()) {
-                        owned_args.push_back(arg.owned_string);
-                    }
-                    AST::Type want = (i < params.size()) ? params[i] : arg.type;
-                    const bool move_argument = !explicit_copy &&
-                        (explicit_move || !expression_is_lvalue(source));
-                    const bool aggregate_argument =
-                        aggregate_parameter_uses_pointer(want) &&
-                        (arg.type.kind == TypeKind::Struct ||
-                            arg.type.kind == TypeKind::String);
-                    if (want.kind == TypeKind::String && extern_call) {
-                        if (gallt_abi_) {
-                            ir_args.push_back(aggregate_argument_pointer(want, arg));
-                        } else {
-                            std::string addr = !arg.address.empty()
-                                ? arg.address : arg.value;
-                            ir_args.push_back(string_cstr_pointer(addr));
-                        }
-                    } else if (aggregate_argument) {
-                        if (extern_call) {
-                            ir_args.push_back(aggregate_argument_pointer(want, arg));
-                        } else {
-                            ir_args.push_back(aggregate_call_argument(
-                                want, arg, move_argument));
-                        }
-                    } else {
-                        ir_args.push_back(convert_value(arg.value, arg.type, want));
-                    }
-                    if (ir_args.back().empty()) {
+            if (variadic_callee && !params.empty()) {
+                const std::size_t fixed = params.size() - 1;
+                for (std::size_t i = 0; i < fixed && i < all_args.size(); ++i) {
+                    if (!append_call_argument(plan.params[i], params[i],
+                        all_args[i], c_extern_call, rendered_args,
+                        owned_args)) {
                         argument_missing = true;
-                        if (diagnostics_ != nullptr) {
-                            diagnostics_->report_error(source->location,
-                                ErrorCode::ExpressionSyntaxError,
-                                "function argument cannot be materialized");
-                        }
                         break;
-                    }
-                    if (i < params.size()) {
-                        ir_arg_types.push_back(std::string());
-                    } else if (arg.type.kind == TypeKind::String) {
-                        ir_arg_types.push_back("ptr");
-                    } else if (arg.type.kind == TypeKind::Float) {
-                        std::string promoted = new_temp("cvararg");
-                        emit_line(promoted + " = fpext float " + ir_args.back() +
-                            " to double");
-                        ir_args.back() = promoted;
-                        ir_arg_types.push_back("double");
-                    } else if (arg.type.kind == TypeKind::Char) {
-                        std::string promoted = new_temp("cvararg");
-                        emit_line(promoted + " = sext i8 " + ir_args.back() +
-                            " to i32");
-                        ir_args.back() = promoted;
-                        ir_arg_types.push_back("i32");
-                    } else if (arg.type.kind == TypeKind::Uchar ||
-                        arg.type.kind == TypeKind::Bool) {
-                        std::string promoted = new_temp("cvararg");
-                        emit_line(promoted + " = zext i8 " + ir_args.back() +
-                            " to i32");
-                        ir_args.back() = promoted;
-                        ir_arg_types.push_back("i32");
-                    } else if (arg.type.kind == TypeKind::Sint) {
-                        std::string promoted = new_temp("cvararg");
-                        emit_line(promoted + " = sext i16 " + ir_args.back() +
-                            " to i32");
-                        ir_args.back() = promoted;
-                        ir_arg_types.push_back("i32");
-                    } else if (arg.type.kind == TypeKind::Suint) {
-                        std::string promoted = new_temp("cvararg");
-                        emit_line(promoted + " = zext i16 " + ir_args.back() +
-                            " to i32");
-                        ir_args.back() = promoted;
-                        ir_arg_types.push_back("i32");
-                    } else {
-                        ir_arg_types.push_back(aggregate_parameter_uses_pointer(want)
-                            ? std::string("ptr") : llvm_type(arg.type));
                     }
                 }
                 if (argument_missing) {
                     return out;
                 }
+                std::vector<std::string> raw_args;
+                std::vector<std::string> raw_types;
+                gen_variadic_call_arguments(all_args, params.back(), fixed,
+                    raw_args, raw_types, owned_args, pack_heap);
+                for (std::size_t i = 0; i < raw_args.size(); ++i) {
+                    if (i < raw_types.size()) {
+                        rendered_args.push_back(
+                            raw_types[i] + " " + raw_args[i]);
+                    }
+                }
+            } else {
+                for (size_t i = 0; i < all_args.size(); ++i) {
+                    if (i < params.size() && i < plan.params.size()) {
+                        if (!append_call_argument(plan.params[i], params[i],
+                            all_args[i], c_extern_call, rendered_args,
+                            owned_args)) {
+                            argument_missing = true;
+                            break;
+                        }
+                    } else {
+                        AST::Expression* argument = all_args[i];
+                        bool explicit_move = false;
+                        bool explicit_copy = false;
+                        AST::Expression* source = unwrap_copy_move_argument(
+                            argument, explicit_move, explicit_copy);
+                        AST::Type want = (i < params.size())
+                            ? params[i] : resolved_type(source);
+                        ExprValue arg =
+                            gen_aggregate_argument_source(source, want);
+                        if (!arg.owned_string.empty()) {
+                            owned_args.push_back(arg.owned_string);
+                        }
+                        if (c_extern_call &&
+                            arg.type.kind == TypeKind::String) {
+                            std::string address = !arg.address.empty()
+                                ? arg.address : arg.value;
+                            rendered_args.push_back(
+                                "ptr " + string_cstr_pointer(address));
+                        } else if (arg.type.kind == TypeKind::Float) {
+                            std::string promoted = new_temp("cvararg");
+                            emit_line(promoted + " = fpext float " +
+                                arg.value + " to double");
+                            rendered_args.push_back(
+                                "double " + promoted);
+                        } else if (arg.type.kind == TypeKind::Char) {
+                            std::string promoted = new_temp("cvararg");
+                            emit_line(promoted + " = sext i8 " + arg.value +
+                                " to i32");
+                            rendered_args.push_back(
+                                "i32 " + promoted);
+                        } else if (arg.type.kind == TypeKind::Uchar ||
+                            arg.type.kind == TypeKind::Bool) {
+                            std::string promoted = new_temp("cvararg");
+                            emit_line(promoted + " = zext i8 " + arg.value +
+                                " to i32");
+                            rendered_args.push_back(
+                                "i32 " + promoted);
+                        } else if (arg.type.kind == TypeKind::Sint) {
+                            std::string promoted = new_temp("cvararg");
+                            emit_line(promoted + " = sext i16 " + arg.value +
+                                " to i32");
+                            rendered_args.push_back(
+                                "i32 " + promoted);
+                        } else if (arg.type.kind == TypeKind::Suint) {
+                            std::string promoted = new_temp("cvararg");
+                            emit_line(promoted + " = zext i16 " + arg.value +
+                                " to i32");
+                            rendered_args.push_back(
+                                "i32 " + promoted);
+                        } else {
+                            if (arg.type.is_struct_or_union()) {
+                                aggregate_value(arg);
+                            }
+                            std::string value = convert_value(
+                                arg.value, arg.type, arg.type);
+                            if (value.empty()) {
+                                report_missing_argument(source);
+                                break;
+                            }
+                            rendered_args.push_back(
+                                llvm_type(arg.type) + " " + value);
+                        }
+                    }
+                    if (argument_missing) {
+                        break;
+                    }
+                }
+            }
+            if (argument_missing) {
+                return out;
             }
 
-            std::string call_text = "call " + ret_ir;
+            std::string call_text = "call ";
+            const std::string return_attribute =
+                abi_attribute_text(plan.return_plan.attribute);
+            if (!return_attribute.empty()) {
+                call_text += return_attribute + " ";
+            }
+            call_text += ret_ir;
             if (c_variadic_callee) {
                 call_text += " (";
                 bool has_parameter_type = false;
@@ -2397,58 +2566,82 @@ namespace gallt {
                     call_text += "ptr";
                     has_parameter_type = true;
                 }
-                for (const AST::Type& parameter : params) {
+                for (const std::string& parameter_type :
+                    abi_parameter_ir_types(plan)) {
                     if (has_parameter_type) { call_text += ", "; }
-                    call_text += parameter_ir_type(parameter);
+                    call_text += parameter_type;
                     has_parameter_type = true;
                 }
                 if (has_parameter_type) { call_text += ", "; }
                 call_text += "...)";
             }
             call_text += " " + callee + "(";
+            bool has_call_argument = false;
             if (sret_call) {
-                call_text += "ptr " + sret_storage;
+                call_text += "ptr " +
+                    abi_sret_attribute(plan.return_plan) +
+                    " " + sret_storage;
+                has_call_argument = true;
             }
-
-            for (size_t i = 0; i < ir_args.size(); ++i) {
-                if (i != 0 || sret_call) { call_text += ", "; }
-                if (i < ir_arg_types.size() && !ir_arg_types[i].empty()) {
-                    call_text += ir_arg_types[i] + " " + ir_args[i];
-                    continue;
-                }
-                AST::Type want = (i < params.size()) ? params[i] : out.type;
-                if (want.kind == TypeKind::Function) { want = Type::make_pointer(
-                    std::make_shared<Type>(Type::make_void())); }
-                std::string want_type = llvm_type(want);
-                if (direct_name.empty()) {
-                    want_type = i < params.size() ? parameter_ir_type(params[i]) : "ptr";
-                } else if (!direct_name.empty() && function_is_extern(direct_name) &&
-                    want.kind == TypeKind::String) {
-                    want_type = "ptr";
-                } else if (aggregate_parameter_uses_pointer(want)) {
-                    want_type = "ptr";
-                }
-                call_text += want_type + " " + ir_args[i];
+            for (const std::string& argument : rendered_args) {
+                if (has_call_argument) { call_text += ", "; }
+                call_text += argument;
+                has_call_argument = true;
             }
-
             call_text += ")";
+
             if (sret_call) {
                 emit_line(call_text);
                 out.type = return_type;
                 out.address = sret_storage;
-                out.is_lvalue = true;
-                out.value = new_temp("sret_value");
-                emit_line(out.value + " = load " + llvm_type(return_type) +
-                    ", ptr " + sret_storage);
-            } else if (return_type.kind == TypeKind::Void) {
+                if (return_type.kind == TypeKind::String) {
+                    out.value = new_temp("sret_value");
+                    emit_line(out.value + " = load " + llvm_type(return_type) +
+                        ", ptr " + sret_storage);
+                }
+            } else if (plan.return_plan.kind == AbiReturnKind::Void) {
                 emit_line(call_text);
+            } else if (return_type.is_struct_or_union() &&
+                (plan.return_plan.kind ==
+                    AbiReturnKind::AggregateDirect ||
+                plan.return_plan.kind ==
+                    AbiReturnKind::AggregateCoerced)) {
+                std::string call_result = new_temp("aggregate_result");
+                emit_line(call_result + " = " + call_text);
+                std::string storage = abi_unpack_return_object(
+                    return_type, plan.return_plan, call_result,
+                    "abi_return");
+                out.type = return_type;
+                out.address = storage;
+                out.value = new_temp("aggregate_value");
+                emit_line(out.value + " = load " + llvm_type(return_type) +
+                    ", ptr " + storage);
+                if (type_needs_cleanup(return_type)) {
+                    CleanupRecord record;
+                    record.type = return_type;
+                    record.address = storage;
+                    statement_temporaries_.push_back(record);
+                }
             } else {
+                out.type = return_type;
                 out.value = new_temp("callresult");
                 emit_line(out.value + " = " + call_text);
                 if (return_type.kind == TypeKind::String) {
-                    std::string storage = emit_alloca("%struct.gallt.string", "string_return");
-                    emit_line("store %struct.gallt.string " + out.value +
-                        ", ptr " + storage);
+                    std::string storage;
+                    if (plan.return_plan.type.kind ==
+                        AbiPhysicalKind::Pointer) {
+                        const std::string returned_pointer = out.value;
+                        storage = c_string_to_gallt_string(
+                            returned_pointer, "string_return");
+                        emit_extern_string_return_cleanup(direct_extern,
+                            returned_pointer,
+                            plan.return_plan.transfer);
+                    } else {
+                        storage = emit_alloca(
+                            "%struct.gallt.string", "string_return");
+                        emit_line("store %struct.gallt.string " + out.value +
+                            ", ptr " + storage);
+                    }
                     out.value = storage;
                     out.address = storage;
                     out.owned_string = storage;
@@ -2472,6 +2665,52 @@ namespace gallt {
         std::string tmp = new_temp("cstr");
         emit_line(tmp + " = call ptr @gallt_string_cstr(ptr " + value + ")");
         return tmp;
+    }
+
+    std::string CodeGenerator::owned_c_string_pointer(
+        const std::string& value) {
+        const std::string source_label = current_label_;
+        std::string length32 = new_temp("cstrlen");
+        emit_line(length32 + " = call i32 @gallt_string_length(ptr " +
+            value + ")");
+        std::string length64 = new_temp("cstrlen64");
+        emit_line(length64 + " = sext i32 " + length32 + " to i64");
+        std::string allocation_size = new_temp("cstrsize");
+        emit_line(allocation_size + " = add i64 " + length64 + ", 1");
+        std::string allocated = new_temp("cstrown");
+        emit_line(allocated + " = call ptr @gallt_alloc_bytes(i64 " +
+            allocation_size + ")");
+        std::string available = new_temp("cstrown_ok");
+        emit_line(available + " = icmp ne ptr " + allocated + ", null");
+        std::string copy_label = new_label("cstrcopy");
+        std::string done_label = new_label("cstrdone");
+        emit_line("br i1 " + available + ", label %" + copy_label +
+            ", label %" + done_label);
+        start_block(copy_label);
+        std::string source = new_temp("cstrsource");
+        emit_line(source + " = call ptr @gallt_string_cstr(ptr " + value +
+            ")");
+        emit_line("call void @llvm.memcpy.p0.p0.i64(ptr align 1 " +
+            allocated + ", ptr align 1 " + source + ", i64 " + length64 +
+            ", i1 false)");
+        std::string terminator = new_temp("cstrterm");
+        emit_line(terminator + " = getelementptr inbounds i8, ptr " +
+            allocated + ", i64 " + length64);
+        emit_line("store i8 0, ptr " + terminator);
+        emit_line("br label %" + done_label);
+        start_block(done_label);
+        std::string result = new_temp("cstrown_result");
+        emit_line(result + " = phi ptr [ null, %" + source_label +
+            " ], [ " + allocated + ", %" + copy_label + " ]");
+        return result;
+    }
+
+    std::string CodeGenerator::c_string_to_gallt_string(
+        const std::string& value, const char* hint) {
+        std::string storage = emit_alloca("%struct.gallt.string", hint);
+        emit_line("call void @gallt_string_from_cstr(ptr " + storage +
+            ", ptr " + value + ")");
+        return storage;
     }
 
     CodeGenerator::ExprValue CodeGenerator::gen_binary_string_plus(

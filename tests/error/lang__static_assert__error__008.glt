@@ -1,0 +1,7 @@
+// lang__static_assert__error__008.glt
+// expect error ER 0165
+
+int main() {
+    static_assert(1 / 0 == 0)
+    return 0
+}

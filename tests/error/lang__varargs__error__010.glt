@@ -1,5 +1,5 @@
 // lang__varargs__error__010.glt
-// expect error ER 0074
+// expect error ER 0068
 
 generic Caller<T, expr F(int... rest) -> int> {
     int run() {

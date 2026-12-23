@@ -16,7 +16,6 @@
 #include <fstream>
 #include <malloc.h>
 #include <sstream>
-#include <system_error>
 
 namespace gallt {
 namespace pal {
@@ -202,15 +201,29 @@ namespace pal {
         };
     }
 
-    std::vector<std::string> dynamic_library_export_arguments(
-        const std::vector<std::string>& symbols) {
-        std::vector<std::string> out;
+    bool executable_supports_dynamic_exports(bool static_link) {
+        (void)static_link;
+        return true;
+    }
+
+    bool dynamic_library_export_arguments(
+        const std::vector<std::string>& symbols,
+        std::vector<std::string>& arguments) {
+        arguments.clear();
 
         for (const std::string& symbol : symbols) {
-            out.push_back("-Wl,/EXPORT:" + symbol);
+            arguments.push_back("-Wl,/EXPORT:" + symbol);
         }
 
-        return out;
+        return true;
+    }
+
+    bool executable_dynamic_export_arguments(
+        const std::vector<std::string>& symbols,
+        bool static_link,
+        std::vector<std::string>& arguments) {
+        (void)static_link;
+        return dynamic_library_export_arguments(symbols, arguments);
     }
 
     std::string environment_variable(const std::string& name) {
@@ -422,47 +435,15 @@ namespace pal {
         return true;
     }
 
-    std::string file_open_mode(const std::string& gallt_mode) {
-        return gallt_mode;
-    }
-
     int file_error_from_errno(int errno_value) noexcept {
         switch (errno_value) {
         case 0: return static_cast<int>(FileError::None);
         case ENOENT: return static_cast<int>(FileError::NotFound);
         case EACCES:
         case EPERM: return static_cast<int>(FileError::Permission);
-        case EEXIST: return static_cast<int>(FileError::AlreadyExists);
         case ENOSPC: return static_cast<int>(FileError::DiskFull);
         default: return static_cast<int>(FileError::Unknown);
         }
-    }
-
-    int file_error_from_system_error(int system_error_value) noexcept {
-        const std::error_code code(system_error_value,
-            std::system_category());
-        if (!code) { return static_cast<int>(FileError::None); }
-
-        if (code == std::errc::no_such_file_or_directory ||
-            code == std::errc::no_such_process) {
-            return static_cast<int>(FileError::NotFound);
-        }
-
-        if (code == std::errc::permission_denied ||
-            code == std::errc::operation_not_permitted) {
-            return static_cast<int>(FileError::Permission);
-        }
-
-        if (code == std::errc::file_exists) {
-            return static_cast<int>(FileError::AlreadyExists);
-        }
-
-        if (code == std::errc::no_space_on_device ||
-            code == std::errc::not_enough_memory) {
-            return static_cast<int>(FileError::DiskFull);
-        }
-
-        return static_cast<int>(FileError::Unknown);
     }
 
     int last_file_error() noexcept { return g_last_file_error; }
@@ -470,51 +451,13 @@ namespace pal {
     const char* file_error_text(int code) noexcept {
         switch (static_cast<FileError>(code)) {
         case FileError::None: return "no error";
-        case FileError::InvalidHandle: return "invalid or closed handle";
         case FileError::Permission: return "permission denied";
         case FileError::NotFound: return "path not found";
-        case FileError::AlreadyExists: return "path already exists";
         case FileError::ReadFailed: return "read failure";
         case FileError::WriteFailed: return "write failure";
-        case FileError::SeekFailed: return "seek failure";
         case FileError::DiskFull: return "disk full";
         default: return "unknown error";
         }
-    }
-
-    void* load_library(const std::string& path) {
-        if (path.empty()) {
-            set_last_file_error(static_cast<int>(FileError::InvalidHandle));
-            return nullptr;
-        }
-
-        HMODULE module = ::LoadLibraryW(to_wide(path).c_str());
-
-        if (module == nullptr) {
-            const DWORD last_error = ::GetLastError();
-            set_last_file_error(last_error == ERROR_FILE_NOT_FOUND ||
-                last_error == ERROR_PATH_NOT_FOUND ||
-                last_error == ERROR_MOD_NOT_FOUND
-                ? static_cast<int>(FileError::NotFound)
-                : static_cast<int>(FileError::Unknown));
-            return nullptr;
-        }
-
-        set_last_file_error(static_cast<int>(FileError::None));
-        return reinterpret_cast<void*>(module);
-    }
-
-    void close_library(void* handle) noexcept {
-        if (handle != nullptr) {
-            ::FreeLibrary(reinterpret_cast<HMODULE>(handle));
-        }
-    }
-
-    void* find_symbol(void* handle, const std::string& name) {
-        if (handle == nullptr || name.empty()) { return nullptr; }
-        FARPROC symbol = ::GetProcAddress(reinterpret_cast<HMODULE>(handle),
-            name.c_str());
-        return reinterpret_cast<void*>(symbol);
     }
 
     int run_process(const std::string& executable,

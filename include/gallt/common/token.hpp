@@ -20,9 +20,9 @@ namespace gallt {
         Keyword_Uchar,
         Keyword_Bool,
         Keyword_String,
-        Keyword_File,
         Keyword_Void,
         Keyword_Struct,
+        Keyword_Union,
         Keyword_If,
         Keyword_Else,
         Keyword_For,
@@ -144,6 +144,12 @@ namespace gallt {
     TokenType keyword_to_token_type(std::string_view lexeme) noexcept;
 
     inline constexpr std::string_view literal_string_prefix = "literal\"";
+
+    inline bool is_quoted_string_lexeme(std::string_view lexeme) noexcept {
+        return lexeme.size() >= 2 &&
+            lexeme.front() == '"' &&
+            lexeme.back() == '"';
+    }
 
     inline bool is_literal_string_lexeme(std::string_view lexeme) noexcept {
         return lexeme.size() > literal_string_prefix.size() &&

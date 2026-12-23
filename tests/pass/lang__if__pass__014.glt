@@ -2,7 +2,7 @@
 // expect output
 // 3
 
-@cond VALUE = 3
+@set VALUE = 3
 
 int choose() {
     @if (VALUE == 1) {

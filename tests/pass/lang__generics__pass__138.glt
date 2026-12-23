@@ -1,0 +1,27 @@
+// lang__generics__pass__138.glt
+// expect output
+// CALL
+// 7
+
+struct Collision {
+    int value
+}
+
+generic CallHolder<T> {
+    void Collision() {
+        output("CALL\n")
+    }
+}
+
+generic TypeHolder<T> {
+    struct Collision {
+        T value
+    }
+}
+
+int main() {
+    CallHolder<int>.Collision()
+    TypeHolder<int>.Collision item = {7}
+    output(item.value, "\n")
+    return 0
+}

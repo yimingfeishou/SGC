@@ -1,5 +1,5 @@
 // lang__generics__error__022.glt
-// expect error ER 0056
+// expect error ER 0050
 
 generic Bad<T> {
     1 + 2

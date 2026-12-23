@@ -1,5 +1,5 @@
 // sl__generics__error__002.glt
-// expect error ER 0068
+// expect error ER 0062
 
 guide "generic.glt"
 access namespace sl

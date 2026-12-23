@@ -1,0 +1,23 @@
+struct Payload {
+    int value
+}
+
+export int observe_payload(Payload value) {
+    return value.value
+}
+
+struct Inner {
+    int value
+
+    destructor () {
+        return
+    }
+}
+
+struct Outer {
+    Inner inner
+}
+
+export int observe_outer(Outer value) {
+    return value.inner.value
+}

@@ -1,5 +1,5 @@
 // lang__str_func__error__007.glt
-// expect error ER 0107
+// expect error ER 0101
 
 const string FIXED = "abc"
 

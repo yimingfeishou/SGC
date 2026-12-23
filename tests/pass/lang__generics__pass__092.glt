@@ -17,7 +17,7 @@ struct Pair {
 
 const Pair origin = {3, 4}
 
-generic DirectValues<int* P, int F(int)*, int A[2], Pair Q> {
+generic DirectValues<int* P, int(int)* F, int A[2], Pair Q> {
     emit "int* pointer_value() {\n"
     emit "    return ", P, "\n"
     emit "}\n"

@@ -1,5 +1,5 @@
 // lang__access__error__005.glt
-// expect error ER 0105
+// expect error ER 0099
 
 namespace overloads {
     int choose(int value) {

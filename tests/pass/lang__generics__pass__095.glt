@@ -6,7 +6,7 @@ int increment(int value) const {
     return value + 1
 }
 
-generic Callable<int F(int)*> {
+generic Callable<int(int)* F> {
     emit "int call() {\n"
     emit "    return ", F(2), "\n"
     emit "}\n"

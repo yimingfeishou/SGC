@@ -1,5 +1,5 @@
 // lang__generics__error__080.glt
-// expect error ER 0062
+// expect error ER 0056
 
 generic Orphan<int> {
     struct Orphan {

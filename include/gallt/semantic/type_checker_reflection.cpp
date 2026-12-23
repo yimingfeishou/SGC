@@ -35,50 +35,12 @@ namespace gallt {
         if (reflection == nullptr) {
             return std::nullopt;
         }
-        if (reflection->target_kind !=
-            ReflectTargetKind::Unresolved) {
-            return reflection->target_kind;
+        const ReflectTargetKind target_kind =
+            reflection_resolved_target_kind(*reflection);
+        if (target_kind == ReflectTargetKind::Unresolved) {
+            return std::nullopt;
         }
-        if (!reflection->has_type_target) {
-            return reflection->target_expression != nullptr
-                ? std::optional<ReflectTargetKind>(
-                    ReflectTargetKind::Expression)
-                : std::nullopt;
-        }
-        if (reflection->target_expression == nullptr) {
-            return ReflectTargetKind::Type;
-        }
-
-        const AST::Type& candidate = reflection->target_type;
-        const AST::Expression* target =
-            reflection_target_primary(
-                reflection->target_expression.get());
-
-        if (auto* primary =
-            dynamic_cast<const AST::PrimaryExpression*>(target)) {
-            if (primary->kind ==
-                PrimaryExpression::Kind::Identifier) {
-                const Symbol* symbol =
-                    sym_table_.lookup(primary->identifier);
-                if (symbol != nullptr) {
-                    return symbol->kind == SymbolKind::Struct
-                        ? ReflectTargetKind::Type
-                        : ReflectTargetKind::Expression;
-                }
-            } else if (primary->kind ==
-                PrimaryExpression::Kind::QualifiedName) {
-                return ReflectTargetKind::Type;
-            }
-        }
-
-        if (reflection_type_candidate_is_intrinsic(candidate)) {
-            return ReflectTargetKind::Type;
-        }
-        if (get_struct_definition(candidate.struct_name) !=
-            nullptr) {
-            return ReflectTargetKind::Type;
-        }
-        return ReflectTargetKind::Expression;
+        return target_kind;
     }
 
     bool TypeChecker::reflection_operand_type(
@@ -253,7 +215,7 @@ namespace gallt {
         }
         if (type.kind == TypeKind::String) {
             ConstexprValue value;
-            if (!evaluate_constexpr_expression(expression, value) ||
+            if (!evaluate_constexpr_expression(expression, value, false) ||
                 value.type.kind != TypeKind::String) {
                 error = ReflectionPropertyError::IndexNotConstant;
                 return index;

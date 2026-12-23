@@ -180,7 +180,7 @@ namespace gallt {
 
     std::unique_ptr<Initializer> GenericExpander::make_constant_initializer(
         SourceLocation loc, const ConstantValue& value, const AST::Type& type) {
-        if (type.kind == TypeKind::Array || type.kind == TypeKind::Struct) {
+        if (type.is_aggregate()) {
             std::vector<std::unique_ptr<Initializer>> elements;
             elements.reserve(value.elements.size());
 
@@ -1444,8 +1444,26 @@ namespace gallt {
         }
 
         if (auto* s = dynamic_cast<const ExpressionStatement*>(stmt)) {
-            return std::make_unique<ExpressionStatement>(s->location,
-                clone_expression(s->expr.get(), sub));
+            std::unique_ptr<Expression> expression;
+            if (s->expr != nullptr) {
+                expression = clone_expression(s->expr.get(), sub);
+            }
+            auto clone = std::make_unique<ExpressionStatement>(
+                s->location, std::move(expression));
+            clone->has_type_candidate = s->has_type_candidate;
+            clone->prefer_type = s->prefer_type;
+            clone->resolved_as_type = s->resolved_as_type;
+            if (s->has_type_candidate) {
+                Type type = Type::make_void();
+                if (!substitute_type(s->type_candidate, sub, type)) {
+                    type = s->type_candidate;
+                }
+                clone->type_candidate = std::move(type);
+                if (!clone->resolved_as_type) {
+                    resolve_type_candidate(clone.get());
+                }
+            }
+            return clone;
         }
 
         if (auto* s = dynamic_cast<const DestructStatement*>(stmt)) {
@@ -1468,13 +1486,13 @@ namespace gallt {
             return std::make_unique<InstantiationStatement>(s->location, reference);
         }
 
-        if (auto* s = dynamic_cast<const CondDefinition*>(stmt)) {
-            return std::make_unique<CondDefinition>(s->location, s->name,
+        if (auto* s = dynamic_cast<const ConditionDefinition*>(stmt)) {
+            return std::make_unique<ConditionDefinition>(s->location, s->name,
                 clone_expression(s->value.get(), sub));
         }
 
-        if (auto* s = dynamic_cast<const UncondDefinition*>(stmt)) {
-            return std::make_unique<UncondDefinition>(s->location, s->name);
+        if (auto* s = dynamic_cast<const ConditionRemoval*>(stmt)) {
+            return std::make_unique<ConditionRemoval>(s->location, s->name);
         }
 
         if (auto* s = dynamic_cast<const ConditionalBlock*>(stmt)) {
@@ -1509,7 +1527,7 @@ namespace gallt {
         if (variadic && !func->parameters.empty()) {
             const Type& last = func->parameters.back();
             std::string pack_type_name;
-            if (last.kind == TypeKind::Struct && !last.generic_ref) {
+            if (last.is_struct_or_union() && !last.generic_ref) {
                 pack_type_name = last.struct_name;
             }
             auto type_pack = sub.type_packs.find(pack_type_name);
@@ -1646,12 +1664,14 @@ namespace gallt {
         std::string name = def->name;
         auto bound = sub.types.find(def->name);
 
-        if (bound != sub.types.end() && bound->second.kind == TypeKind::Struct) {
+        if (bound != sub.types.end() &&
+            bound->second.is_struct_or_union()) {
             name = bound->second.struct_name;
         }
 
         auto clone = std::make_unique<StructDefinition>(def->location, name,
             std::vector<StructDefinition::Member>{});
+        clone->is_union = def->is_union;
         clone->no_ctor = def->no_ctor;
         clone->no_dtor = def->no_dtor;
         clone->no_copy = def->no_copy;
@@ -1680,9 +1700,12 @@ namespace gallt {
         if (auto* def = dynamic_cast<const StructDefinition*>(stmt)) {
             if (sub.types.find(def->name) == sub.types.end() &&
                 !sub.instance.generic_name.empty()) {
-                sub.types[def->name] = Type::make_struct(
+                const std::string target =
                     instance_identity(sub.instance,
-                        sub.instantiated_definition) + "$" + def->name);
+                        sub.instantiated_definition) + "$" + def->name;
+                sub.types[def->name] = def->is_union
+                    ? Type::make_union(target)
+                    : Type::make_struct(target);
             }
             return;
         }
@@ -1691,6 +1714,13 @@ namespace gallt {
             for (const auto& inner : block->statements) {
                 register_local_struct_names(inner.get(), sub);
             }
+            return;
+        }
+
+        if (auto* top_statement =
+                dynamic_cast<const TopLevelStatement*>(stmt)) {
+            register_local_struct_names(
+                top_statement->statement.get(), sub);
             return;
         }
 

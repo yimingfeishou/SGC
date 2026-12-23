@@ -41,11 +41,17 @@ namespace gallt {
             return value;
         }
 
-        if (type.kind == AST::TypeKind::Struct) {
+        if (type.kind == AST::TypeKind::Struct ||
+            type.kind == AST::TypeKind::Union) {
             auto definition = struct_defs_.find(type.struct_name);
             if (definition != struct_defs_.end() &&
                 definition->second != nullptr) {
-                for (const auto& member : definition->second->members) {
+                const std::size_t count = type.kind == AST::TypeKind::Union
+                    ? std::min<std::size_t>(1,
+                        definition->second->members.size())
+                    : definition->second->members.size();
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto& member = definition->second->members[i];
                     value.elements.push_back(zero_constant(member.type));
                 }
             }

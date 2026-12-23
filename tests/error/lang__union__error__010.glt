@@ -1,0 +1,15 @@
+// lang__union__error__010.glt
+// expect error ER 0079
+
+[nocopy] union Raw {
+    int value
+}
+
+Raw make_raw() {
+    Raw result = {1}
+    return result
+}
+
+int main() {
+    return 0
+}

@@ -19,6 +19,19 @@ namespace gallt {
             return nullptr;
         }
 
+        AST::Type function_pointee_type(const AST::Type& source) {
+            AST::Type function = source;
+            function.function_pointer = false;
+            if (function.alias_name.ends_with(" const")) {
+                function.alias_name.resize(
+                    function.alias_name.size() - 6);
+            }
+            if (function.alias_name.ends_with('*')) {
+                function.alias_name.pop_back();
+            }
+            return function;
+        }
+
         std::string field_declaration(
             const AST::StructDefinition& definition,
             const AST::StructDefinition::Member& member) {
@@ -82,14 +95,14 @@ namespace gallt {
             return "string";
         case AST::TypeKind::Struct:
             return "struct";
+        case AST::TypeKind::Union:
+            return "union";
         case AST::TypeKind::Pointer:
             return "pointer";
         case AST::TypeKind::Array:
             return "array";
         case AST::TypeKind::Function:
             return underlying.function_pointer ? "pointer" : "function";
-        case AST::TypeKind::File:
-            return "file";
         case AST::TypeKind::Void:
             return "void";
         case AST::TypeKind::Reflect:
@@ -126,45 +139,65 @@ namespace gallt {
         return expression;
     }
 
-    bool reflection_type_candidate_is_intrinsic(
-        const AST::Type& type) {
-        return type.kind != AST::TypeKind::Struct ||
-            type.resolved_struct != nullptr ||
-            type.generic_ref != nullptr ||
-            type.alias_target != nullptr ||
-            AST::Type::is_builtin_name(type.struct_name);
+    AST::ReflectTargetKind reflection_resolved_target_kind(
+        const AST::ReflectExpression& reflection) {
+        if (reflection.target_kind !=
+            AST::ReflectTargetKind::Unresolved) {
+            return reflection.target_kind;
+        }
+        if (reflection.has_type_target) {
+            return AST::ReflectTargetKind::Type;
+        }
+        if (reflection.target_expression != nullptr) {
+            return AST::ReflectTargetKind::Expression;
+        }
+        return AST::ReflectTargetKind::Unresolved;
     }
 
+    struct ReflectionPropertyDescriptor {
+        std::string_view name;
+        bool indexed;
+    };
+
+    inline constexpr ReflectionPropertyDescriptor kReflectionProperties[] = {
+        { "typename", false },
+        { "type_category", false },
+        { "pointee_type", false },
+        { "element_type", false },
+        { "array_length", false },
+        { "fields", false },
+        { "field_count", false },
+        { "field", true },
+        { "field_name", true },
+        { "field_type", true },
+        { "return_type", false },
+        { "parameter_count", false },
+        { "parameter_type", true },
+        { "alias_target", false },
+        { "argument_count", false },
+        { "argument_type", true },
+        { "argument_value", true },
+        { "annotation", false },
+        { "has_stable_name", false },
+        { "structure", false },
+    };
+
     bool reflection_property_is_indexed(std::string_view property) {
-        return property == "field" ||
-            property == "field_name" ||
-            property == "field_type" ||
-            property == "parameter_type" ||
-            property == "argument_type" ||
-            property == "argument_value";
+        for (const ReflectionPropertyDescriptor& descriptor :
+            kReflectionProperties) {
+            if (descriptor.name == property) {
+                return descriptor.indexed;
+            }
+        }
+        return false;
     }
 
     bool reflection_property_name(std::string_view property) {
-        return property == "typename" ||
-            property == "type_category" ||
-            property == "pointee_type" ||
-            property == "element_type" ||
-            property == "array_length" ||
-            property == "fields" ||
-            property == "field_count" ||
-            property == "field" ||
-            property == "field_name" ||
-            property == "field_type" ||
-            property == "return_type" ||
-            property == "parameter_count" ||
-            property == "parameter_type" ||
-            property == "alias_target" ||
-            property == "argument_count" ||
-            property == "argument_type" ||
-            property == "argument_value" ||
-            property == "annotation" ||
-            property == "has_stable_name" ||
-            property == "structure";
+        for (const ReflectionPropertyDescriptor& descriptor :
+            kReflectionProperties) {
+            if (descriptor.name == property) { return true; }
+        }
+        return false;
     }
 
     ReflectionPropertyResult evaluate_reflection_property(
@@ -200,8 +233,8 @@ namespace gallt {
             }
             if (underlying.kind == AST::TypeKind::Function &&
                 underlying.function_pointer) {
-                AST::Type function = underlying;
-                function.function_pointer = false;
+                AST::Type function =
+                    function_pointee_type(underlying);
                 set_string(result, function.to_reflection_string());
                 return result;
             }
@@ -272,7 +305,7 @@ namespace gallt {
         }
 
         if (property == "annotation") {
-            if (underlying.kind == AST::TypeKind::Struct) {
+            if (underlying.is_struct_or_union()) {
                 const AST::StructDefinition* definition =
                     underlying.resolved_struct != nullptr
                     ? underlying.resolved_struct
@@ -297,7 +330,7 @@ namespace gallt {
         }
 
         const AST::StructDefinition* definition = nullptr;
-        if (underlying.kind == AST::TypeKind::Struct) {
+        if (underlying.is_struct_or_union()) {
             definition = underlying.resolved_struct != nullptr
                 ? underlying.resolved_struct
                 : (lookup_struct ? lookup_struct(underlying) : nullptr);
@@ -627,8 +660,8 @@ namespace gallt {
                 }
                 if (underlying.kind == AST::TypeKind::Function &&
                     underlying.function_pointer) {
-                    AST::Type function = underlying;
-                    function.function_pointer = false;
+                    AST::Type function =
+                        function_pointee_type(underlying);
                     return reflection_type_state(function);
                 }
                 return evaluation_error(

@@ -1,0 +1,22 @@
+// lang__function_type__error__011.glt
+// expect error ER 0058
+
+struct Marker {
+    int value
+}
+
+generic Probe<T> {
+    string value() const {
+        return "primary"
+    }
+}
+
+generic Probe<Marker(1)> {
+    string value() const {
+        return "constant"
+    }
+}
+
+int main() {
+    return 0
+}

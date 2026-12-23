@@ -1,5 +1,5 @@
 // lang__generics__error__029.glt
-// expect error ER 0072
+// expect error ER 0066
 
 generic Box<T: NoSuchType> {
     struct Box {

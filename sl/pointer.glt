@@ -1,0 +1,434 @@
+// pointer.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the sl namespace
+// Copyright (c) Yimingfeishou
+// This module provides owning unique and shared pointers plus non-owning weak
+// pointers. Shared ownership uses a heap-allocated control block with separate
+// strong and weak counts.
+
+@if (!is_defined("__POINTER_GLT"))
+@set __POINTER_GLT
+
+guide "sl.glt"
+
+addition namespace sl {
+
+    // Centralizes destruction for values owned by smart pointers. Trivial
+    // allocations use free, while non-trivial objects use destruct.
+    generic __smart_ptr_value_generic<T> {
+        // Releases a valid owned value through the lifetime rule for T.
+        void __destroy(T* value) {
+            if (value == null) {
+                return
+            }
+            const if (T.is_trivial == true) {
+                free(value)
+            } const else {
+                destruct value
+            }
+        }
+    }
+
+    // Provides exclusive ownership of one raw pointer. Copying is disabled,
+    // while release and move operations leave the source pointer empty.
+    generic unique_ptr_generic<T> {
+        // Stores one exclusively owned pointer.
+        [nocopy] struct unique_ptr {
+            T* __value
+
+            // Creates an empty unique pointer.
+            constructor () {
+                __value = null
+            }
+
+            // Adopts value without allocating another object.
+            constructor (T* value) {
+                __value = value
+            }
+
+            // Destroys the owned value, when present.
+            destructor () {
+                __smart_ptr_value_generic<T>.__destroy(__value)
+                __value = null
+            }
+
+            // Transfers ownership and clears the source pointer.
+            move_constructor (unique_ptr* other) {
+                __value = null
+                if (other == null) {
+                    return
+                }
+                __value = other->__value
+                other->__value = null
+            }
+
+            // Releases the current value and transfers ownership from other.
+            move_assignment (unique_ptr* other) {
+                if (other == null || other == this) {
+                    return
+                }
+                __smart_ptr_value_generic<T>.__destroy(__value)
+                __value = other->__value
+                other->__value = null
+            }
+        }
+
+        // Reports whether ptr has no owned value.
+        bool empty(unique_ptr* ptr) {
+            return ptr == null || ptr->__value == null
+        }
+
+        // Returns the borrowed pointer without transferring ownership.
+        T* get(unique_ptr* ptr) {
+            if (ptr == null) {
+                return null
+            }
+            return ptr->__value
+        }
+
+        // Releases ownership without destroying the value.
+        T* release(unique_ptr* ptr) {
+            if (ptr == null) {
+                return null
+            }
+            T* result = ptr->__value
+            ptr->__value = null
+            return result
+        }
+
+        // Destroys the current value and adopts a replacement.
+        void reset(unique_ptr* ptr, T* replacement) {
+            if (ptr == null) {
+                return
+            }
+            if (ptr->__value == replacement) {
+                return
+            }
+            __smart_ptr_value_generic<T>.__destroy(ptr->__value)
+            ptr->__value = replacement
+        }
+
+        // Destroys the current value and leaves ptr empty.
+        void reset(unique_ptr* ptr) {
+            reset(ptr, null)
+        }
+
+        // Provides pointer member access through the owned value.
+        T* operator -> (unique_ptr* self) {
+            return get(self)
+        }
+    }
+
+    // Provides shared ownership through a control block containing the value
+    // pointer and independent strong and weak reference counts.
+    generic shared_ptr_generic<T> {
+        // Keeps the managed value and the counts that determine when the value
+        // and control block can be released.
+        struct __control_block {
+            T* __value
+            int __strong_count
+            int __weak_count
+        }
+
+        // Adds one strong reference to control.
+        void __retain_strong(__control_block* control) {
+            if (control == null) {
+                return
+            }
+            control->__strong_count = control->__strong_count + 1
+        }
+
+        // Removes one strong reference and destroys the value at zero. The
+        // control block remains while weak references still exist.
+        void __release_strong(__control_block* control) {
+            if (control == null || control->__strong_count <= 0) {
+                return
+            }
+            control->__strong_count = control->__strong_count - 1
+            if (control->__strong_count == 0) {
+                __smart_ptr_value_generic<T>.__destroy(control->__value)
+                control->__value = null
+                if (control->__weak_count == 0) {
+                    free(control)
+                }
+            }
+        }
+
+        // Adds one weak reference to control.
+        void __retain_weak(__control_block* control) {
+            if (control == null) {
+                return
+            }
+            control->__weak_count = control->__weak_count + 1
+        }
+
+        // Removes one weak reference and releases the control block when the
+        // managed value is already gone.
+        void __release_weak(__control_block* control) {
+            if (control == null || control->__weak_count <= 0) {
+                return
+            }
+            control->__weak_count = control->__weak_count - 1
+            if (control->__weak_count == 0 && control->__strong_count == 0) {
+                free(control)
+            }
+        }
+
+        // Stores one shared control block and manages its strong reference.
+        struct shared_ptr {
+            __control_block* __control
+
+            // Creates an empty shared pointer.
+            constructor () {
+                __control = null
+            }
+
+            // Shares the control block held by other.
+            copy_constructor (shared_ptr* other) {
+                __control = null
+                if (other == null) {
+                    return
+                }
+                __retain_strong(other->__control)
+                __control = other->__control
+            }
+
+            // Transfers the control block and clears the source.
+            move_constructor (shared_ptr* other) {
+                __control = null
+                if (other == null) {
+                    return
+                }
+                __control = other->__control
+                other->__control = null
+            }
+
+            // Releases the current strong reference.
+            destructor () {
+                __release_strong(__control)
+                __control = null
+            }
+
+            // Replaces the current control block with a shared reference from
+            // other.
+            copy_assignment (shared_ptr* other) {
+                if (other == null || other == this) {
+                    return
+                }
+                __retain_strong(other->__control)
+                __release_strong(__control)
+                __control = other->__control
+            }
+
+            // Releases the current control block and transfers ownership from
+            // other.
+            move_assignment (shared_ptr* other) {
+                if (other == null || other == this) {
+                    return
+                }
+                __release_strong(__control)
+                __control = other->__control
+                other->__control = null
+            }
+        }
+
+        // Reports whether ptr has no shared control block.
+        bool empty(shared_ptr* ptr) {
+            return ptr == null || ptr->__control == null
+        }
+
+        // Returns the managed pointer without changing strong ownership.
+        T* get(shared_ptr* ptr) {
+            if (ptr == null || ptr->__control == null) {
+                return null
+            }
+            return ptr->__control->__value
+        }
+
+        // Returns the current strong reference count.
+        int use_count(shared_ptr* ptr) {
+            if (ptr == null || ptr->__control == null) {
+                return 0
+            }
+            return ptr->__control->__strong_count
+        }
+
+        // Reports whether exactly one strong owner exists.
+        bool unique(shared_ptr* ptr) {
+            return use_count(ptr) == 1
+        }
+
+        // Adopts value after allocating a new control block. Allocation
+        // failure preserves ptr and leaves value owned by the caller.
+        bool reset(shared_ptr* ptr, T* value) {
+            if (ptr == null) {
+                return false
+            }
+            if (value == null) {
+                __release_strong(ptr->__control)
+                ptr->__control = null
+                return true
+            }
+            if (get(ptr) == value) {
+                return true
+            }
+            __control_block* control = heap(__control_block)
+            if (control == null) {
+                return false
+            }
+            control->__value = value
+            control->__strong_count = 1
+            control->__weak_count = 0
+            __release_strong(ptr->__control)
+            ptr->__control = control
+            return true
+        }
+
+        // Releases the current shared value and leaves ptr empty.
+        void reset(shared_ptr* ptr) {
+            if (ptr == null) {
+                return
+            }
+            __release_strong(ptr->__control)
+            ptr->__control = null
+        }
+
+        // Installs a shared owner for control when a strong reference exists.
+        // The result is written through a pointer to avoid an extra temporary
+        // shared owner during generic return-value construction.
+        bool __lock_control(__control_block* control, shared_ptr* result) {
+            if (result == null) {
+                return false
+            }
+            if (control == null || control->__strong_count <= 0) {
+                __release_strong(result->__control)
+                result->__control = null
+                return false
+            }
+            __retain_strong(control)
+            __release_strong(result->__control)
+            result->__control = control
+            return true
+        }
+
+        // Provides pointer member access through the shared value.
+        T* operator -> (shared_ptr* self) {
+            return get(self)
+        }
+    }
+
+    // Provides non-owning observation of a shared control block. Weak
+    // references keep only the control block alive, not the managed value.
+    generic weak_ptr_generic<T> {
+        // Stores a weak reference to one shared control block.
+        struct weak_ptr {
+            shared_ptr_generic<T>.__control_block* __control
+
+            // Creates an empty weak pointer.
+            constructor () {
+                __control = null
+            }
+
+            // Observes the control block held by owner.
+            constructor (shared_ptr_generic<T>.shared_ptr* owner) {
+                __control = null
+                if (owner == null) {
+                    return
+                }
+                shared_ptr_generic<T>.__retain_weak(owner->__control)
+                __control = owner->__control
+            }
+
+            // Adds another weak reference to the same control block.
+            copy_constructor (weak_ptr* other) {
+                __control = null
+                if (other == null) {
+                    return
+                }
+                shared_ptr_generic<T>.__retain_weak(other->__control)
+                __control = other->__control
+            }
+
+            // Transfers the weak reference and clears the source.
+            move_constructor (weak_ptr* other) {
+                __control = null
+                if (other == null) {
+                    return
+                }
+                __control = other->__control
+                other->__control = null
+            }
+
+            // Releases the weak reference held by this object.
+            destructor () {
+                shared_ptr_generic<T>.__release_weak(__control)
+                __control = null
+            }
+
+            // Replaces the current weak reference with one from other.
+            copy_assignment (weak_ptr* other) {
+                if (other == null || other == this) {
+                    return
+                }
+                shared_ptr_generic<T>.__retain_weak(other->__control)
+                shared_ptr_generic<T>.__release_weak(__control)
+                __control = other->__control
+            }
+
+            // Releases the current weak reference and transfers other.
+            move_assignment (weak_ptr* other) {
+                if (other == null || other == this) {
+                    return
+                }
+                shared_ptr_generic<T>.__release_weak(__control)
+                __control = other->__control
+                other->__control = null
+            }
+        }
+
+        // Reports whether ptr has no control block.
+        bool empty(weak_ptr* ptr) {
+            return ptr == null || ptr->__control == null
+        }
+
+        // Reports whether the managed value has been destroyed.
+        bool expired(weak_ptr* ptr) {
+            return empty(ptr) || ptr->__control->__strong_count == 0
+        }
+
+        // Returns the current strong reference count for the observed value.
+        int use_count(weak_ptr* ptr) {
+            if (empty(ptr)) {
+                return 0
+            }
+            return ptr->__control->__strong_count
+        }
+
+        // Releases the observed control block.
+        void reset(weak_ptr* ptr) {
+            if (ptr == null) {
+                return
+            }
+            shared_ptr_generic<T>.__release_weak(ptr->__control)
+            ptr->__control = null
+        }
+
+        // Installs a strong owner in result when the observed value is alive.
+        bool lock(weak_ptr* ptr, shared_ptr_generic<T>.shared_ptr* result) {
+            if (result == null) {
+                return false
+            }
+            if (empty(ptr)) {
+                shared_ptr_generic<T>.__release_strong(result->__control)
+                result->__control = null
+                return false
+            }
+            return shared_ptr_generic<T>.__lock_control(ptr->__control, result)
+        }
+    }
+
+// Ends the standard library namespace additions.
+}
+
+@endif

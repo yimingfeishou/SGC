@@ -34,7 +34,8 @@ namespace gallt {
         void apply_constexpr_folding(AST::Program& program);
 
         bool has_errors() const {
-            return diag_.has_errors() || constexpr_resource_budget_exhausted_;
+            return diag_.has_errors() || constexpr_resource_budget_exhausted_ ||
+                constexpr_internal_failure_;
         }
 
         SymbolTable& get_symbol_table() { return sym_table_; }
@@ -52,6 +53,10 @@ namespace gallt {
             resolved_operators() const { return resolved_operators_; }
         const std::unordered_set<std::string>& referenced_builtins() const {
             return referenced_builtins_;
+        }
+        const std::unordered_map<const AST::PostfixExpression*,
+            const AST::Initializer*>& constexpr_aggregate_initializers() const {
+            return constexpr_aggregate_initializers_;
         }
 
     private:
@@ -160,6 +165,8 @@ namespace gallt {
         void check_copy_move_initialization(const AST::Expression* expr,
             const AST::Type& source_type, const AST::Type& target_type, SourceLocation loc);
         void check_initializer_expressions(AST::Initializer* init);
+        void check_condition_expression(AST::Expression* condition,
+            const char* statement_name);
         void check_if_statement(AST::IfStatement* if_stmt);
         void check_for_statement(AST::ForStatement* for_stmt);
         void check_while_statement(AST::WhileStatement* while_stmt);
@@ -186,9 +193,9 @@ namespace gallt {
         AST::Type check_postfix(AST::PostfixExpression* expr);
         AST::Type check_primary(AST::PrimaryExpression* expr);
 
-        AST::Type check_file_builtin_call(AST::PostfixExpression* expr,
-            const std::string& func_name);
         AST::Type check_string_builtin_call(AST::PostfixExpression* expr,
+            const std::string& func_name);
+        AST::Type check_builtin_call(AST::PostfixExpression* expr,
             const std::string& func_name);
         AST::Type check_static_assert_call(AST::PostfixExpression* expr);
 
@@ -216,10 +223,6 @@ namespace gallt {
             const AST::Type& actual);
 
         bool is_void_type(const AST::Type& type) const;
-
-        bool is_file_type(const AST::Type& type) const;
-
-        bool is_file_pointer_type(const AST::Type& type) const;
 
         AST::StructDefinition* get_struct_definition(const std::string& name) const;
         void bind_struct_type_identity(AST::Type& type,
@@ -286,8 +289,13 @@ namespace gallt {
 
         ConstexprInterpreter constexpr_interpreter_;
         bool constexpr_resource_budget_exhausted_ = false;
+        bool constexpr_internal_failure_ = false;
         std::unordered_map<const AST::PostfixExpression*, ConstexprValue>
             constexpr_calls_;
+        std::unordered_map<const AST::PostfixExpression*,
+            const AST::Initializer*> constexpr_aggregate_initializers_;
+        std::deque<std::unique_ptr<AST::Initializer>>
+            constexpr_aggregate_initializer_storage_;
         std::unordered_map<const AST::Expression*, ConstexprValue>
             reflection_properties_;
         std::unordered_map<const AST::Expression*, AST::Type>
@@ -329,12 +337,15 @@ namespace gallt {
             const std::string& operation, bool side_effect);
         void check_constexpr_call(AST::PostfixExpression* call, const Symbol& callee);
         bool evaluate_constexpr_expression(const AST::Expression* expr,
-            ConstexprValue& out);
+            ConstexprValue& out, bool diagnose_failure = true);
         bool evaluate_constexpr_initializer(const AST::Initializer* init,
             const AST::Type& type, ConstexprValue& out);
+        void diagnose_constexpr_failure(SourceLocation location,
+            const std::string& expression, std::size_t errors_before);
         bool evaluate_constexpr_function_call(
             const AST::FunctionDefinition* function,
-            const std::vector<ConstexprValue>& arguments, ConstexprValue& out);
+            const std::vector<ConstexprValue>& arguments, ConstexprValue& out,
+            const AST::PostfixExpression* call);
         const AST::FunctionDefinition* resolve_constexpr_function(
             const std::string& name, const std::vector<ConstexprValue>& arguments);
         void record_constexpr_declaration(AST::VariableDeclaration* decl);
@@ -362,7 +373,7 @@ namespace gallt {
             const AST::Type& type);
         std::optional<long long> evaluate_const_integer_expression(AST::Expression* expr);
         std::optional<long long> evaluate_signed_const_integer_expression(
-            AST::Expression* expr);
+            const AST::Expression* expr);
         void check_const_declaration(AST::VariableDeclaration* decl);
         bool is_compile_time_constant_expression(AST::Expression* expr,
             bool allow_object_address = false);

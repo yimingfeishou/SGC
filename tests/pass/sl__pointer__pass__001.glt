@@ -1,0 +1,35 @@
+// sl__pointer__pass__001.glt
+// expect output
+// 7 false true 7 true 7 0 7 0 true 1
+
+guide "pointer.glt"
+access namespace sl
+
+int destroyed = 0
+
+struct Tracked {
+    int value
+
+    constructor (int input) {
+        value = input
+    }
+
+    destructor () {
+        destroyed = destroyed + 1
+    }
+}
+
+int main() {
+    unique_ptr_generic<Tracked>
+    unique_ptr first = unique_ptr(construct Tracked(7))
+    output(first->value, " ", empty(&first), " ")
+    unique_ptr second = move(first)
+    output(empty(&first), " ", second->value, " ")
+    Tracked* raw = release(&second)
+    output(empty(&second), " ", raw->value, " ", destroyed, " ")
+    reset(&second, raw)
+    output(second->value, " ", destroyed, " ")
+    reset(&second)
+    output(empty(&second), " ", destroyed, "\n")
+    return 0
+}

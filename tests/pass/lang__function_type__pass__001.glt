@@ -1,0 +1,18 @@
+// lang__function_type__pass__001.glt
+// expect output
+// function int int bool int(int, bool)
+// function int(int, bool)
+// int(int, bool)
+
+typealias Predicate = int(int, bool)
+
+generic TypeName<T> {
+    string text() { return T.typename }
+}
+
+int main() {
+    output(reflect<int(int, bool)>.type_category, " ", reflect<int(int, bool)>.structure.result.typename, " ", reflect<int(int, bool)>.structure.parameter[0].type.typename, " ", reflect<int(int, bool)>.structure.parameter[1].type.typename, " ", reflect<int(int, bool)>.typename, "\n")
+    output(reflect<Predicate>.type_category, " ", reflect<Predicate>.alias_target, "\n")
+    output(TypeName<int(int, bool)>.text(), "\n")
+    return 0
+}

@@ -1,0 +1,30 @@
+// lang__function_type__pass__002.glt
+// expect output
+// 5 42 10 8 8
+
+int choose(int value) {
+    return value + 1
+}
+
+int choose(int value, int other) {
+    return value * 10 + other
+}
+
+int boost(int value) {
+    return value + 1
+}
+
+int(int)* select(bool positive) {
+    if (positive) {
+        return boost
+    }
+    return &boost
+}
+
+int main() {
+    int(int)* unary = choose
+    int(int, int)* binary = choose
+    int(int)* fn = select(true)
+    output(unary(4), " ", binary(4, 2), " ", fn(9), " ", size(int(int)*), " ", align(int(int)*), "\n")
+    return 0
+}

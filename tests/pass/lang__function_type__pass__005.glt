@@ -1,0 +1,21 @@
+// lang__function_type__pass__005.glt
+// expect output
+// 11 12 8
+
+typealias Predicate = int(int)
+
+int bump(int value) {
+    return value + 1
+}
+
+int replace(int value) {
+    return value + 10
+}
+
+int main() {
+    Predicate* callback = &bump
+    Predicate** slot = &callback
+    (*slot) = &replace
+    output(callback(1), " ", (*slot)(2), " ", size(Predicate**), "\n")
+    return 0
+}

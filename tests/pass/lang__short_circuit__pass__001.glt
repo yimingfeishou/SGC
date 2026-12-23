@@ -2,8 +2,8 @@
 // expect output
 // and-elseor-then
 
-@cond FLAG = 0
-@cond OFF = 1
+@set FLAG = 0
+@set OFF = 1
 
 int main() {
     @if (FLAG && UNSET_NAME) {

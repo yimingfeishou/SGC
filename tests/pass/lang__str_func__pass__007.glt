@@ -5,24 +5,26 @@
 // true
 // true
 
+guide "file.glt"
+
 int main() {
     string path = "tests/work/t30b_string_file.txt"
-    file* writer = builtin::fileopen(path, "wb")
+    sl::file* writer = sl::fileopen(path, "wb")
     if (writer == null) {
         output("open failed\n")
         return 1
     }
-    int written = builtin::strwritefile(writer, "alpha\n")
-    written += builtin::strwritefile(writer, "beta\n")
-    builtin::fileclose(writer)
+    int written = sl::filewrite(writer, "alpha\n")
+    written += sl::filewrite(writer, "beta\n")
+    sl::fileclose(writer)
     output(written, "\n")
-    file* reader = builtin::fileopen(path, "rb")
-    string first = builtin::filereadline(reader)
-    string second = builtin::filereadline(reader)
-    builtin::fileclose(reader)
+    sl::file* reader = sl::fileopen(path, "rb")
+    string first = sl::filereadline(reader)
+    string second = sl::filereadline(reader)
+    sl::fileclose(reader)
     output(builtin::strupper(first), "|", builtin::strlower("BETA"), "|", second, "\n")
     output(builtin::strcompare(first, second) < 0, "\n")
-    output(builtin::filesize(path) == written, "\n")
-    builtin::fileremove(path)
+    output(sl::filesize(path) == written, "\n")
+    sl::fileremove(path)
     return 0
 }

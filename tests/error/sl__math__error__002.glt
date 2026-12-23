@@ -1,5 +1,5 @@
 // sl__math__error__002.glt
-// expect error ER 0105
+// expect error ER 0099
 
 guide "math.glt"
 access namespace sl

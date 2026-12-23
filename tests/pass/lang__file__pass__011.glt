@@ -1,0 +1,48 @@
+// lang__file__pass__011.glt
+// expect exit 0
+
+guide "file.glt"
+
+int main() {
+    string path = "tests/work/filewriteview_probe.bin"
+    sl::file* writer = sl::fileopen(path, "wb")
+    if (writer == null) {
+        return 1
+    }
+    char raw[5] = {'a', 'b', 'c', 'd', 'e'}
+    sl::string_view view = sl::string_view(raw, 5)
+    if (sl::filewriteview(writer, view) != 5) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 2
+    }
+    sl::string_view empty
+    if (sl::filewriteview(writer, empty) != 0) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 3
+    }
+    if (!sl::fileclose(writer)) {
+        sl::fileremove(path)
+        return 4
+    }
+    sl::file* reader = sl::fileopen(path, "rb")
+    if (reader == null) {
+        sl::fileremove(path)
+        return 5
+    }
+    string line = sl::filereadline(reader)
+    if (builtin::strlen(line) != 5 || builtin::strcompare(line, "abcde") != 0) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 6
+    }
+    if (sl::filegetc(reader) != -1) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 7
+    }
+    sl::fileclose(reader)
+    sl::fileremove(path)
+    return 0
+}

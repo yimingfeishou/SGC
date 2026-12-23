@@ -1,0 +1,34 @@
+// lang__union__pass__002.glt
+// expect output
+// union 2 1 1 0
+
+[noctor] [nocopy] union Marked {
+    int value
+}
+
+union Plain {
+    int value
+    luint wide
+}
+
+generic UnionProbe<T: union> {
+    int is_union_value() {
+        return T.is_union
+    }
+
+    int is_aggregate_value() {
+        return T.is_aggregate
+    }
+
+    int is_constructed_value() {
+        return T.is_constructed
+    }
+}
+
+int main() {
+    output(reflect<Plain>.type_category, " ", reflect<Plain>.field_count, " ")
+    output(UnionProbe<Marked>.is_union_value(), " ")
+    output(UnionProbe<Marked>.is_aggregate_value(), " ")
+    output(UnionProbe<Marked>.is_constructed_value())
+    return 0
+}

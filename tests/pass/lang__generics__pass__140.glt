@@ -1,0 +1,16 @@
+// lang__generics__pass__140.glt
+// expect output
+
+guide "file.glt"
+
+typealias file_type = sl::file
+
+generic Bad<file_type value> {
+    struct Box {
+        int value
+    }
+}
+
+int main() {
+    return 0
+}

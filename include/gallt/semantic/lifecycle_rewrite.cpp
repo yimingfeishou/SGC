@@ -564,7 +564,7 @@ namespace {
         if (decl == nullptr) { return; }
         rewrite_initializer(decl->initializer.get());
 
-        if (decl->type.kind != TypeKind::Struct) { return; }
+        if (!decl->type.is_struct_or_union()) { return; }
         StructInfo* info_ptr = find_struct_info(decl->type.struct_name);
         if (info_ptr == nullptr) { return; }
         StructInfo& info = *info_ptr;
@@ -846,7 +846,7 @@ namespace {
             const std::string& struct_name = node->construct_type.struct_name;
             StructInfo* info_ptr = owner_.find_struct_info(struct_name);
 
-            if (node->construct_type.kind != TypeKind::Struct) {
+            if (!node->construct_type.is_struct_or_union()) {
                 owner_.report_template(node->location,
                     ErrorCode::SpecialMemberOnNonStruct,
                     { node->construct_type.to_string() });
@@ -1240,6 +1240,10 @@ namespace {
         }
 
         bool EnterExpressionStatement(ExpressionStatement* node) override {
+            if (node->resolved_as_type ||
+                node->expr == nullptr) {
+                return false;
+            }
             if (auto* assign = dynamic_cast<AssignmentExpression*>(
                 node->expr.get())) {
                 if (assign->op == AssignmentExpression::Operator::Assign) {
@@ -1320,7 +1324,7 @@ namespace {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 

@@ -43,7 +43,7 @@ generic Store<in> {
     }
 }
 
-@cond debug = 0
+@set debug = 0
 
 int main() {
     app::Account a = app::Account("bob", 4)

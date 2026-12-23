@@ -43,8 +43,8 @@ namespace gallt {
         struct GenericRef;
 
         enum class TypeKind {
-            Int, Lint, Sint, Uint, Luint, Suint, Float, Double, Char, Uchar, Bool, String, File, Void,
-            Array, Pointer, Struct, Function, Reflect, Error
+            Int, Lint, Sint, Uint, Luint, Suint, Float, Double, Char, Uchar, Bool, String, Void,
+            Array, Pointer, Struct, Union, Function, Reflect, Error
         };
 
         enum class PackProjectionKind {
@@ -90,6 +90,7 @@ namespace gallt {
             std::shared_ptr<const FunctionParameterOrigin>
                 function_parameter_origin;
             bool is_variadic = false;
+            bool is_c_variadic = false;
             std::shared_ptr<Type> variadic_element_type;
 
             Type() : kind(TypeKind::Void) {}
@@ -119,8 +120,6 @@ namespace gallt {
             static Type make_bool() { return Type(TypeKind::Bool); }
 
             static Type make_string() { return Type(TypeKind::String); }
-
-            static Type make_file() { return Type(TypeKind::File); }
 
             static Type make_void() { return Type(TypeKind::Void); }
 
@@ -152,6 +151,15 @@ namespace gallt {
             }
 
             static Type make_pointer(std::shared_ptr<Type> pointee) {
+                if (pointee && pointee->is_plain_function()) {
+                    Type function = *pointee;
+                    function.function_pointer = true;
+                    if (!function.alias_name.empty()) {
+                        function.alias_name += "*";
+                    }
+                    function.alias_target.reset();
+                    return function;
+                }
                 Type t(TypeKind::Pointer);
                 t.pointee_type = pointee;
                 return t;
@@ -163,14 +171,21 @@ namespace gallt {
                 return t;
             }
 
+            static Type make_union(const std::string& name) {
+                Type t(TypeKind::Union);
+                t.struct_name = name;
+                return t;
+            }
+
             static Type make_function(std::shared_ptr<Type> ret,
                 const std::vector<Type>& params, bool variadic = false,
                 std::shared_ptr<Type> element = nullptr,
-                bool pointer = false) {
+                bool pointer = false, bool c_variadic = false) {
                 Type t(TypeKind::Function);
                 t.return_type = ret;
                 t.parameter_types = params;
                 t.is_variadic = variadic;
+                t.is_c_variadic = c_variadic;
                 t.variadic_element_type = std::move(element);
                 t.function_pointer = pointer;
                 return t;
@@ -263,6 +278,21 @@ namespace gallt {
 
             bool is_plain_function() const {
                 return kind == TypeKind::Function && !function_pointer;
+            }
+
+            bool is_non_object_function_type() const {
+                if (is_plain_function()) { return true; }
+                return kind == TypeKind::Array && element_type != nullptr &&
+                    element_type->is_non_object_function_type();
+            }
+
+            bool is_aggregate() const {
+                return kind == TypeKind::Array || kind == TypeKind::Struct ||
+                    kind == TypeKind::Union;
+            }
+
+            bool is_struct_or_union() const {
+                return kind == TypeKind::Struct || kind == TypeKind::Union;
             }
 
             bool is_assignable() const {
@@ -658,6 +688,7 @@ namespace gallt {
             };
 
             std::string name;
+            bool is_union = false;
             std::vector<Member> members;
             std::vector<std::string> annotations;
             bool no_ctor = false;
@@ -702,7 +733,7 @@ namespace gallt {
         };
 
         struct GenericConstraint {
-            enum class Kind { Any, Struct, Pointer, Array, File, Types };
+            enum class Kind { Any, Struct, Union, Pointer, Array, Types };
             Kind kind = Kind::Any;
             std::vector<Type> types;
             std::string text;
@@ -712,9 +743,9 @@ namespace gallt {
                 switch (kind) {
                 case Kind::Any: return "any";
                 case Kind::Struct: return "struct";
+                case Kind::Union: return "union";
                 case Kind::Pointer: return "pointer";
                 case Kind::Array: return "array";
-                case Kind::File: return "file";
                 case Kind::Types: break;
                 }
                 return "any";
@@ -831,27 +862,27 @@ namespace gallt {
             virtual ~AdditionNamespaceStatement() noexcept = default;
         };
 
-        class CondDefinition : public TopLevel, public Statement {
+        class ConditionDefinition : public TopLevel, public Statement {
         public:
             std::string name;
             std::unique_ptr<Expression> value;
 
-            CondDefinition(SourceLocation loc, std::string_view n,
+            ConditionDefinition(SourceLocation loc, std::string_view n,
                 std::unique_ptr<Expression> v)
                 : Node(loc), TopLevel(loc), Statement(loc), name(n),
                 value(std::move(v)) {
             }
-            virtual ~CondDefinition() noexcept = default;
+            virtual ~ConditionDefinition() noexcept = default;
         };
 
-        class UncondDefinition : public TopLevel, public Statement {
+        class ConditionRemoval : public TopLevel, public Statement {
         public:
             std::string name;
 
-            UncondDefinition(SourceLocation loc, std::string_view n)
+            ConditionRemoval(SourceLocation loc, std::string_view n)
                 : Node(loc), TopLevel(loc), Statement(loc), name(n) {
             }
-            virtual ~UncondDefinition() noexcept = default;
+            virtual ~ConditionRemoval() noexcept = default;
         };
 
         class ConditionalBlock : public TopLevel, public Statement {
@@ -1074,6 +1105,10 @@ namespace gallt {
         class ExpressionStatement : public Statement {
         public:
             std::unique_ptr<Expression> expr;
+            Type type_candidate;
+            bool has_type_candidate = false;
+            bool prefer_type = false;
+            bool resolved_as_type = false;
 
             ExpressionStatement(SourceLocation loc, std::unique_ptr<Expression> e)
                 : Node(loc), Statement(loc), expr(std::move(e)) {

@@ -1,7 +1,8 @@
-#include "../common/unicode_identifier.hpp"
 #include "../parser/parser.hpp"
 #include "parser_detail.hpp"
 #include "../semantic/constant_folding.hpp"
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -15,6 +16,47 @@ using namespace gallt::AST;
 namespace gallt {
     using namespace parser_detail;
 
+    namespace {
+
+        enum class StructAttributeKind {
+            NoCtor,
+            NoDtor,
+            NoCopy,
+            NoMove,
+            NoCopyCtor,
+            NoCopyAssign,
+            NoMoveCtor,
+            NoMoveAssign,
+        };
+
+        struct StructAttributeEntry {
+            std::string_view name;
+            StructAttributeKind kind;
+        };
+
+        constexpr std::array<StructAttributeEntry, 8> kStructAttributes = {
+            StructAttributeEntry{ "noctor", StructAttributeKind::NoCtor },
+            StructAttributeEntry{ "nodtor", StructAttributeKind::NoDtor },
+            StructAttributeEntry{ "nocopy", StructAttributeKind::NoCopy },
+            StructAttributeEntry{ "nomove", StructAttributeKind::NoMove },
+            StructAttributeEntry{ "nocopyctor", StructAttributeKind::NoCopyCtor },
+            StructAttributeEntry{ "nocopyassign", StructAttributeKind::NoCopyAssign },
+            StructAttributeEntry{ "nomovector", StructAttributeKind::NoMoveCtor },
+            StructAttributeEntry{ "nomoveassign", StructAttributeKind::NoMoveAssign },
+        };
+
+        std::optional<StructAttributeKind> struct_attribute_kind(
+            std::string_view name) {
+            const auto match = std::ranges::find(
+                kStructAttributes, name, &StructAttributeEntry::name);
+            if (match == kStructAttributes.end()) {
+                return std::nullopt;
+            }
+            return match->kind;
+        }
+
+    }
+
     bool Parser::at_type_alias_declaration() const {
         return current_.type == TokenType::Keyword_Typealias;
     }
@@ -23,25 +65,76 @@ namespace gallt {
         SourceLocation loc = current_location();
         advance();
 
-        const bool previous_type_alias_target = parsing_type_alias_target_;
-        parsing_type_alias_target_ = true;
-        Type target = parse_type(true, true);
-        parsing_type_alias_target_ = previous_type_alias_target;
-
-        if (!expect(TokenType::Assign,
-            "expected '=' after typealias target type")) {
-            return nullptr;
-        }
-
         std::string alias_name;
         if (!check_identifier_name(alias_name, "type alias name")) {
             return nullptr;
         }
 
+        if (!expect(TokenType::Assign,
+            "expected '=' after type alias name")) {
+            return nullptr;
+        }
+
+        const bool previous_type_alias_target = parsing_type_alias_target_;
+        parsing_type_alias_target_ = true;
+        Type target = parse_type(true, true);
+        parsing_type_alias_target_ = previous_type_alias_target;
+
         declare_type_name(alias_name);
         expect_stmt_end("type alias declaration");
         return std::make_unique<TypeAliasDeclaration>(
             loc, std::move(target), alias_name);
+    }
+
+    bool Parser::parse_function_parameter_clause(
+        std::vector<Type>& parameter_types,
+        std::vector<std::string>& parameter_names,
+        std::vector<std::unique_ptr<Expression>>& parameter_defaults,
+        bool& variadic, bool& c_variadic, bool& const_qualified,
+        const std::string& function_kind) {
+        auto parameters = parse_parameter_list(
+            &parameter_defaults, &variadic, &c_variadic);
+        parameter_types = std::move(parameters.first);
+        parameter_names = std::move(parameters.second);
+        if (!expect(TokenType::RightParen,
+            "expected ')' after parameter list")) {
+            return false;
+        }
+        const_qualified = match(TokenType::Keyword_Const);
+        if (const_qualified &&
+            (current_.type == TokenType::Star ||
+                current_.type == TokenType::Power)) {
+            report_error_at(current_location(),
+                ErrorCode::ExpressionSyntaxError,
+                "unexpected '" + std::string(current_.lexeme) +
+                    "' after const-qualified " + function_kind +
+                    " parameter list");
+            return false;
+        }
+        return true;
+    }
+
+    std::unique_ptr<Block> Parser::parse_function_body(
+        const std::string& function_kind, bool recover_missing,
+        bool report_only_without_new_error, SourceLocation function_location) {
+        const std::size_t body_errors_before = diag_.error_count();
+        ++function_body_depth_;
+        auto body = parse_block();
+        --function_body_depth_;
+        if (body != nullptr) { return body; }
+
+        if (!report_only_without_new_error ||
+            diag_.error_count() == body_errors_before) {
+            report_error(ErrorCode::ExpressionSyntaxError,
+                "expected " + function_kind + " body");
+        }
+        if (!recover_missing) { return nullptr; }
+
+        recover_missing_block();
+        std::vector<std::unique_ptr<Statement>> items;
+        items.push_back(make_error_statement(function_location));
+        return std::make_unique<Block>(
+            function_location, std::move(items));
     }
 
     std::unique_ptr<TopLevel> Parser::parse_function_definition(
@@ -67,32 +160,25 @@ namespace gallt {
                     "array size must follow the global variable name");
                 return nullptr;
             }
-            std::optional<size_t> array_size = std::nullopt;
-            std::unique_ptr<Expression> array_size_expr;
-            Type var_type = finish_declarator_type(std::move(ret_type), true, &array_size,
-                &array_size_expr);
-            if (var_type.kind == TypeKind::Void ||
-                (var_type.kind == TypeKind::Array && var_type.element_type &&
-                    var_type.element_type->kind == TypeKind::Void)) {
-                report_error_at(loc, ErrorCode::ExpressionSyntaxError,
-                    "global variable cannot have void type");
+
+            auto declarator = finish_variable_declarator(
+                loc, std::move(ret_type), true, true, false,
+                "global variable cannot have void type");
+            if (!declarator.has_value()) {
                 return nullptr;
             }
 
-            std::unique_ptr<Initializer> init = nullptr;
-            if (match(TokenType::Assign)) {
-                init = parse_initializer();
-                if (init == nullptr) {
-                    report_error(ErrorCode::ExpressionSyntaxError,
-                        "invalid global variable initializer");
-                }
-            }
+            std::unique_ptr<Initializer> init =
+                parse_optional_variable_initializer(
+                    "invalid global variable initializer");
 
             expect_stmt_end("global variable declaration");
             declare_value_name(func_name);
             auto decl = std::make_unique<VariableDeclaration>(
-                loc, std::move(var_type), func_name, array_size, std::nullopt, std::move(init));
-            decl->array_size_expr = std::move(array_size_expr);
+                loc, std::move(declarator->type), func_name,
+                declarator->array_size, std::nullopt, std::move(init));
+            decl->array_size_expr =
+                std::move(declarator->array_size_expr);
             return decl;
         }
         advance();
@@ -101,79 +187,21 @@ namespace gallt {
 
         std::vector<std::unique_ptr<Expression>> param_defaults;
         bool variadic = false;
-        auto [param_types, param_names] = parse_parameter_list(&param_defaults,
-            &variadic);
-
-        if (!expect(TokenType::RightParen, "expected ')' after parameter list")) {
+        bool c_variadic = false;
+        bool const_qualified = false;
+        std::vector<Type> param_types;
+        std::vector<std::string> param_names;
+        if (!parse_function_parameter_clause(param_types, param_names,
+            param_defaults, variadic, c_variadic, const_qualified, "function")) {
             return nullptr;
         }
 
-        const bool const_qualified = match(TokenType::Keyword_Const);
-
-        if (const_qualified &&
-            (current_.type == TokenType::Star || current_.type == TokenType::Power)) {
-            report_error_at(current_location(), ErrorCode::ExpressionSyntaxError,
-                "unexpected '" + std::string(current_.lexeme) +
-                    "' after const-qualified function parameter list");
-            return nullptr;
+        if (c_variadic) {
+            report_error(ErrorCode::ExpressionSyntaxError,
+                "an unnamed '...' parameter is only allowed in extern declarations or function pointers");
         }
 
-        if (current_.type == TokenType::Star || current_.type == TokenType::Power) {
-            if (exported) {
-                report_error_template_at(export_location,
-                    ErrorCode::ExportRequiresFunctionDefinition,
-                    { std::string("function pointer declaration") });
-            }
-
-            const bool double_pointer = current_.type == TokenType::Power;
-            advance();
-            std::shared_ptr<Type> element;
-            if (variadic && !param_types.empty()) {
-                element = std::make_shared<Type>(param_types.back());
-                param_types.pop_back();
-            }
-
-            Type declared = Type::make_function(
-                std::make_shared<Type>(std::move(ret_type)), std::move(param_types),
-                variadic, std::move(element), true);
-            declared.parameter_names = std::move(param_names);
-            if (double_pointer) {
-                declared = Type::make_pointer(std::make_shared<Type>(std::move(declared)));
-            }
-
-            std::optional<Type> function_pointer_type = std::nullopt;
-            if (declared.kind == TypeKind::Function) {
-                function_pointer_type = declared;
-            }
-
-            std::unique_ptr<Initializer> init = nullptr;
-            if (match(TokenType::Assign)) {
-                init = parse_initializer();
-                if (init == nullptr) {
-                    report_error(ErrorCode::ExpressionSyntaxError,
-                        "invalid global function pointer initializer");
-                }
-            }
-
-            expect_stmt_end("global function pointer declaration");
-            return std::make_unique<VariableDeclaration>(
-                loc, std::move(declared), func_name, std::nullopt,
-                std::move(function_pointer_type), std::move(init));
-        }
-
-        const std::size_t body_errors_before = diag_.error_count();
-        ++function_body_depth_;
-        auto body = parse_block();
-        --function_body_depth_;
-        if (body == nullptr) {
-            if (diag_.error_count() == body_errors_before) {
-                report_error(ErrorCode::ExpressionSyntaxError, "expected function body");
-            }
-            recover_missing_block();
-            std::vector<std::unique_ptr<Statement>> items;
-            items.push_back(make_error_statement(loc));
-            body = std::make_unique<Block>(loc, std::move(items));
-        }
+        auto body = parse_function_body("function", true, true, loc);
 
         ret_type.is_const = false;
 
@@ -264,10 +292,6 @@ namespace gallt {
             }
             ++target;
         }
-    }
-
-    std::string Parser::operator_token_text() const {
-        return std::string(current_.lexeme);
     }
 
     bool Parser::at_operator_symbol(TokenType type) const {
@@ -386,21 +410,18 @@ namespace gallt {
 
         std::vector<std::unique_ptr<Expression>> param_defaults;
         bool variadic = false;
-        auto [param_types, param_names] = parse_parameter_list(&param_defaults,
-            &variadic);
-
-        if (!expect(TokenType::RightParen, "expected ')' after parameter list")) {
+        bool c_variadic = false;
+        bool const_qualified = false;
+        std::vector<Type> param_types;
+        std::vector<std::string> param_names;
+        if (!parse_function_parameter_clause(param_types, param_names,
+            param_defaults, variadic, c_variadic, const_qualified, "operator")) {
             return nullptr;
         }
 
-        const bool const_qualified = match(TokenType::Keyword_Const);
-
-        if (const_qualified &&
-            (current_.type == TokenType::Star || current_.type == TokenType::Power)) {
-            report_error_at(current_location(), ErrorCode::ExpressionSyntaxError,
-                "unexpected '" + std::string(current_.lexeme) +
-                    "' after const-qualified operator parameter list");
-            return nullptr;
+        if (c_variadic) {
+            report_error(ErrorCode::ExpressionSyntaxError,
+                "an operator overload may not declare unnamed '...' parameters");
         }
 
         if (variadic) {
@@ -409,13 +430,8 @@ namespace gallt {
                 { op_text.empty() ? conversion_target.to_string() : op_text });
         }
 
-        ++function_body_depth_;
-        auto body = parse_block();
-        --function_body_depth_;
-        if (body == nullptr) {
-            report_error(ErrorCode::ExpressionSyntaxError, "expected operator body");
-            return nullptr;
-        }
+        auto body = parse_function_body("operator", false, false, loc);
+        if (body == nullptr) { return nullptr; }
 
         std::string raw_name;
         if (conversion) {
@@ -482,52 +498,69 @@ namespace gallt {
             advance();
             std::string attr(current_.lexeme);
             const std::string annotation = "[" + attr + "]";
-            bool duplicate = false;
-            for (const std::string& existing : annotations) {
-                if (existing == annotation) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (!duplicate) {
+            if (std::ranges::find(annotations, annotation) ==
+                annotations.end()) {
                 annotations.push_back(annotation);
             }
-            if (attr == "noctor") {
-                no_ctor = true;
-            } else if (attr == "nodtor") {
-                no_dtor = true;
-            } else if (attr == "nocopy") {
-                no_copy = true;
-            } else if (attr == "nomove") {
-                no_move = true;
-            } else if (attr == "nocopyctor") {
-                no_copy_ctor = true;
-            } else if (attr == "nocopyassign") {
-                no_copy_assign = true;
-            } else if (attr == "nomovector") {
-                no_move_ctor = true;
-            } else if (attr == "nomoveassign") {
-                no_move_assign = true;
+            if (const auto kind = struct_attribute_kind(attr);
+                kind.has_value()) {
+                switch (*kind) {
+                case StructAttributeKind::NoCtor:
+                    no_ctor = true;
+                    break;
+                case StructAttributeKind::NoDtor:
+                    no_dtor = true;
+                    break;
+                case StructAttributeKind::NoCopy:
+                    no_copy = true;
+                    break;
+                case StructAttributeKind::NoMove:
+                    no_move = true;
+                    break;
+                case StructAttributeKind::NoCopyCtor:
+                    no_copy_ctor = true;
+                    break;
+                case StructAttributeKind::NoCopyAssign:
+                    no_copy_assign = true;
+                    break;
+                case StructAttributeKind::NoMoveCtor:
+                    no_move_ctor = true;
+                    break;
+                case StructAttributeKind::NoMoveAssign:
+                    no_move_assign = true;
+                    break;
+                }
             }
             advance();
             expect(TokenType::RightBracket, "expected ']' after struct attribute");
             skip_newlines();
         }
 
-        expect(TokenType::Keyword_Struct, "expected 'struct'");
+        if (current_.type != TokenType::Keyword_Struct &&
+            current_.type != TokenType::Keyword_Union) {
+            report_error(ErrorCode::ExpressionSyntaxError,
+                "expected 'struct' or 'union'");
+            return nullptr;
+        }
+        const bool is_union = current_.type == TokenType::Keyword_Union;
+        advance();
 
         std::string struct_name;
-        if (!check_identifier_name(struct_name, "struct name")) {
+        if (!check_identifier_name(struct_name,
+            is_union ? "union name" : "struct name")) {
             return nullptr;
         }
 
         declare_type_name(struct_name);
 
-        if (!expect(TokenType::LeftBrace, "expected '{' after struct name")) {
+        if (!expect(TokenType::LeftBrace, is_union
+            ? "expected '{' after union name"
+            : "expected '{' after struct name")) {
             recover_missing_block();
             std::vector<StructDefinition::Member> members;
             auto def = std::make_unique<StructDefinition>(
                 loc, struct_name, std::move(members));
+            def->is_union = is_union;
             def->annotations = annotations;
             def->no_ctor = no_ctor;
             def->no_dtor = no_dtor;
@@ -555,7 +588,9 @@ namespace gallt {
 
             if (current_.type == TokenType::Keyword_Export) {
                 report_error_template(ErrorCode::ExportNotAllowedInContext,
-                    { std::string("a struct definition") });
+                    { std::string(is_union
+                        ? "a union definition"
+                        : "a struct definition") });
                 advance();
                 int nested_braces = 0;
                 while (current_.type != TokenType::EndOfFile) {
@@ -578,7 +613,13 @@ namespace gallt {
             if (at_special_member_keyword()) {
                 auto smf = parse_special_member_function();
                 if (smf != nullptr) {
-                    special_members.push_back(std::move(smf));
+                    if (is_union) {
+                        report_error_template_at(smf->location,
+                            ErrorCode::SpecialMemberOnNonStruct,
+                            { struct_name });
+                    } else {
+                        special_members.push_back(std::move(smf));
+                    }
                     skip_newlines();
                     continue;
                 }
@@ -616,9 +657,7 @@ namespace gallt {
                 lookahead_type(2) == TokenType::LeftParen) {
                 Token next = lookahead(1);
 
-                if (next.lexeme == "constructor" || next.lexeme == "destructor" ||
-                    next.lexeme == "copy_constructor" || next.lexeme == "move_constructor" ||
-                    next.lexeme == "copy_assignment" || next.lexeme == "move_assignment") {
+                if (special_member_kind(next.lexeme).has_value()) {
                     report_error(ErrorCode::ConstructorWithReturnType,
                         "special member functions must not declare a return type");
                     advance();
@@ -688,8 +727,9 @@ namespace gallt {
             if (member_type.kind == TypeKind::Void ||
                 (member_type.kind == TypeKind::Array &&
                     member_type.element_type && member_type.element_type->kind == TypeKind::Void)) {
-                report_error_at(member_loc, ErrorCode::ExpressionSyntaxError,
-                    "struct member cannot have void type");
+                    report_error_at(member_loc, ErrorCode::ExpressionSyntaxError,
+                    is_union ? "union member cannot have void type"
+                             : "struct member cannot have void type");
                 break;
             }
 
@@ -704,11 +744,15 @@ namespace gallt {
                 if (init == nullptr) {
                     report_error(ErrorCode::ExpressionSyntaxError, "invalid initializer");
                 }
+                if (is_union) {
+                    report_error_at(member_loc, ErrorCode::ExpressionSyntaxError,
+                        "union member cannot have a default initializer");
+                }
             }
             const std::string initializer_text =
                 compile_time_initializer_text(init.get());
 
-            if (!expect_stmt_end("struct member")) {
+            if (!expect_stmt_end(is_union ? "union member" : "struct member")) {
                 break;
             }
 
@@ -718,11 +762,14 @@ namespace gallt {
             members.back().array_size_expr = std::move(member_size_expr);
         }
 
-        if (!expect(TokenType::RightBrace, "expected '}' to close struct definition")) {
+        if (!expect(TokenType::RightBrace, is_union
+            ? "expected '}' to close union definition"
+            : "expected '}' to close struct definition")) {
             return nullptr;
         }
 
         auto def = std::make_unique<StructDefinition>(loc, struct_name, std::move(members));
+        def->is_union = is_union;
         def->annotations = std::move(annotations);
         def->no_ctor = no_ctor;
         def->no_dtor = no_dtor;
@@ -760,6 +807,47 @@ namespace gallt {
         return false;
     }
 
+    std::optional<Parser::ParsedVariableDeclarator>
+        Parser::finish_variable_declarator(
+            SourceLocation loc, Type type, bool allow_empty_array,
+            bool reject_array_of_void, bool record_function_pointer_type,
+            const std::string& void_message) {
+        ParsedVariableDeclarator declarator;
+        declarator.type = finish_declarator_type(
+            std::move(type), allow_empty_array,
+            &declarator.array_size, &declarator.array_size_expr);
+
+        if (declarator.type.kind == TypeKind::Void ||
+            (reject_array_of_void &&
+                declarator.type.kind == TypeKind::Array &&
+                declarator.type.element_type &&
+                declarator.type.element_type->kind == TypeKind::Void)) {
+            report_error_at(loc, ErrorCode::ExpressionSyntaxError,
+                void_message);
+            return std::nullopt;
+        }
+
+        if (record_function_pointer_type &&
+            declarator.type.kind == TypeKind::Function) {
+            declarator.function_pointer_type = declarator.type;
+        }
+
+        return declarator;
+    }
+
+    std::unique_ptr<Initializer> Parser::parse_optional_variable_initializer(
+        const std::string& error_message) {
+        if (!match(TokenType::Assign)) {
+            return nullptr;
+        }
+
+        auto init = parse_initializer();
+        if (init == nullptr) {
+            report_error(ErrorCode::ExpressionSyntaxError, error_message);
+        }
+        return init;
+    }
+
     std::unique_ptr<VariableDeclaration> Parser::parse_variable_declaration() {
         SourceLocation loc = current_location();
         Type var_type = parse_type(true);
@@ -778,38 +866,24 @@ namespace gallt {
 
         declare_value_name(var_name);
 
-        std::optional<size_t> array_size = std::nullopt;
-        std::unique_ptr<Expression> array_size_expr;
-        var_type = finish_declarator_type(std::move(var_type), true, &array_size,
-            &array_size_expr);
-
-        if (var_type.kind == TypeKind::Void ||
-            (var_type.kind == TypeKind::Array &&
-                var_type.element_type && var_type.element_type->kind == TypeKind::Void)) {
-            report_error_at(loc, ErrorCode::ExpressionSyntaxError,
-                "variable cannot have void type");
+        auto declarator = finish_variable_declarator(
+            loc, std::move(var_type), true, true, true,
+            "variable cannot have void type");
+        if (!declarator.has_value()) {
             return nullptr;
         }
 
-        std::optional<Type> function_pointer_type = std::nullopt;
-        if (var_type.kind == TypeKind::Function) {
-            function_pointer_type = var_type;
-        }
-
-        std::unique_ptr<Initializer> init = nullptr;
-        if (match(TokenType::Assign)) {
-            init = parse_initializer();
-            if (init == nullptr) {
-                report_error(ErrorCode::ExpressionSyntaxError, "invalid initializer");
-            }
-        }
+        std::unique_ptr<Initializer> init =
+            parse_optional_variable_initializer("invalid initializer");
 
         expect_stmt_end("variable declaration");
 
         auto decl = std::make_unique<VariableDeclaration>(
-            loc, std::move(var_type), var_name,
-            array_size, std::move(function_pointer_type), std::move(init));
-        decl->array_size_expr = std::move(array_size_expr);
+            loc, std::move(declarator->type), var_name,
+            declarator->array_size, declarator->function_pointer_type,
+            std::move(init));
+        decl->array_size_expr =
+            std::move(declarator->array_size_expr);
         return decl;
     }
 
@@ -821,35 +895,12 @@ namespace gallt {
 
         while (true) {
             if (allow_function_suffix && current_.type == TokenType::LeftParen) {
-                advance();
-                std::vector<Type> param_types;
-                std::vector<std::string> param_names;
-                bool variadic = false;
-
-                if (current_.type != TokenType::RightParen) {
-                    auto [types, names] = parse_parameter_list(nullptr, &variadic);
-                    param_types = std::move(types);
-                    param_names = std::move(names);
-                }
-
-                if (!expect(TokenType::RightParen, "expected ')' after parameter list in function pointer")) {
+                auto suffix = parse_function_type_suffix(
+                    std::move(base_type));
+                if (!suffix.has_value()) {
                     break;
                 }
-
-                if (!expect(TokenType::Star, "expected '*' after function pointer parameter list")) {
-                    break;
-                }
-
-                std::shared_ptr<Type> element;
-                if (variadic && !param_types.empty()) {
-                    element = std::make_shared<Type>(param_types.back());
-                    param_types.pop_back();
-                }
-
-                base_type = Type::make_function(
-                    std::make_shared<Type>(base_type),
-                    param_types, variadic, std::move(element), true);
-                base_type.parameter_names = std::move(param_names);
+                base_type = std::move(*suffix);
             } else if (current_.type == TokenType::Star) {
                 advance();
                 base_type = Type::make_pointer(std::make_shared<Type>(base_type));
@@ -867,56 +918,17 @@ namespace gallt {
         return base_type;
     }
 
-    bool Parser::looks_like_size_align_type_argument() const {
-        if (current_.type == TokenType::Keyword_Const ||
-            is_builtin_or_void_type_keyword(current_.type)) {
-            return true;
-        }
-
-        if (current_.type != TokenType::Identifier) {
-            return false;
-        }
-
-        const std::string name(current_.lexeme);
-        const bool known_type =
-            declared_name_kind(name) == DeclaredNameKind::Type;
-        const bool known_value =
-            declared_name_kind(name) == DeclaredNameKind::Value;
-
-        if (known_value && !known_type) {
-            return false;
-        }
-
-        const TokenType next = lookahead_type(1);
-        if (next == TokenType::Star || next == TokenType::Power ||
-            next == TokenType::LeftBracket || next == TokenType::ColonColon ||
-            next == TokenType::Less) {
-            return true;
-        }
-
-        return false;
-    }
-
     bool Parser::try_parse_size_align_type_argument(Type& out) {
-        if (!looks_like_size_align_type_argument()) {
+        const std::size_t start = mark();
+        auto candidate = try_parse_type_candidate(true, true);
+        if (!candidate.has_value() ||
+            lookahead_type(candidate->end - start) !=
+                TokenType::RightParen) {
             return false;
         }
-
-        const ParseCheckpoint checkpoint = save_parse_checkpoint();
-        const bool silent_diagnostics = silent_diagnostics_;
-        const bool silent_failure = silent_failure_;
-        silent_diagnostics_ = true;
-        silent_failure_ = false;
-        Type parsed = parse_type(true, true);
-        parsed = finish_declarator_type(std::move(parsed), true);
-        if (silent_failure_ ||
-            current_.type != TokenType::RightParen) {
-            restore_parse_checkpoint(checkpoint);
-            return false;
-        }
-
-        silent_diagnostics_ = silent_diagnostics;
-        silent_failure_ = silent_failure;
+        reset_to(candidate->end);
+        Type parsed = finish_declarator_type(
+            std::move(candidate->type), true);
         out = std::move(parsed);
         return true;
     }
@@ -986,18 +998,11 @@ namespace gallt {
             }
         }
 
-        if (current_.type == TokenType::LeftParen && base.kind != TypeKind::Function) {
-            auto suffix = parse_function_pointer_suffix(base);
-
-            if (suffix.has_value()) {
-                base = std::move(suffix.value());
-            }
-        }
         return base;
     }
 
-    std::optional<Type> Parser::parse_function_pointer_suffix(Type base_type) {
-        SourceLocation loc = current_.location;
+    std::optional<Type> Parser::parse_function_type_suffix(
+        Type base_type) {
         if (current_.type != TokenType::LeftParen) {
             return std::nullopt;
         }
@@ -1006,25 +1011,21 @@ namespace gallt {
         std::vector<Type> params;
         std::vector<std::string> names;
         bool variadic = false;
+        bool c_variadic = false;
 
         if (current_.type != TokenType::RightParen) {
-            auto parsed = parse_parameter_list(nullptr, &variadic);
+            auto parsed = parse_parameter_list(
+                nullptr, &variadic, &c_variadic);
             auto types = std::move(parsed.first);
             names = std::move(parsed.second);
             params = std::move(types);
         }
 
-        if (!expect(TokenType::RightParen, "expected ')' after function pointer parameter list")) {
+        if (!expect(TokenType::RightParen, "expected ')' after function type parameter list")) {
             return std::nullopt;
         }
 
-        if (current_.type != TokenType::Star) {
-            report_error_at(loc, ErrorCode::ExpressionSyntaxError,
-                "expected '*' after function pointer parameter list");
-            return std::nullopt;
-        }
-
-        advance();
+        const bool function_pointer = match(TokenType::Star);
         std::shared_ptr<Type> element;
         if (variadic && !params.empty()) {
             element = std::make_shared<Type>(params.back());
@@ -1033,7 +1034,9 @@ namespace gallt {
 
         Type function = Type::make_function(
             std::make_shared<Type>(std::move(base_type)),
-            std::move(params), variadic, std::move(element), true);
+            std::move(params), variadic, std::move(element),
+            function_pointer,
+            c_variadic);
         function.parameter_names = std::move(names);
         return function;
     }
@@ -1058,81 +1061,21 @@ namespace gallt {
         }
 
         Type base_type = Type::make_void();
-        switch (current_.type) {
-        case TokenType::Keyword_Int:
-            advance();
-            base_type = Type::make_int();
-            break;
-        case TokenType::Keyword_Lint:
-            advance();
-            base_type = Type::make_lint();
-            break;
-        case TokenType::Keyword_Sint:
-            advance();
-            base_type = Type::make_sint();
-            break;
-        case TokenType::Keyword_Uint:
-            advance();
-            base_type = Type::make_uint();
-            break;
-        case TokenType::Keyword_Luint:
-            advance();
-            base_type = Type::make_luint();
-            break;
-        case TokenType::Keyword_Suint:
-            advance();
-            base_type = Type::make_suint();
-            break;
-        case TokenType::Keyword_Float:
-            advance();
-            base_type = Type::make_float();
-            break;
-        case TokenType::Keyword_Double:
-            advance();
-            base_type = Type::make_double();
-            break;
-        case TokenType::Keyword_Char:
-            advance();
-            base_type = Type::make_char();
-            break;
-        case TokenType::Keyword_Uchar:
-            advance();
-            base_type = Type::make_uchar();
-            break;
-        case TokenType::Keyword_Bool:
-            advance();
-            base_type = Type::make_bool();
-            break;
-        case TokenType::Keyword_String:
-            advance();
-            base_type = Type::make_string();
-            break;
-        case TokenType::Keyword_File:
-            advance();
-            base_type = Type::make_file();
-            break;
-        case TokenType::Keyword_Reflect:
-            advance();
-            base_type = Type::make_reflect();
-            break;
-        case TokenType::Keyword_Void:
-            if (!allow_void) {
+        if (const auto builtin = builtin_type_from_token(current_.type);
+            builtin.has_value()) {
+            if (current_.type == TokenType::Keyword_Void &&
+                !allow_void) {
                 report_error(ErrorCode::ExpressionSyntaxError, "void type not allowed here");
             }
             advance();
-            base_type = Type::make_void();
-            break;
-        case TokenType::Identifier: {
+            base_type = *builtin;
+        } else if (current_.type == TokenType::Identifier) {
             std::string name(current_.lexeme);
             if (looks_like_generic_instantiation(
                 parsing_type_alias_target_)) {
                 GenericRef ref = parse_generic_reference(name);
-                base_type = Type::make_struct(ref.to_string());
-                base_type.generic_ref = std::make_shared<GenericRef>(std::move(ref));
-                break;
-            }
-
-            if (lookahead_type(1) == TokenType::ColonColon) {
+                base_type = make_generic_type(std::move(ref));
+            } else if (lookahead_type(1) == TokenType::ColonColon) {
                 std::string path = name;
                 advance();
 
@@ -1148,14 +1091,11 @@ namespace gallt {
                     advance();
                 }
                 base_type = Type::make_struct(path);
-                break;
+            } else {
+                advance();
+                base_type = Type::make_struct(name);
             }
-
-            advance();
-            base_type = Type::make_struct(name);
-            break;
-        }
-        default:
+        } else {
             report_error(ErrorCode::ExpressionSyntaxError, "expected type specifier");
             return Type::make_void();
         }
@@ -1351,11 +1291,6 @@ namespace gallt {
                         dimensions[i - 1]);
                 }
                 param_type = Type::make_pointer(std::make_shared<Type>(std::move(param_type)));
-            } else if (current_.type == TokenType::LeftParen && param_type.kind != TypeKind::Function) {
-                auto suffix = parse_function_pointer_suffix(param_type);
-                if (suffix.has_value()) {
-                    param_type = std::move(suffix.value());
-                }
             }
 
             if (param_type.kind == TypeKind::Void ||
@@ -1485,18 +1420,11 @@ namespace gallt {
         }
     }
 
-    bool Parser::is_valid_identifier(const std::string& name) const {
-        return unicode_identifier::is_identifier(name);
-    }
-
     bool Parser::at_struct_attribute() const {
         if (current_.type != TokenType::LeftBracket) { return false; }
         Token name = lookahead(1);
         if (name.type != TokenType::Identifier) { return false; }
-        if (name.lexeme != "noctor" && name.lexeme != "nodtor" &&
-            name.lexeme != "nocopy" && name.lexeme != "nomove" &&
-            name.lexeme != "nocopyctor" && name.lexeme != "nocopyassign" &&
-            name.lexeme != "nomovector" && name.lexeme != "nomoveassign") {
+        if (!struct_attribute_kind(name.lexeme).has_value()) {
             return false;
         }
         return lookahead_type(2) == TokenType::RightBracket;
@@ -1555,7 +1483,8 @@ namespace gallt {
                 return lookahead_type(i) == TokenType::Identifier;
             }
 
-            if (declared_type_names_.find(name) != declared_type_names_.end() &&
+            if ((declared_type_names_.find(name) != declared_type_names_.end() ||
+                    kind == DeclaredNameKind::Type) &&
                 declaration_name_after_pointer_suffix(1)) {
                 return true;
             }
@@ -1590,94 +1519,10 @@ namespace gallt {
 
     bool Parser::at_special_member_keyword() const {
         if (current_.type != TokenType::Identifier) { return false; }
-        std::string_view lexeme = current_.lexeme;
-        static const char* kKeywords[] = {
-            "constructor", "destructor", "copy_constructor",
-            "move_constructor", "copy_assignment", "move_assignment",
-        };
-        bool matched = false;
-        for (const char* kw : kKeywords) {
-            if (lexeme == kw) {
-                matched = true;
-                break;
-            }
-        }
-
-        if (!matched) { return false; }
-        return lookahead_type(1) == TokenType::LeftParen;
-    }
-
-    bool Parser::looks_like_pointer_type_cast() const {
-        std::size_t index = 1;
-        bool saw_pointer = false;
-
-        while (true) {
-            const TokenType type = lookahead_type(index);
-            if (type == TokenType::Star || type == TokenType::Power) {
-                saw_pointer = true;
-                ++index;
-                continue;
-            }
-            if (type == TokenType::Keyword_Const) {
-                ++index;
-                continue;
-            }
-            break;
-        }
-        return saw_pointer && lookahead_type(index) == TokenType::LeftParen;
-    }
-
-    bool Parser::looks_like_qualified_pointer_type_cast() {
-        if (current_.type != TokenType::Identifier) { return false; }
-
-        std::size_t index = 1;
-        std::string last_name(current_.lexeme);
-        bool qualified = false;
-
-        while (lookahead_type(index) == TokenType::ColonColon &&
-            lookahead_type(index + 1) == TokenType::Identifier) {
-            last_name = std::string(lookahead(index + 1).lexeme);
-            index += 2;
-            qualified = true;
-        }
-
-        if (lookahead_type(index) == TokenType::Less) {
-            const std::size_t after = scan_generic_instantiation_end();
-            if (after == std::string::npos) { return false; }
-            index = after;
-            qualified = true;
-
-            if (lookahead_type(index) == TokenType::Dot ||
-                lookahead_type(index) == TokenType::ColonColon) {
-                if (lookahead_type(index + 1) != TokenType::Identifier) { return false; }
-                last_name = std::string(lookahead(index + 1).lexeme);
-                index += 2;
-            }
-        }
-
-        if (!qualified) { return false; }
-        if (declared_type_names_.find(last_name) == declared_type_names_.end() ||
-            declared_value_names_.find(last_name) != declared_value_names_.end()) {
+        if (!special_member_kind(current_.lexeme).has_value()) {
             return false;
         }
-
-        bool saw_pointer = false;
-
-        while (true) {
-            const TokenType type = lookahead_type(index);
-            if (type == TokenType::Star || type == TokenType::Power) {
-                saw_pointer = true;
-                ++index;
-                continue;
-            }
-            if (type == TokenType::Keyword_Const) {
-                ++index;
-                continue;
-            }
-            break;
-        }
-
-        return saw_pointer && lookahead_type(index) == TokenType::LeftParen;
+        return lookahead_type(1) == TokenType::LeftParen;
     }
 
     bool Parser::declaration_name_after_pointer_suffix(std::size_t index) const {
@@ -1685,6 +1530,13 @@ namespace gallt {
 
         while (true) {
             const TokenType type = lookahead_type(index);
+            if (type == TokenType::LeftParen) {
+                index = scan_parenthesized_parameter_list(index);
+                if (index == std::string::npos) {
+                    return false;
+                }
+                continue;
+            }
             if (type == TokenType::Star || type == TokenType::Power) {
                 saw_pointer = true;
                 ++index;
@@ -1697,6 +1549,29 @@ namespace gallt {
             break;
         }
         return saw_pointer && lookahead_type(index) == TokenType::Identifier;
+    }
+
+    std::size_t Parser::scan_parenthesized_parameter_list(
+        std::size_t index) const {
+        if (lookahead_type(index) != TokenType::LeftParen) {
+            return std::string::npos;
+        }
+
+        int depth = 0;
+        while (lookahead_type(index) != TokenType::EndOfFile) {
+            const TokenType token = lookahead_type(index);
+            if (token == TokenType::LeftParen) {
+                ++depth;
+            } else if (token == TokenType::RightParen) {
+                --depth;
+                if (depth == 0) {
+                    ++index;
+                    return index;
+                }
+            }
+            ++index;
+        }
+        return std::string::npos;
     }
 
     bool Parser::declaration_name_after_star_suffix(std::size_t index) const {
@@ -1718,71 +1593,15 @@ namespace gallt {
         return saw_star && lookahead_type(index) == TokenType::Identifier;
     }
 
-    bool Parser::cast_type_has_function_pointer_suffix() const {
-        std::size_t index = 1;
-
-        while (true) {
-            const TokenType type = lookahead_type(index);
-            if (type == TokenType::Star || type == TokenType::Power) {
-                ++index;
-                continue;
-            }
-            if (type == TokenType::Keyword_Const) {
-                ++index;
-                continue;
-            }
-            break;
-        }
-
-        if (lookahead_type(index) != TokenType::LeftParen) { return false; }
-        const Token first = lookahead(index + 1);
-        const bool parameter_start = is_builtin_or_void_type_keyword(first.type) ||
-            first.type == TokenType::RightParen ||
-            (first.type == TokenType::Identifier &&
-                declared_type_names_.find(std::string(first.lexeme)) !=
-                declared_type_names_.end());
-        if (!parameter_start) { return false; }
-
-        int depth = 0;
-        std::size_t cursor = index;
-
-        while (true) {
-            const TokenType type = lookahead_type(cursor);
-            if (type == TokenType::EndOfFile) { return false; }
-            if (type == TokenType::LeftParen) {
-                ++depth;
-            } else if (type == TokenType::RightParen) {
-                --depth;
-                if (depth == 0) {
-                    break;
-                }
-            }
-            ++cursor;
-        }
-        return lookahead_type(cursor + 1) == TokenType::Star &&
-            lookahead_type(cursor + 2) == TokenType::LeftParen;
-    }
-
     std::unique_ptr<SpecialMemberFunction> Parser::parse_special_member_function() {
         SourceLocation loc = current_location();
         std::string_view lexeme = current_.lexeme;
-        SpecialMemberFunction::Kind kind = SpecialMemberFunction::Kind::Constructor;
-        if (lexeme == "constructor") {
-            kind = SpecialMemberFunction::Kind::Constructor;
-        } else if (lexeme == "destructor") {
-            kind = SpecialMemberFunction::Kind::Destructor;
-        } else if (lexeme == "copy_constructor") {
-            kind = SpecialMemberFunction::Kind::CopyConstructor;
-        } else if (lexeme == "move_constructor") {
-            kind = SpecialMemberFunction::Kind::MoveConstructor;
-        } else if (lexeme == "copy_assignment") {
-            kind = SpecialMemberFunction::Kind::CopyAssignment;
-        } else if (lexeme == "move_assignment") {
-            kind = SpecialMemberFunction::Kind::MoveAssignment;
-        } else {
+        const auto parsed_kind = special_member_kind(lexeme);
+        if (!parsed_kind.has_value()) {
             report_error(ErrorCode::ExpressionSyntaxError, "unknown special member function");
             return nullptr;
         }
+        SpecialMemberFunction::Kind kind = *parsed_kind;
 
         advance();
 
@@ -1850,36 +1669,24 @@ namespace gallt {
             return nullptr;
         }
 
-        std::optional<size_t> array_size = std::nullopt;
-        std::unique_ptr<Expression> array_size_expr;
-        Type var_type = finish_declarator_type(std::move(base_type), allow_empty_array,
-            &array_size, &array_size_expr);
-
-        if (var_type.kind == TypeKind::Void) {
-            report_error_at(loc, ErrorCode::ExpressionSyntaxError,
-                "variable cannot have void type");
+        auto declarator = finish_variable_declarator(
+            loc, std::move(base_type), allow_empty_array, false, true,
+            "variable cannot have void type");
+        if (!declarator.has_value()) {
             return nullptr;
         }
 
-        std::optional<Type> function_pointer_type = std::nullopt;
-        if (var_type.kind == TypeKind::Function) {
-            function_pointer_type = var_type;
-        }
-
-        std::unique_ptr<Initializer> init = nullptr;
-        if (match(TokenType::Assign)) {
-            init = parse_initializer();
-            if (init == nullptr) {
-                report_error(ErrorCode::ExpressionSyntaxError, "invalid initializer");
-            }
-        }
+        std::unique_ptr<Initializer> init =
+            parse_optional_variable_initializer("invalid initializer");
 
         expect_stmt_end("variable declaration");
 
         auto decl = std::make_unique<VariableDeclaration>(
-            loc, std::move(var_type), var_name, array_size,
-            std::move(function_pointer_type), std::move(init));
-        decl->array_size_expr = std::move(array_size_expr);
+            loc, std::move(declarator->type), var_name,
+            declarator->array_size, declarator->function_pointer_type,
+            std::move(init));
+        decl->array_size_expr =
+            std::move(declarator->array_size_expr);
         return decl;
     }
 

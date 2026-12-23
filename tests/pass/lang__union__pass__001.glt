@@ -1,0 +1,21 @@
+// lang__union__pass__001.glt
+// expect output
+// 8 8 A 7 7
+
+union Basic {
+    char byte
+    int integer
+    double real
+}
+
+int main() {
+    Basic value = {65}
+    output(size(Basic), " ", align(Basic), " ", value.byte, " ")
+
+    value.integer = 7
+    output(value.integer, " ")
+
+    Basic copied = copy(value)
+    output(copied.integer)
+    return 0
+}

@@ -1,6 +1,7 @@
 #include "codegen.hpp"
 #include "../pal/platform.hpp"
 #include "../parser/ast_visitor.hpp"
+#include "../parser/type_layout.hpp"
 #include "codegen_detail.hpp"
 #include "../semantic/constant_folding.hpp"
 #include "../semantic/lifecycle_transfer.hpp"
@@ -29,13 +30,21 @@ namespace gallt {
             AST::FunctionDefinition*>& resolved_operators,
         const std::unordered_set<std::string>& referenced_builtins,
         DiagnosticEngine* diagnostics, int debug_symbols_level,
-        bool emit_entry_point, bool runtime_none, bool gallt_abi)
+        bool emit_entry_point, bool runtime_none, bool gallt_abi,
+        const std::unordered_map<const AST::PostfixExpression*,
+            const AST::Initializer*>* constexpr_initializers,
+        const ExportPolicy* export_policy)
         : program_(program), expression_types_(expression_types),
         resolved_functions_(resolved_functions), resolved_externs_(resolved_externs),
         resolved_operators_(resolved_operators),
         referenced_builtins_(referenced_builtins), diagnostics_(diagnostics),
         debug_level_(debug_symbols_level), emit_entry_point_(emit_entry_point),
-        runtime_none_(runtime_none), gallt_abi_(gallt_abi) {
+        runtime_none_(runtime_none), gallt_abi_(gallt_abi),
+        export_policy_(export_policy),
+        constexpr_initializers_(constexpr_initializers) {
+        target_abi_ = pal::is_windows()
+            ? TargetAbiKind::WindowsX64
+            : TargetAbiKind::SysVAmd64;
     }
 
     std::string CodeGenerator::new_temp(const char* hint) {
@@ -114,14 +123,17 @@ namespace gallt {
 
     std::string CodeGenerator::struct_type_name(
         const AST::StructDefinition* def) const {
+        const std::string prefix = def != nullptr && def->is_union
+            ? "%union.gallt."
+            : "%struct.gallt.";
         if (def != nullptr) {
             auto found = struct_ir_names_.find(def);
             if (found != struct_ir_names_.end()) {
-                return "%struct.gallt." + found->second;
+                return prefix + found->second;
             }
         }
 
-        return "%struct.gallt." +
+        return prefix +
             llvm_mangle_identifier(def != nullptr ? def->name
                                                   : std::string("unknown"));
     }
@@ -145,13 +157,16 @@ namespace gallt {
 
     const AST::StructDefinition* CodeGenerator::lookup_struct_definition(
         const AST::Type& type) const {
-        if (type.kind != TypeKind::Struct) { return nullptr; }
+        if (!type.is_struct_or_union()) { return nullptr; }
         return type.resolved_struct != nullptr
             ? type.resolved_struct
             : lookup_struct_definition(type.struct_name);
     }
 
-    std::string CodeGenerator::llvm_type(const AST::Type& type) {
+    std::string CodeGenerator::llvm_type(const AST::Type& type) const {
+        if (type.is_non_object_function_type()) {
+            return "void";
+        }
         switch (type.kind) {
         case TypeKind::Int: return "i32";
         case TypeKind::Lint: return "i64";
@@ -165,7 +180,6 @@ namespace gallt {
         case TypeKind::Uchar: return "i8";
         case TypeKind::Bool: return "i8";
         case TypeKind::String: return "%struct.gallt.string";
-        case TypeKind::File: return "ptr";
         case TypeKind::Void: return "void";
         case TypeKind::Reflect: return "void";
         case TypeKind::Error: return "void";
@@ -178,6 +192,7 @@ namespace gallt {
                 (type.element_type ? llvm_type(*type.element_type) : "i8") + "]";
         }
         case TypeKind::Struct:
+        case TypeKind::Union:
             return struct_type_name(lookup_struct_definition(type));
         }
         return "void";
@@ -223,7 +238,7 @@ namespace gallt {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 
@@ -295,6 +310,9 @@ namespace gallt {
     }
 
     bool CodeGenerator::generate() {
+        defined_functions_.clear();
+        visible_export_symbols_.clear();
+        export_validation_errors_.clear();
         collect_structs();
         collect_global_variables();
         collect_function_signatures();
@@ -304,6 +322,7 @@ namespace gallt {
         lines_.clear();
         temp_counter_ = 0;
         label_counter_ = 0;
+        pending_sret_destinations_.clear();
         emitted_labels_.clear();
         string_literals_.clear();
         string_literal_ids_.clear();
@@ -320,6 +339,10 @@ namespace gallt {
         debug_expression_id_ = 0;
         debug_location_valid_ = false;
         link_libraries_.clear();
+        abi_thunks_.clear();
+        abi_thunk_symbols_.clear();
+        declared_weak_export_callbacks_.clear();
+        abi_thunk_counter_ = 0;
 
         for (const auto& top : program_->top_levels) {
             if (auto* clib = dynamic_cast<AST::ClibStatement*>(top.get())) {
@@ -335,11 +358,14 @@ namespace gallt {
         emit_global_variables();
         emit_functions();
         emit_global_initializer();
+        emit_abi_thunks();
         emit_lifecycle_functions();
 
         if (emit_entry_point_) {
             emit_main_wrapper();
         }
+
+        validate_export_policy();
 
         emit_string_constants();
         emit_constant_aggregate_globals();
@@ -386,7 +412,10 @@ namespace gallt {
     }
 
     unsigned CodeGenerator::debug_type_id(const AST::Type& type) {
-        if (type.kind == TypeKind::Void) { return 0; }
+        if (type.kind == TypeKind::Void ||
+            type.is_non_object_function_type()) {
+            return 0;
+        }
         const std::string key = type.to_string();
         auto cached = debug_type_ids_.find(key);
         if (cached != debug_type_ids_.end()) { return cached->second; }
@@ -432,9 +461,6 @@ namespace gallt {
             text = "!DICompositeType(tag: DW_TAG_structure_type, name: \"string\", "
                 "size: 256, identifier: \"gallt.string\")";
             break;
-        case TypeKind::File:
-            text = "!DIBasicType(name: \"file\", size: 64, encoding: DW_ATE_unsigned)";
-            break;
         case TypeKind::Pointer: {
             const unsigned base = type.pointee_type
                 ? debug_type_id(*type.pointee_type) : 0;
@@ -463,11 +489,15 @@ namespace gallt {
                 ", elements: !" + std::to_string(elements) + ")";
             break;
         }
-        case TypeKind::Struct: {
+        case TypeKind::Struct:
+        case TypeKind::Union: {
             const AST::StructDefinition* found =
                 lookup_struct_definition(type.struct_name);
+            const bool is_union = type.kind == TypeKind::Union;
             if (found == nullptr) {
-                text = "!DICompositeType(tag: DW_TAG_structure_type, name: \"" +
+                text = std::string("!DICompositeType(tag: ") +
+                    (is_union ? "DW_TAG_union_type" : "DW_TAG_structure_type") +
+                    ", name: \"" +
                     escape_metadata_string(type.struct_name) + "\", size: " +
                     std::to_string(type_size(type) * 8) + ")";
                 break;
@@ -477,14 +507,15 @@ namespace gallt {
             std::size_t offset = 0;
 
             for (const AST::StructDefinition::Member& member : def->members) {
-                const std::size_t alignment = type_align(member.type);
+                const AST::Type member_type_value = member.effective_type();
+                const std::size_t alignment = type_align(member_type_value);
 
-                if (alignment > 1) {
+                if (!is_union && alignment > 1) {
                     offset = (offset + alignment - 1) / alignment * alignment;
                 }
 
                 const unsigned member_id = next_debug_id();
-                const unsigned member_type = debug_type_id(member.type);
+                const unsigned member_type = debug_type_id(member_type_value);
                 debug_metadata_.push_back("!" + std::to_string(member_id) +
                     " = !DIDerivedType(tag: DW_TAG_member, name: \"" +
                     escape_metadata_string(member.name) + "\", scope: !" +
@@ -493,9 +524,11 @@ namespace gallt {
                     ", baseType: " +
                     (member_type != 0 ? "!" + std::to_string(member_type)
                                       : std::string("null")) +
-                    ", size: " + std::to_string(type_size(member.type) * 8) +
+                    ", size: " + std::to_string(type_size(member_type_value) * 8) +
                     ", offset: " + std::to_string(offset * 8) + ")");
-                offset += type_size(member.type);
+                if (!is_union) {
+                    offset += type_size(member_type_value);
+                }
                 member_ids.push_back(member_id);
             }
 
@@ -508,12 +541,15 @@ namespace gallt {
             list += "}";
             debug_metadata_.push_back(list);
 
-            text = "!DICompositeType(tag: DW_TAG_structure_type, name: \"" +
+            text = std::string("!DICompositeType(tag: ") +
+                (is_union ? "DW_TAG_union_type" : "DW_TAG_structure_type") +
+                ", name: \"" +
                 escape_metadata_string(def->name) + "\", file: !1, line: " +
                 std::to_string(def->location.line > 0 ? def->location.line : 1) +
                 ", size: " + std::to_string(type_size(type) * 8) +
                 ", elements: !" + std::to_string(elements) +
-                ", identifier: \"gallt.struct." +
+                std::string(", identifier: \"gallt.") +
+                (is_union ? "union." : "struct.") +
                 escape_metadata_string(def->name) + "\")";
             break;
         }
@@ -686,7 +722,7 @@ namespace gallt {
 
             for (const auto& m : def->members) {
                 std::function<void(const AST::Type&)> deps = [&](const AST::Type& t) {
-                    if (t.kind == TypeKind::Struct) {
+                    if (t.is_struct_or_union()) {
                         const AST::StructDefinition* def =
                             lookup_struct_definition(t.struct_name);
                         if (def != nullptr) { visit(
@@ -699,9 +735,19 @@ namespace gallt {
             }
 
             std::string body = "{ ";
-            for (size_t i = 0; i < def->members.size(); ++i) {
-                if (i != 0) { body += ", "; }
-                body += llvm_type(def->members[i].type);
+            if (def->is_union) {
+                type_layout::UnionStorageLayout layout;
+                union_storage_layout(def, layout);
+                body += llvm_type(layout.first_type);
+                body += ", [" + std::to_string(layout.tail_padding) +
+                    " x i8]";
+                body += ", [0 x i" +
+                    std::to_string(layout.align * 8) + "]";
+            } else {
+                for (size_t i = 0; i < def->members.size(); ++i) {
+                    if (i != 0) { body += ", "; }
+                    body += llvm_type(def->members[i].effective_type());
+                }
             }
             body += " }";
             emit_line(struct_type_name(def) + " = type " + body);
@@ -713,6 +759,15 @@ namespace gallt {
     }
 
     void CodeGenerator::emit_runtime_declarations() {
+        auto emit_line = [this](const std::string& line) {
+            std::string declaration = line;
+            if (declaration.starts_with("declare ") &&
+                declaration.find(" nounwind") == std::string::npos) {
+                declaration += " nounwind";
+            }
+            CodeGenerator::emit_line(declaration);
+        };
+
         emit_line("declare void @gallt_output_i32(i32)");
         emit_line("declare void @gallt_output_u32(i32)");
         emit_line("declare void @gallt_output_i64(i64)");
@@ -745,6 +800,7 @@ namespace gallt {
         emit_line("declare void @gallt_input_string(ptr)");
         emit_line("declare void @gallt_string_assign(ptr, ptr)");
         emit_line("declare void @gallt_string_init(ptr, ptr, i64)");
+        emit_line("declare void @gallt_string_from_cstr(ptr, ptr)");
         emit_line("declare void @gallt_string_destroy(ptr)");
         emit_line("declare void @gallt_string_concat(ptr, ptr, ptr)");
         emit_line("declare void @gallt_string_from_i32(ptr, i32)");
@@ -756,30 +812,12 @@ namespace gallt {
         emit_line("declare void @gallt_string_from_char(ptr, i8)");
         emit_line("declare void @gallt_string_from_bool(ptr, i8)");
         emit_line("declare ptr @gallt_string_cstr(ptr)");
-        emit_line("declare ptr @gallt_alloc_bytes(i64)");
-        emit_line("declare ptr @gallt_alloc_bytes_zeroed(i64)");
-        emit_line("declare void @gallt_free_ptr(ptr)");
-        emit_line("declare ptr @gallt_file_open(ptr, ptr)");
-        emit_line("declare i8 @gallt_file_close(ptr)");
-        emit_line("declare i8 @gallt_file_flush(ptr)");
-        emit_line("declare i32 @gallt_file_read(ptr, ptr, i32)");
-        emit_line("declare i32 @gallt_file_write(ptr, ptr)");
-        emit_line("declare i32 @gallt_file_write_bytes(ptr, ptr, i32)");
-        emit_line("declare i32 @gallt_file_getc(ptr)");
-        emit_line("declare i32 @gallt_file_putc(ptr, i32)");
-        emit_line("declare void @gallt_file_readline(ptr, ptr)");
-        emit_line("declare i32 @gallt_file_writeline(ptr, ptr)");
-        emit_line("declare i8 @gallt_file_seek(ptr, i32, i32)");
-        emit_line("declare i32 @gallt_file_tell(ptr)");
-        emit_line("declare i8 @gallt_file_eof(ptr)");
-        emit_line("declare i32 @gallt_file_error(ptr)");
-        emit_line("declare i8 @gallt_file_remove(ptr)");
-        emit_line("declare i8 @gallt_file_rename(ptr, ptr)");
-        emit_line("declare i8 @gallt_file_exists(ptr)");
-        emit_line("declare i32 @gallt_file_size(ptr)");
-        emit_line("declare i8 @gallt_file_copy(ptr, ptr)");
-        emit_line("declare i8 @gallt_file_mkdir(ptr)");
-        emit_line("declare i8 @gallt_file_removedir(ptr)");
+        emit_line("declare noalias ptr @gallt_alloc_bytes(i64) nounwind "
+            "allocsize(0) allockind(\"alloc,uninitialized\")");
+        emit_line("declare noalias ptr @gallt_alloc_bytes_zeroed(i64) nounwind "
+            "allocsize(0) allockind(\"alloc,zeroed\")");
+        emit_line("declare void @gallt_free_ptr(ptr) nounwind "
+            "allockind(\"free\")");
         emit_line("declare i32 @gallt_string_length(ptr)");
         emit_line("declare i32 @gallt_string_compare(ptr, ptr)");
         emit_line("declare void @gallt_string_copy(ptr, ptr)");
@@ -797,7 +835,6 @@ namespace gallt {
         emit_line("declare void @gallt_string_split_at(ptr, ptr, ptr, i32)");
         emit_line("declare void @gallt_string_read(ptr)");
         emit_line("declare void @gallt_string_write(ptr)");
-        emit_line("declare i32 @gallt_string_write_file(ptr, ptr)");
         emit_line("declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)");
         emit_line("declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)");
 
@@ -805,7 +842,7 @@ namespace gallt {
             emit_line("declare void @llvm.dbg.declare(metadata, metadata, metadata)");
         }
 
-        emit_line("declare double @pow(double, double)");
+        emit_line("declare double @llvm.pow.f64(double, double)");
     }
 
     void CodeGenerator::emit_string_constants() {
@@ -820,24 +857,89 @@ namespace gallt {
     }
 
     std::string CodeGenerator::function_llvm_name_for_source(std::string_view name) const {
-        return source_function_symbol(std::string(name));
+        return llvm_identifier_operand('@',
+            source_function_symbol_name(name));
+    }
+
+    std::string CodeGenerator::source_function_symbol_name(
+        std::string_view name) const {
+        if (name == "main") {
+            return "glt_main";
+        }
+        if (is_exported_function(std::string(name))) {
+            return export_bridge_symbol_name(name);
+        }
+        return llvm_mangle_identifier("glt_" + std::string(name));
+    }
+
+    std::string CodeGenerator::export_bridge_symbol_name(
+        std::string_view name) const {
+        return "glt$export$" + llvm_mangle_identifier(name);
+    }
+
+    std::string CodeGenerator::export_callback_symbol_name(
+        std::string_view name, const AST::Type& return_type,
+        const std::vector<AST::Type>& parameters) const {
+        std::string signature = gallt_abi_ ? "G:" : "C:";
+        signature += return_type.to_string();
+        for (const AST::Type& parameter : parameters) {
+            signature += ":" + parameter.to_string();
+        }
+        return "glt$callback$" + llvm_mangle_identifier(name) + "$" +
+            llvm_mangle_identifier(signature);
+    }
+
+    bool CodeGenerator::export_wrapper_is_external(
+        std::string_view name) const {
+        if (export_policy_ == nullptr) {
+            return false;
+        }
+        const ExportEntry* entry = export_policy_->find(name);
+        return entry != nullptr &&
+            entry->visibility != ExportVisibility::Internal;
+    }
+
+    std::string CodeGenerator::export_function_address_symbol(
+        const AST::FunctionDefinition* function) const {
+        if (function == nullptr || !function->is_export ||
+            !export_wrapper_is_external(function->name)) {
+            return std::string();
+        }
+        std::vector<AST::Type> parameters = function->parameters;
+        if (function_has_pack_parameter(function)) {
+            parameters.pop_back();
+        }
+        const FunctionAbiPlan outer_plan = plan_function_abi(
+            function_pointer_convention(), function_pointer_boundary(),
+            function->return_type, parameters, false);
+        const FunctionAbiPlan target_plan = plan_function_abi(
+            function_definition_convention(),
+            AbiBoundaryKind::ExportC, function->return_type, parameters,
+            false);
+        if (abi_plans_compatible(outer_plan, target_plan)) {
+            return std::string();
+        }
+        return llvm_identifier_operand('@',
+            export_callback_symbol_name(function->name,
+                function->return_type, parameters));
     }
 
     std::string CodeGenerator::source_function_symbol(const std::string& name) const {
-        if (name == "main") { return "@glt_main"; }
-        if (is_exported_function(name)) {
-            return llvm_identifier_operand('@', name);
-        }
-        return llvm_mangled_operand('@', "glt_" + name);
+        return llvm_identifier_operand('@', source_function_symbol_name(name));
     }
 
-    bool CodeGenerator::aggregate_parameter_uses_pointer(const AST::Type& type) {
-        return type.kind == TypeKind::Struct || type.kind == TypeKind::String;
+    bool CodeGenerator::struct_requires_indirect_abi(const AST::Type& type) const {
+        if (!type.is_struct_or_union()) { return false; }
+        return !type_is_trivial(type) || type_contains_pointer(type);
     }
 
-    std::string CodeGenerator::parameter_ir_type(const AST::Type& type) {
-        if (aggregate_parameter_uses_pointer(type)) { return "ptr"; }
-        return llvm_type(type);
+    bool CodeGenerator::returns_via_sret(const AST::Type& type) const {
+        return struct_requires_indirect_abi(type);
+    }
+
+    bool CodeGenerator::aggregate_parameter_uses_pointer(
+        const AST::Type& type) const {
+        return type.kind == TypeKind::String || struct_requires_indirect_abi(type);
     }
 
     std::string CodeGenerator::aggregate_argument_pointer(const AST::Type& type,
@@ -854,8 +956,78 @@ namespace gallt {
     }
 
     bool CodeGenerator::is_exported_function(const std::string& name) const {
-        return std::find(exported_functions_.begin(), exported_functions_.end(),
-            name) != exported_functions_.end();
+        return std::find(exported_functions_.begin(),
+            exported_functions_.end(), name) != exported_functions_.end();
+    }
+
+    std::string CodeGenerator::function_linkage(const std::string& symbol,
+        bool externalizable, bool required) {
+        auto inserted = defined_functions_.emplace(symbol,
+            DefinedFunctionInfo{externalizable, required});
+        if (!inserted.second) {
+            inserted.first->second.externalizable =
+                inserted.first->second.externalizable || externalizable;
+            inserted.first->second.required =
+                inserted.first->second.required || required;
+        }
+
+        if (required) {
+            return std::string();
+        }
+        if (export_policy_ == nullptr) {
+            return std::string("internal ");
+        }
+
+        const ExportEntry* entry = export_policy_->find(symbol);
+        if (entry == nullptr) {
+            return std::string("internal ");
+        }
+        if (entry->visibility == ExportVisibility::Internal) {
+            return std::string("internal ");
+        }
+        if (!externalizable) {
+            return std::string("internal ");
+        }
+
+        return std::string();
+    }
+
+    void CodeGenerator::validate_export_policy() {
+        visible_export_symbols_.clear();
+        export_validation_errors_.clear();
+
+        if (export_policy_ != nullptr) {
+            for (const ExportEntry& entry : export_policy_->entries) {
+                auto found = defined_functions_.find(entry.symbol);
+                if (found == defined_functions_.end()) {
+                    export_validation_errors_.push_back(
+                        ExportValidationError{entry.symbol, entry.visibility,
+                            ExportValidationErrorKind::UndefinedSymbol});
+                    continue;
+                }
+
+                if (entry.visibility == ExportVisibility::Internal) {
+                    if (found->second.required) {
+                        export_validation_errors_.push_back(
+                            ExportValidationError{entry.symbol,
+                                entry.visibility,
+                                ExportValidationErrorKind::InvalidLinkageAttribute});
+                    }
+                    continue;
+                }
+
+                if (!found->second.externalizable) {
+                    export_validation_errors_.push_back(
+                        ExportValidationError{entry.symbol, entry.visibility,
+                            ExportValidationErrorKind::InvalidLinkageAttribute});
+                    continue;
+                }
+
+                if (entry.visibility == ExportVisibility::Visible) {
+                    visible_export_symbols_.push_back(entry.symbol);
+                }
+            }
+        }
     }
 
     void CodeGenerator::emit_function_declarations() {
@@ -874,27 +1046,51 @@ namespace gallt {
             std::string symbol = extern_ir_symbol(ext);
             if (!declared_extern_symbols_.insert(symbol).second) { continue; }
 
-            std::string ret = llvm_type(ext->return_type);
-            if (ext->return_type.kind == TypeKind::Function) { ret = "ptr"; }
-            std::string sig = ret + " " +
-                llvm_identifier_operand('@', symbol) + "(";
-            bool sret_declaration = gallt_abi_ && returns_via_sret(ext->return_type);
-            if (sret_declaration) {
-                sig = "void " + llvm_identifier_operand('@', symbol) + "(ptr";
+            FunctionAbiPlan plan = plan_function_abi(
+                extern_call_convention(ext), extern_call_boundary(),
+                ext->return_type, ext->parameters, ext->c_variadic);
+            std::string sig;
+            const std::string return_attribute =
+                abi_attribute_text(plan.return_plan.attribute);
+            if (!return_attribute.empty()) {
+                sig += return_attribute + " ";
             }
-
+            sig += abi_return_llvm_type(plan.return_plan) + " " +
+                llvm_identifier_operand('@', symbol) + "(";
+            bool has_parameter = false;
+            if (plan.return_plan.kind == AbiReturnKind::Sret) {
+                sig += "ptr " + abi_sret_attribute(plan.return_plan);
+                has_parameter = true;
+            }
             for (size_t i = 0; i < ext->parameters.size(); ++i) {
-                if (i != 0 || sret_declaration) { sig += ", "; }
-                sig += parameter_ir_type(ext->parameters[i]);
+                if (has_parameter) { sig += ", "; }
+                sig += abi_parameter_signature(plan.params[i], "");
+                has_parameter = true;
             }
 
             if (ext->c_variadic) {
-                if (!ext->parameters.empty() || sret_declaration) { sig += ", "; }
+                if (has_parameter) { sig += ", "; }
                 sig += "...";
             }
 
-            sig += ")";
+            sig += ") nounwind";
             emit_line("declare " + sig);
+            if (!ext->c_variadic && !gallt_abi_ &&
+                extern_ir_symbol(ext) == ext->c_symbol_name) {
+                const FunctionAbiPlan outer_plan = plan_function_abi(
+                    function_pointer_convention(),
+                    function_pointer_boundary(), ext->return_type,
+                    ext->parameters, false);
+                const FunctionAbiPlan target_plan = plan_function_abi(
+                    function_definition_convention(),
+                    AbiBoundaryKind::ExportC, ext->return_type,
+                    ext->parameters, false);
+                if (!abi_plans_compatible(outer_plan, target_plan)) {
+                    declare_weak_export_callback(
+                        export_callback_symbol_name(ext->c_symbol_name,
+                            ext->return_type, ext->parameters));
+                }
+            }
         }
     }
 
@@ -931,8 +1127,8 @@ namespace gallt {
             if (auto* func = dynamic_cast<AST::FunctionDefinition*>(top.get())) {
                 function_by_name_[func->name] = func;
                 if (func->is_export) {
-                    if (!is_exported_function(func->name)) {
-                        exported_functions_.push_back(func->name);
+                if (!is_exported_function(func->name)) {
+                    exported_functions_.push_back(func->name);
                     }
                 }
             } else if (auto* ext = dynamic_cast<AST::ExternDeclaration*>(top.get())) {
@@ -993,7 +1189,7 @@ namespace gallt {
             if (is_const) {
                 if (var->initializer == nullptr) {
                     if (var->constructed_by_lowering &&
-                        var->type.kind == TypeKind::Struct) {
+        var->type.is_struct_or_union()) {
                         runtime_globals_.push_back(var);
                         emit_definition(var, "zeroinitializer");
                         continue;
@@ -1051,7 +1247,9 @@ namespace gallt {
         current_label_.clear();
         current_block_terminated_ = true;
 
-        emit_line("define " + module_local_prefix() + "void @glt_global_init() {");
+        emit_line("define " +
+            function_linkage("glt_global_init", true, emit_entry_point_) +
+            "void @glt_global_init() nounwind {");
         std::string entry = new_label("entry");
         start_block(entry);
         hoisted_allocas_.clear();
@@ -1066,14 +1264,14 @@ namespace gallt {
                 const std::string address =
                     llvm_mangled_operand('@', "glt_g_" + var->name);
                 if (!emit_constant_storage_initializer(var->initializer.get(),
-                    var->type, address)) {
+                    var->type, address, false)) {
                     emit_initializer_to_address(var, address);
                 }
             } else if (var->initializer) {
                 emit_initializer_to_address(var,
                     llvm_mangled_operand('@', "glt_g_" + var->name));
             } else if (!var->constructed_by_lowering &&
-                var->type.kind == TypeKind::Struct) {
+        var->type.is_struct_or_union()) {
                 AST::ArrayInitializer empty_init(var->location,
                     std::vector<std::unique_ptr<AST::Initializer>>{});
                 emit_struct_brace_initialization(
@@ -1086,15 +1284,15 @@ namespace gallt {
             emit_statement(stmt.get());
         }
 
-        emit_line("ret void");
         std::string end_label = new_label("function_end");
 
         if (!current_block_terminated_) {
             emit_line("br label %" + end_label);
+            start_block(end_label);
+            emit_line("ret void");
         }
 
-        start_block(end_label);
-        emit_line("ret void");
+        current_label_.clear();
         flush_hoisted_allocas();
         emit_line("}");
 
@@ -1115,8 +1313,9 @@ namespace gallt {
         current_label_.clear();
         current_block_terminated_ = true;
 
-        emit_line("define " + module_local_prefix() +
-            "void @glt_global_deinit() {");
+        emit_line("define " +
+            function_linkage("glt_global_deinit", true, emit_entry_point_) +
+            "void @glt_global_deinit() nounwind {");
         std::string deinit_entry = new_label("entry");
         start_block(deinit_entry);
         hoisted_allocas_.clear();
@@ -1132,7 +1331,7 @@ namespace gallt {
                 continue;
             }
             bool destructible = false;
-            if (var->type.kind == TypeKind::Struct) {
+        if (var->type.is_struct_or_union()) {
                 const AST::StructDefinition* def =
                     lookup_struct_definition(var->type.struct_name);
                 destructible = def != nullptr && def->needs_destruction;
@@ -1142,15 +1341,14 @@ namespace gallt {
                 llvm_mangled_operand('@', "glt_g_" + var->name));
         }
 
-        emit_line("ret void");
         std::string deinit_end = new_label("function_end");
 
         if (!current_block_terminated_) {
             emit_line("br label %" + deinit_end);
+            start_block(deinit_end);
+            emit_line("ret void");
         }
 
-        start_block(deinit_end);
-        emit_line("ret void");
         flush_hoisted_allocas();
         emit_line("}");
     }
@@ -1172,17 +1370,31 @@ namespace gallt {
         if (main_func == nullptr) { return; }
 
         std::string entry = new_label("main_wrapper");
-        emit_line("define i32 @main(i32 %argc, ptr %argv) {");
+        const std::string linkage =
+            function_linkage("main", true, true);
+        emit_line("define " + linkage +
+            "i32 @main(i32 %argc, ptr %argv) nounwind {");
         start_block(entry);
+        const FunctionAbiPlan plan = function_definition_plan(main_func);
         std::string args;
-        if (main_func->parameters.size() >= 2) {
-            std::string second_type = llvm_type(main_func->parameters[1]);
-            args = "i32 %argc, " + second_type + " %argv";
+        for (std::size_t i = 0;
+            i < main_func->parameters.size() && i < plan.params.size() &&
+            i < 2; ++i) {
+            if (!args.empty()) { args += ", "; }
+            args += abi_parameter_signature(plan.params[i], "") + " " +
+                (i == 0 ? "%argc" : "%argv");
         }
 
-        std::string ret_type = llvm_type(main_func->return_type);
-        if (ret_type == "void" || main_func->return_type.kind == TypeKind::Void) {
-            emit_line("call void @glt_main(" + args + ")");
+        std::string call_text = "call ";
+        const std::string return_attribute =
+            abi_attribute_text(plan.return_plan.attribute);
+        if (!return_attribute.empty()) {
+            call_text += return_attribute + " ";
+        }
+        call_text += abi_return_llvm_type(plan.return_plan) +
+            " @glt_main(" + args + ")";
+        if (main_func->return_type.kind == TypeKind::Void) {
+            emit_line(call_text);
             emit_line("call void @glt_global_deinit()");
             emit_line("ret i32 0");
             emit_line("}");
@@ -1190,7 +1402,7 @@ namespace gallt {
         }
 
         std::string result = new_temp("main_result");
-        emit_line(result + " = call " + ret_type + " @glt_main(" + args + ")");
+        emit_line(result + " = " + call_text);
         emit_line("call void @glt_global_deinit()");
         emit_line("ret i32 " + result);
         emit_line("}");
@@ -1211,7 +1423,7 @@ namespace gallt {
         if (!arr_init) { return; }
         if (decl->type.kind == TypeKind::Array) {
             emit_array_brace_initialization(address, decl->type, arr_init);
-        } else if (decl->type.kind == TypeKind::Struct) {
+        } else if (decl->type.is_struct_or_union()) {
             emit_struct_brace_initialization(address, decl->type, arr_init);
         }
     }
@@ -1259,8 +1471,10 @@ namespace gallt {
 
         if (cleanup_scopes_.size() == scopes_.size()) {
             std::vector<CleanupRecord>& owned = cleanup_scopes_.back();
-            for (auto it = owned.rbegin(); it != owned.rend(); ++it) {
-                emit_destroy_string_at(it->type, it->address);
+            if (!current_block_terminated_) {
+                for (auto it = owned.rbegin(); it != owned.rend(); ++it) {
+                    emit_destroy_string_at(it->type, it->address);
+                }
             }
             owned.clear();
             cleanup_scopes_.pop_back();
@@ -1326,6 +1540,69 @@ namespace gallt {
         for (const auto& top : program_->top_levels) {
             if (auto* func = dynamic_cast<AST::FunctionDefinition*>(top.get())) {
                 emit_function(func);
+                if (func->is_export) {
+                    AbiThunkRequest request;
+                    request.name =
+                        llvm_identifier_operand('@', func->name);
+                    request.target = source_function_symbol(func->name);
+                    request.return_type = func->return_type;
+                    request.parameters = func->parameters;
+                    if (function_has_pack_parameter(func)) {
+                        request.parameters.pop_back();
+                    }
+                    request.outer_convention =
+                        function_definition_convention();
+                    request.outer_boundary =
+                        AbiBoundaryKind::ExportC;
+                    request.target_convention =
+                        function_definition_convention();
+                    request.target_boundary =
+                        AbiBoundaryKind::Internal;
+                    request.variadic = false;
+                    request.linkage_name = func->name;
+                    request.externalizable = true;
+                    abi_thunks_.push_back(std::move(request));
+                    if (export_wrapper_is_external(func->name)) {
+                        std::vector<AST::Type> parameters = func->parameters;
+                        if (function_has_pack_parameter(func)) {
+                            parameters.pop_back();
+                        }
+                        const FunctionAbiPlan outer_plan =
+                            plan_function_abi(function_pointer_convention(),
+                                function_pointer_boundary(),
+                                func->return_type, parameters, false);
+                        const FunctionAbiPlan target_plan =
+                            plan_function_abi(function_definition_convention(),
+                                AbiBoundaryKind::ExportC,
+                                func->return_type, parameters, false);
+                        if (!abi_plans_compatible(
+                                outer_plan, target_plan)) {
+                            AbiThunkRequest shared;
+                            const std::string callback =
+                                export_callback_symbol_name(func->name,
+                                    func->return_type, parameters);
+                            shared.name = llvm_identifier_operand(
+                                '@', callback);
+                            shared.target = llvm_identifier_operand(
+                                '@', func->name);
+                            shared.return_type = func->return_type;
+                            shared.parameters = std::move(parameters);
+                            shared.outer_convention =
+                                function_pointer_convention();
+                            shared.outer_boundary =
+                                function_pointer_boundary();
+                            shared.target_convention =
+                                function_definition_convention();
+                            shared.target_boundary =
+                                AbiBoundaryKind::ExportC;
+                            shared.variadic = false;
+                            shared.linkage_name = callback;
+                            shared.externalizable = true;
+                            shared.force_external = true;
+                            abi_thunks_.push_back(std::move(shared));
+                        }
+                    }
+                }
             }
         }
     }
@@ -1356,41 +1633,47 @@ namespace gallt {
         break_labels_.clear();
         continue_labels_.clear();
         continue_cleanup_depths_.clear();
+        continue_reachability_.clear();
         switch_stack_.clear();
         hoisted_allocas_.clear();
         hoist_insert_index_ = 0;
 
-        std::string name = function_llvm_name_for_source(func->name);
-        std::string ret = llvm_type(func->return_type);
-        if (func->return_type.kind == TypeKind::Function) { ret = "ptr"; }
-        bool sret = returns_via_sret(func->return_type);
-        if (sret) { require_lifecycle_functions(func->return_type); }
-
-        const std::string linkage = (func->name != "main" &&
-            !is_exported_function(func->name)) ? module_local_prefix() : std::string();
-        std::string header = "define " + linkage + ret + " " + name + "(";
-        if (sret) {
-            ret = "void";
-            header = "define " + linkage + "void " + name + "(ptr %__sret_ret";
-        }
-
-        const bool variadic = func->is_variadic && !func->parameters.empty() &&
-            func->param_names.size() == func->parameters.size() &&
-            !func->param_names.back().empty();
+        const std::string symbol_name = source_function_symbol_name(func->name);
+        std::string name = llvm_identifier_operand('@', symbol_name);
+        const bool variadic = function_has_pack_parameter(func);
         const size_t fixed_params = variadic
             ? func->parameters.size() - 1 : func->parameters.size();
+        FunctionAbiPlan plan = function_definition_plan(func);
+        current_function_plan_ = plan;
+        const bool sret = plan.return_plan.kind == AbiReturnKind::Sret;
+        if (sret) { require_lifecycle_functions(func->return_type); }
+
+        const std::string linkage = function_linkage(symbol_name,
+            true,
+            emit_entry_point_ && func->name == "main");
+        std::string header = "define " + linkage;
+        const std::string return_attribute =
+            abi_attribute_text(plan.return_plan.attribute);
+        if (!return_attribute.empty()) {
+            header += return_attribute + " ";
+        }
+        header += abi_return_llvm_type(plan.return_plan) + " " + name + "(";
         variadic_locals_.clear();
-        bool header_has_parameter = sret;
+        bool header_has_parameter = false;
+        if (sret) {
+            header += "ptr " + abi_sret_attribute(plan.return_plan) +
+                " %__sret_ret";
+            header_has_parameter = true;
+        }
 
         for (size_t i = 0; i < fixed_params; ++i) {
             if (header_has_parameter) { header += ", "; }
             header_has_parameter = true;
-            header += parameter_ir_type(func->parameters[i]);
             require_lifecycle_functions(func->parameters[i]);
             std::string param_name = (i < func->param_names.size() && !func->param_names[i].empty())
                 ? func->param_names[i]
                 : "_arg" + std::to_string(i);
-            header += " %" + llvm_mangle_identifier(param_name);
+            header += abi_parameter_signature(plan.params[i], param_name);
         }
 
         std::string pack_name;
@@ -1404,7 +1687,7 @@ namespace gallt {
             header += ", i32 %" + ir_pack_name + "$len";
         }
 
-        header += ") {";
+        header += ") nounwind {";
         std::string debug_suffix;
         begin_debug_function(func, debug_suffix);
         if (!debug_suffix.empty()) {
@@ -1422,19 +1705,74 @@ namespace gallt {
             std::string param_name = (i < func->param_names.size() && !func->param_names[i].empty())
                 ? func->param_names[i]
                 : "_arg" + std::to_string(i);
-            std::string type_text = llvm_type(func->parameters[i]);
-            std::string incoming =
-                "%" + llvm_mangle_identifier(param_name);
             const AST::Type& param_type = func->parameters[i];
-            const bool caller_constructed = aggregate_parameter_uses_pointer(param_type);
-            std::string address = caller_constructed
-                ? incoming
-                : emit_alloca(type_text, ("alloca_" + param_name).c_str());
+            const AbiParamPlan& parameter_plan = plan.params[i];
+            const std::string incoming =
+                "%" + llvm_mangle_identifier(param_name);
+            const std::string type_text = llvm_type(param_type);
+            std::string address;
 
-            if (!caller_constructed) {
-                emit_line("store " + type_text + " " + incoming + ", ptr " + address);
-            } else if (type_needs_cleanup(param_type)) {
-                register_string_cleanup(address, param_type);
+            if (parameter_plan.kind == AbiParamKind::Value) {
+                address = emit_alloca(type_text,
+                    ("alloca_" + param_name).c_str());
+                emit_line("store " + type_text + " " + incoming +
+                    ", ptr " + address);
+            } else if (parameter_plan.kind == AbiParamKind::GalltPointer) {
+                address = incoming;
+                if (type_needs_cleanup(param_type)) {
+                    register_string_cleanup(address, param_type);
+                }
+            } else if (parameter_plan.kind == AbiParamKind::CStringPointer) {
+                address = emit_alloca(type_text,
+                    ("alloca_" + param_name).c_str());
+                emit_line("call void @gallt_string_from_cstr(ptr " + address +
+                    ", ptr " + incoming + ")");
+                if (type_needs_cleanup(param_type)) {
+                    register_string_cleanup(address, param_type);
+                }
+            } else if (parameter_plan.kind ==
+                    AbiParamKind::CIndirectPointer ||
+                parameter_plan.kind == AbiParamKind::CByVal) {
+                address = emit_alloca(type_text,
+                    ("alloca_" + param_name).c_str());
+                if (type_size(param_type) > 0) {
+                    emit_line("call void @llvm.memcpy.p0.p0.i64(ptr align " +
+                        std::to_string(type_align(param_type)) + " " + address +
+                        ", ptr align " + std::to_string(type_align(param_type)) +
+                        " " + incoming + ", i64 " +
+                        std::to_string(type_size(param_type)) +
+                        ", i1 false)");
+                }
+                if (type_needs_cleanup(param_type)) {
+                    register_string_cleanup(address, param_type);
+                }
+            } else if (parameter_plan.kind ==
+                AbiParamKind::AggregateDirect) {
+                address = emit_alloca(type_text,
+                    ("alloca_" + param_name).c_str());
+                zero_abi_storage(address, type_size(param_type));
+                if (!parameter_plan.pieces.empty()) {
+                    unpack_abi_piece(address,
+                        parameter_plan.pieces.front(), incoming);
+                }
+                if (type_needs_cleanup(param_type)) {
+                    register_string_cleanup(address, param_type);
+                }
+            } else {
+                address = emit_alloca(type_text,
+                    ("alloca_" + param_name).c_str());
+                zero_abi_storage(address, type_size(param_type));
+                for (std::size_t piece_index = 0;
+                    piece_index < parameter_plan.pieces.size(); ++piece_index) {
+                    const std::string piece_name = "%" +
+                        llvm_mangle_identifier(param_name + "$abi" +
+                            std::to_string(piece_index));
+                    unpack_abi_piece(address,
+                        parameter_plan.pieces[piece_index], piece_name);
+                }
+                if (type_needs_cleanup(param_type)) {
+                    register_string_cleanup(address, param_type);
+                }
             }
 
             LocalInfo info;
@@ -1466,15 +1804,9 @@ namespace gallt {
 
             if (self != nullptr && self->type.kind == TypeKind::Pointer &&
                 self->type.pointee_type &&
-                self->type.pointee_type->kind == TypeKind::Struct) {
+            self->type.pointee_type->is_struct_or_union()) {
                 std::string self_address = new_temp("constructor_this");
                 emit_line(self_address + " = load ptr, ptr " + self->address);
-                if (func->name.rfind("__sgc_ctor$", 0) == 0 ||
-                    func->name == func->owning_struct->copy_constructor_name ||
-                    func->name == func->owning_struct->move_constructor_name) {
-                    emit_initialize_string_members(*self->type.pointee_type,
-                        self_address);
-                }
                 emit_constructor_member_defaults(self_address, func->owning_struct);
             }
         }
@@ -1483,34 +1815,20 @@ namespace gallt {
             emit_block(static_cast<AST::Block*>(func->body.get()), true);
         }
 
-        std::string end_label = new_label("function_end");
         if (!current_block_terminated_) {
+            std::string end_label = new_label("function_end");
             emit_line("br label %" + end_label);
-        }
+            start_block(end_label);
+            destroy_active_cleanup_scopes(0);
 
-        start_block(end_label);
-        destroy_active_cleanup_scopes(0);
-
-        if (func->return_type.kind == TypeKind::Void || sret) {
-            emit_line("ret void");
-        } else {
-            std::string type_text = llvm_type(func->return_type);
-            std::string zero = "zeroinitializer";
-            if (func->return_type.kind == TypeKind::Int) {
-                zero = "0";
-            } else if (func->return_type.kind == TypeKind::Float) {
-                zero = "0.0";
-            } else if (func->return_type.kind == TypeKind::Double) {
-                zero = "0.0";
-            } else if (func->return_type.kind == TypeKind::Char || func->return_type.kind == TypeKind::Bool) {
-                zero = "0";
-            } else if (func->return_type.kind == TypeKind::Pointer ||
-                func->return_type.kind == TypeKind::Function) {
-                zero = "null";
+            if (func->return_type.kind == TypeKind::Void) {
+                emit_line("ret void");
+            } else {
+                emit_line("unreachable");
             }
-            emit_line("ret " + type_text + " " + zero);
         }
 
+        current_label_.clear();
         flush_hoisted_allocas();
         emit_line("}");
         discard_current_cleanup_scope();
@@ -1530,6 +1848,9 @@ namespace gallt {
             }
 
             for (std::unique_ptr<Statement>& stmt : node->statements) {
+                if (owner_.current_block_terminated_) {
+                    break;
+                }
                 std::size_t temp_mark = owner_.statement_temporaries_.size();
                 owner_.emit_statement(stmt.get());
 
@@ -1585,7 +1906,9 @@ namespace gallt {
                 ", label %" + else_label);
             owner_.start_block(then_label);
             owner_.emit_block(static_cast<Block*>(node->then_block.get()), true);
-            owner_.emit_line("br label %" + end_label);
+            if (!owner_.current_block_terminated_) {
+                owner_.emit_line("br label %" + end_label);
+            }
             owner_.start_block(else_label);
 
             if (node->else_block) {
@@ -1593,7 +1916,9 @@ namespace gallt {
                     true);
             }
 
-            owner_.emit_line("br label %" + end_label);
+            if (!owner_.current_block_terminated_) {
+                owner_.emit_line("br label %" + end_label);
+            }
             owner_.start_block(end_label);
             return false;
         }
@@ -1627,24 +1952,33 @@ namespace gallt {
             owner_.break_cleanup_depths_.push_back(break_depth);
             owner_.continue_labels_.push_back(step_label);
             owner_.continue_cleanup_depths_.push_back(owner_.cleanup_scopes_.size());
+            owner_.continue_reachability_.push_back(false);
 
             if (node->body) {
                 owner_.emit_block(static_cast<Block*>(node->body.get()), true);
             }
 
+            bool step_reachable = owner_.continue_reachability_.back();
+            if (!owner_.current_block_terminated_) {
+                owner_.emit_line("br label %" + step_label);
+                step_reachable = true;
+            }
+
+            owner_.continue_reachability_.pop_back();
             owner_.continue_labels_.pop_back();
             owner_.continue_cleanup_depths_.pop_back();
             owner_.break_labels_.pop_back();
             owner_.break_cleanup_depths_.pop_back();
-            owner_.emit_line("br label %" + step_label);
 
-            owner_.start_block(step_label);
+            if (step_reachable) {
+                owner_.start_block(step_label);
 
-            if (node->step) {
-                (void)owner_.gen_expr(node->step.get());
+                if (node->step) {
+                    (void)owner_.gen_expr(node->step.get());
+                }
+
+                owner_.emit_line("br label %" + cond_label);
             }
-
-            owner_.emit_line("br label %" + cond_label);
 
             owner_.start_block(end_label);
             owner_.pop_scope();
@@ -1665,16 +1999,22 @@ namespace gallt {
             owner_.break_cleanup_depths_.push_back(owner_.cleanup_scopes_.size());
             owner_.continue_labels_.push_back(cond_label);
             owner_.continue_cleanup_depths_.push_back(owner_.cleanup_scopes_.size());
+            owner_.continue_reachability_.push_back(false);
 
             if (node->body) {
                 owner_.emit_block(static_cast<Block*>(node->body.get()), true);
             }
 
+            if (!owner_.current_block_terminated_) {
+                owner_.emit_line("br label %" + cond_label);
+            }
+
+            owner_.continue_reachability_.pop_back();
             owner_.continue_labels_.pop_back();
             owner_.continue_cleanup_depths_.pop_back();
             owner_.break_labels_.pop_back();
             owner_.break_cleanup_depths_.pop_back();
-            owner_.emit_line("br label %" + cond_label);
+
             owner_.start_block(end_label);
             return false;
         }
@@ -1700,6 +2040,9 @@ namespace gallt {
                         owner_.continue_cleanup_depths_.back());
                 }
 
+                if (!owner_.continue_reachability_.empty()) {
+                    owner_.continue_reachability_.back() = true;
+                }
                 owner_.emit_line("br label %" + owner_.continue_labels_.back());
                 owner_.current_label_ = owner_.new_label("aftercontinue");
             }
@@ -1815,6 +2158,9 @@ namespace gallt {
                     owner_.cleanup_scopes_.size() - 1;
 
                 for (std::unique_ptr<Statement>& stmt : node->clauses[i].statements) {
+                    if (owner_.current_block_terminated_) {
+                        break;
+                    }
                     const std::size_t temporary_mark =
                         owner_.statement_temporaries_.size();
                     owner_.emit_statement(stmt.get());
@@ -1844,8 +2190,10 @@ namespace gallt {
             AST::Type ret_type = owner_.current_function_
                 ? owner_.current_function_->return_type
                 : AST::Type::make_void();
+            const FunctionAbiPlan& plan = owner_.current_function_plan_;
 
-            if (node->value && owner_.returns_via_sret(ret_type) &&
+            if (node->value &&
+                plan.return_plan.kind == AbiReturnKind::Sret &&
                 !owner_.current_sret_pointer_.empty()) {
                 owner_.emit_struct_return(node->value.get(), ret_type,
                     owner_.current_sret_pointer_);
@@ -1859,6 +2207,105 @@ namespace gallt {
             if (node->value) {
                 ExprValue value = owner_.gen_expr(node->value.get());
                 std::string string_ret_storage;
+
+                if (ret_type.kind == TypeKind::String &&
+                    plan.return_plan.kind == AbiReturnKind::Value &&
+                    plan.return_plan.type.kind ==
+                        AbiPhysicalKind::Pointer) {
+                    std::string string_source;
+                    if (!value.owned_string.empty()) {
+                        string_source = value.owned_string;
+                        value.owned_string.clear();
+                    } else if (!value.address.empty()) {
+                        string_source = owner_.emit_alloca(
+                            "%struct.gallt.string", "retstring");
+                        owner_.emit_line("call void @gallt_string_copy(ptr " +
+                            string_source + ", ptr " + value.address + ")");
+                    } else if (!value.value.empty()) {
+                        string_source = value.value;
+                    }
+
+                    std::string returned = "null";
+                    if (!string_source.empty()) {
+                        std::string length32 = owner_.new_temp("cstrlen");
+                        owner_.emit_line(length32 +
+                            " = call i32 @gallt_string_length(ptr " +
+                            string_source + ")");
+                        std::string length64 = owner_.new_temp("cstrlen64");
+                        owner_.emit_line(length64 + " = sext i32 " + length32 +
+                            " to i64");
+                        std::string allocation_size =
+                            owner_.new_temp("cstrsize");
+                        owner_.emit_line(allocation_size + " = add i64 " +
+                            length64 + ", 1");
+                        returned = owner_.new_temp("cstrcopy");
+                        owner_.emit_line(returned +
+                            " = call ptr @gallt_alloc_bytes(i64 " +
+                            allocation_size + ")");
+                        std::string allocated = owner_.new_temp("cstralloc");
+                        owner_.emit_line(allocated + " = icmp ne ptr " +
+                            returned + ", null");
+                        std::string copy_label =
+                            owner_.new_label("cstrcopy");
+                        std::string done_label =
+                            owner_.new_label("cstrdone");
+                        owner_.emit_line("br i1 " + allocated + ", label %" +
+                            copy_label + ", label %" + done_label);
+                        owner_.start_block(copy_label);
+                        std::string source_pointer =
+                            owner_.new_temp("cstrsource");
+                        owner_.emit_line(source_pointer +
+                            " = call ptr @gallt_string_cstr(ptr " +
+                            string_source + ")");
+                        owner_.emit_line(
+                            "call void @llvm.memcpy.p0.p0.i64(ptr align 1 " +
+                            returned + ", ptr align 1 " + source_pointer +
+                            ", i64 " + length64 + ", i1 false)");
+                        std::string terminator =
+                            owner_.new_temp("cstrterm");
+                        owner_.emit_line(terminator +
+                            " = getelementptr inbounds i8, ptr " + returned +
+                            ", i64 " + length64);
+                        owner_.emit_line("store i8 0, ptr " + terminator);
+                        owner_.emit_line("br label %" + done_label);
+                        owner_.start_block(done_label);
+                    }
+
+                    owner_.destroy_statement_temporaries();
+                    owner_.destroy_active_cleanup_scopes(0);
+                    if (!string_source.empty()) {
+                        owner_.emit_line(
+                            "call void @gallt_string_destroy(ptr " +
+                            string_source + ")");
+                    }
+                    owner_.emit_line("ret ptr " + returned);
+                    owner_.current_label_ =
+                        owner_.new_label("afterret");
+                    return false;
+                }
+
+                if (ret_type.is_struct_or_union() &&
+                    (plan.return_plan.kind ==
+                        AbiReturnKind::AggregateDirect ||
+                     plan.return_plan.kind ==
+                        AbiReturnKind::AggregateCoerced)) {
+                    std::string object_address = owner_.abi_source_address(
+                        ret_type, value, "abi_return_value");
+                    const std::string packed =
+                        owner_.abi_pack_aggregate_return(
+                            plan.return_plan, object_address, "retagg");
+                    owner_.destroy_statement_temporaries();
+                    owner_.destroy_active_cleanup_scopes(0);
+                    owner_.emit_line("ret " +
+                        owner_.abi_return_llvm_type(plan.return_plan) +
+                        " " + packed);
+                    owner_.current_label_ = owner_.new_label("afterret");
+                    return false;
+                }
+
+        if (ret_type.is_struct_or_union()) {
+                    owner_.aggregate_value(value);
+                }
 
                 if (ret_type.kind == TypeKind::String &&
                     value.type.kind == TypeKind::String) {
@@ -1933,9 +2380,9 @@ namespace gallt {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
-        bool EnterUncondDefinition(UncondDefinition*) override { return false; }
+        bool EnterConditionRemoval(ConditionRemoval*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 
@@ -1971,7 +2418,7 @@ namespace gallt {
     }
 
     void CodeGenerator::emit_expression_statement(AST::ExpressionStatement* stmt) {
-        if (stmt->expr) {
+        if (!stmt->resolved_as_type && stmt->expr) {
             ExprValue value = gen_expr(stmt->expr.get());
             destroy_owned_string(value);
         }

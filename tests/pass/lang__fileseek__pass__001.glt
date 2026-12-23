@@ -8,48 +8,50 @@
 // alpha
 // t32b ok
 
+guide "file.glt"
+
 int main() {
     string path = "t32b_rewind.txt"
-    file* writer = builtin::fileopen(path, "wb")
+    sl::file* writer = sl::fileopen(path, "wb")
     if (writer == null) {
         output("write open failed\n")
         return 1
     }
-    builtin::filewriteline(writer, "alpha")
-    builtin::filewriteline(writer, "beta")
-    builtin::fileclose(writer)
+    sl::filewriteline(writer, "alpha")
+    sl::filewriteline(writer, "beta")
+    sl::fileclose(writer)
 
-    file* reader = builtin::fileopen(path, "rb")
+    sl::file* reader = sl::fileopen(path, "rb")
     if (reader == null) {
         output("read open failed\n")
         return 1
     }
-    bool ok = builtin::fileeof(reader) == false
-    output(builtin::fileeof(reader), "\n")
+    bool ok = sl::fileeof(reader) == false
+    output(sl::fileeof(reader), "\n")
 
-    string first = builtin::filereadline(reader)
-    output(first, " ", builtin::fileeof(reader), "\n")
-    ok = ok && (builtin::fileeof(reader) == false)
+    string first = sl::filereadline(reader)
+    output(first, " ", sl::fileeof(reader), "\n")
+    ok = ok && (sl::fileeof(reader) == false)
 
-    string second = builtin::filereadline(reader)
-    output(second, " ", builtin::fileeof(reader), "\n")
+    string second = sl::filereadline(reader)
+    output(second, " ", sl::fileeof(reader), "\n")
 
-    string third = builtin::filereadline(reader)
-    output(builtin::strlen(third), " ", builtin::fileeof(reader), "\n")
+    string third = sl::filereadline(reader)
+    output(builtin::strlen(third), " ", sl::fileeof(reader), "\n")
     ok = ok && (builtin::strlen(third) == 0)
-    ok = ok && (builtin::fileeof(reader) == true)
+    ok = ok && (sl::fileeof(reader) == true)
 
-    bool rewound = builtin::fileseek(reader, 0, 0)
-    output(rewound, " ", builtin::fileeof(reader), "\n")
+    bool rewound = sl::fileseek(reader, 0, 0)
+    output(rewound, " ", sl::fileeof(reader), "\n")
     ok = ok && rewound
-    ok = ok && (builtin::fileeof(reader) == false)
+    ok = ok && (sl::fileeof(reader) == false)
 
-    string again = builtin::filereadline(reader)
+    string again = sl::filereadline(reader)
     output(again, "\n")
     ok = ok && (builtin::strcompare(again, "alpha") == 0)
 
-    builtin::fileclose(reader)
-    builtin::fileremove(path)
+    sl::fileclose(reader)
+    sl::fileremove(path)
     if (ok) {
         output("t32b ok\n")
     } else {

@@ -167,13 +167,16 @@ namespace gallt {
             return true;
         }
 
-        if (converted_type.kind == TypeKind::Array ||
-            converted_type.kind == TypeKind::Struct) {
+        if (converted_type.is_aggregate()) {
             if (value.type.kind != converted_type.kind) {
-                return false;
+                if (!(value.type.is_struct_or_union() &&
+                    converted_type.is_struct_or_union())) {
+                    return false;
+                }
             }
 
-            if (converted_type.kind == TypeKind::Struct &&
+            if (converted_type.is_struct_or_union() &&
+                value.type.is_struct_or_union() &&
                 value.type.struct_name != converted_type.struct_name) {
                 return false;
             }
@@ -237,7 +240,7 @@ namespace gallt {
     bool GenericExpander::substitute_generic_argument(GenericArgument& arg,
         const Substitution& sub) {
         if (arg.is_ambiguous_name) {
-            const std::string name = arg.type.kind == TypeKind::Struct
+            const std::string name = arg.type.is_struct_or_union()
                 ? arg.type.struct_name : arg.text;
 
             if (!name_is_known_type(name, sub)) {
@@ -323,67 +326,81 @@ namespace gallt {
         return true;
     }
 
+    bool GenericExpander::resolve_type_pack_projection(
+        const Substitution& sub, const std::string& pack_name,
+        PackProjectionKind projection,
+        const Expression* index_expression,
+        std::optional<std::size_t> literal_index,
+        SourceLocation location, std::string_view index_text,
+        bool report_missing, Type& out) {
+        auto pack = sub.type_packs.find(pack_name);
+        if (pack == sub.type_packs.end()) {
+            if (report_missing) {
+                report(location, ErrorCode::ParameterPackPropertyNotApplicable,
+                    std::vector<std::string>{ "type", pack_name });
+                out = Type::make_void();
+            }
+            return false;
+        }
+
+        long long raw_index = 0;
+        bool resolved = true;
+        if (projection == PackProjectionKind::First) {
+            resolved = !pack->second.empty();
+        } else if (projection == PackProjectionKind::Last) {
+            resolved = !pack->second.empty();
+            raw_index = resolved
+                ? static_cast<long long>(pack->second.size() - 1) : 0;
+        } else if (index_expression != nullptr) {
+            ConstantValue value;
+            resolved = evaluate_constant_with_members(
+                index_expression, sub, value);
+            if (resolved && value.is_float) {
+                report(location, ErrorCode::PackSubscriptNotInteger,
+                    std::vector<std::string>{ std::string(index_text) });
+                out = Type::make_void();
+                return false;
+            }
+            raw_index = value.int_value;
+        } else if (literal_index.has_value()) {
+            raw_index = static_cast<long long>(*literal_index);
+        } else {
+            resolved = false;
+        }
+
+        if (!resolved || raw_index < 0 ||
+            static_cast<std::size_t>(raw_index) >= pack->second.size()) {
+            report(location, ErrorCode::ExpressionSyntaxError,
+                std::string("type parameter pack index is out of bounds"));
+            out = Type::make_void();
+            return false;
+        }
+
+        out = pack->second[static_cast<std::size_t>(raw_index)];
+        return true;
+    }
+
     bool GenericExpander::substitute_type(const Type& in, const Substitution& sub, Type& out) {
         switch (in.kind) {
         case TypeKind::Array: {
             if (in.pack_projection != PackProjectionKind::None &&
                 in.element_type != nullptr &&
-                in.element_type->kind == TypeKind::Struct &&
+                in.element_type->is_struct_or_union() &&
                 !in.element_type->generic_ref) {
-                auto pack = sub.type_packs.find(in.element_type->struct_name);
-                if (pack == sub.type_packs.end()) {
-                    report(in.pack_projection_location,
-                        ErrorCode::ParameterPackPropertyNotApplicable,
-                        std::vector<std::string>{
-                            "type", in.element_type->struct_name });
-                    out = Type::make_void();
+                if (!resolve_type_pack_projection(sub,
+                    in.element_type->struct_name, in.pack_projection,
+                    in.pack_projection_index.get(), in.array_size,
+                    in.pack_projection_location,
+                    in.pack_projection_index_text, true, out)) {
                     return false;
                 }
-
-                long long raw_index = 0;
-                bool resolved = true;
-                if (in.pack_projection == PackProjectionKind::First) {
-                    resolved = !pack->second.empty();
-                } else if (in.pack_projection == PackProjectionKind::Last) {
-                    resolved = !pack->second.empty();
-                    raw_index = resolved
-                        ? static_cast<long long>(pack->second.size() - 1) : 0;
-                } else if (in.pack_projection_index != nullptr) {
-                    ConstantValue value;
-                    resolved = evaluate_constant_with_members(
-                        in.pack_projection_index.get(), sub, value);
-                    if (resolved && value.is_float) {
-                        report(in.pack_projection_location,
-                            ErrorCode::PackSubscriptNotInteger,
-                            std::vector<std::string>{
-                                in.pack_projection_index_text });
-                        out = Type::make_void();
-                        return false;
-                    }
-                    raw_index = value.int_value;
-                } else if (in.array_size.has_value()) {
-                    raw_index = static_cast<long long>(*in.array_size);
-                } else {
-                    resolved = false;
-                }
-
-                if (!resolved || raw_index < 0 ||
-                    static_cast<size_t>(raw_index) >= pack->second.size()) {
-                    report(in.pack_projection_location,
-                        ErrorCode::ExpressionSyntaxError,
-                        std::string("type parameter pack index is out of bounds"));
-                    out = Type::make_void();
-                    return false;
-                }
-
-                out = pack->second[static_cast<size_t>(raw_index)];
                 if (in.is_const) {
                     out.is_const = true;
                 }
                 return true;
             }
 
-            if (in.element_type && in.element_type->kind == TypeKind::Struct &&
+            if (in.element_type && in.element_type->is_struct_or_union() &&
                 !in.element_type->generic_ref && in.array_size.has_value()) {
                 auto pack = sub.type_packs.find(in.element_type->struct_name);
                 if (pack != sub.type_packs.end()) {
@@ -443,13 +460,15 @@ namespace gallt {
             out = Type::make_function(std::make_shared<Type>(std::move(ret)),
                 params, in.is_variadic, std::move(variadic_element),
                 in.function_pointer);
+            out.is_c_variadic = in.is_c_variadic;
             out.parameter_names = in.parameter_names;
             out.function_parameter_origin =
                 in.function_parameter_origin;
             out.is_const = in.is_const;
             return ok;
         }
-        case TypeKind::Struct: {
+        case TypeKind::Struct:
+        case TypeKind::Union: {
             if (in.generic_ref) {
                 GenericRef ref = *in.generic_ref;
 
@@ -478,7 +497,9 @@ namespace gallt {
                 }
 
                 if (defer_instantiation_dependency(ref)) {
-                    out = Type::make_struct(ref.mangle());
+                    out = in.kind == TypeKind::Union
+                        ? Type::make_union(ref.mangle())
+                        : Type::make_struct(ref.mangle());
                     out.is_const = in.is_const;
                     out.generic_ref = std::make_shared<GenericRef>(ref);
                     return true;
@@ -487,12 +508,16 @@ namespace gallt {
                 GenericRef resolved_ref;
                 auto mangled = ensure_instantiation(ref, false, &resolved_ref);
                 if (!mangled.has_value()) { return false; }
-                out = Type::make_struct(*mangled);
+                out = in.kind == TypeKind::Union
+                    ? Type::make_union(*mangled)
+                    : Type::make_struct(*mangled);
                 out.is_const = in.is_const;
                 out.generic_ref = std::make_shared<GenericRef>(std::move(resolved_ref));
                 auto resolved = instantiated_structs_.find(*mangled);
                 if (resolved != instantiated_structs_.end()) {
                     out.resolved_struct = resolved->second;
+                    out.kind = resolved->second->is_union
+                        ? TypeKind::Union : TypeKind::Struct;
                 }
                 return true;
             }
@@ -516,6 +541,13 @@ namespace gallt {
                 return true;
             }
             out = in;
+            if (const AST::StructDefinition* definition =
+                    lookup_struct_definition(out)) {
+                out.kind = definition->is_union
+                    ? TypeKind::Union : TypeKind::Struct;
+                out.resolved_struct =
+                    const_cast<AST::StructDefinition*>(definition);
+            }
             return true;
         }
         default:
@@ -539,7 +571,8 @@ namespace gallt {
                 resolve_type(*type.variadic_element_type, loc);
             }
             break;
-        case TypeKind::Struct: {
+        case TypeKind::Struct:
+        case TypeKind::Union: {
             if (type.generic_ref) {
                 GenericRef ref = *type.generic_ref;
                 if (ref.member.empty()) {
@@ -576,6 +609,8 @@ namespace gallt {
                     auto resolved = instantiated_structs_.find(*mangled);
                     if (resolved != instantiated_structs_.end()) {
                         type.resolved_struct = resolved->second;
+                        type.kind = resolved->second->is_union
+                            ? TypeKind::Union : TypeKind::Struct;
                     }
                 }
                 break;
@@ -589,7 +624,21 @@ namespace gallt {
                             std::vector<std::string>{ type.struct_name });
                     }
                     type.struct_name = found->target;
+                    if (const AST::StructDefinition* definition =
+                            lookup_struct_definition(type)) {
+                        type.kind = definition->is_union
+                            ? TypeKind::Union : TypeKind::Struct;
+                        type.resolved_struct =
+                            const_cast<AST::StructDefinition*>(definition);
+                    }
                 }
+            }
+            if (const AST::StructDefinition* definition =
+                    lookup_struct_definition(type)) {
+                type.kind = definition->is_union
+                    ? TypeKind::Union : TypeKind::Struct;
+                type.resolved_struct =
+                    const_cast<AST::StructDefinition*>(definition);
             }
             break;
         }
@@ -1024,8 +1073,9 @@ namespace gallt {
 
     std::unique_ptr<Expression> GenericExpander::make_typed_constant_literal(SourceLocation loc,
         const ConstantValue& value, const AST::Type& type) {
-        if (type.kind == TypeKind::Pointer || type.kind == TypeKind::Function ||
-            type.kind == TypeKind::Array || type.kind == TypeKind::Struct) {
+        if (type.kind == TypeKind::Pointer ||
+            type.kind == TypeKind::Function ||
+            type.is_aggregate()) {
             return make_constant_expression(loc, value);
         }
 
@@ -1181,7 +1231,7 @@ namespace gallt {
 
         ConstantValue value;
 
-        if (pattern.type.kind == TypeKind::Struct &&
+        if (pattern.type.is_struct_or_union() &&
             pattern.type.generic_ref == nullptr) {
             const ShortBinding* binding =
                 lookup_short_binding(pattern.type.struct_name);
@@ -1192,7 +1242,7 @@ namespace gallt {
             if (found == constant_member_values_.end()) { return false; }
 
             value = constant_from_constexpr(found->second);
-        } else if (pattern.type.kind == TypeKind::Struct &&
+        } else if (pattern.type.is_struct_or_union() &&
             pattern.type.generic_ref != nullptr) {
             GenericArgument argument;
             argument.is_type = false;
@@ -1278,7 +1328,7 @@ namespace gallt {
             std::string pattern_struct_name = pattern.struct_name;
             bool short_type = false;
 
-            if (pattern.kind == TypeKind::Struct &&
+            if (pattern.is_struct_or_union() &&
                 pattern.generic_ref == nullptr) {
                 if (const ShortBinding* binding =
                         lookup_short_binding(pattern.struct_name)) {
@@ -1295,7 +1345,7 @@ namespace gallt {
                 }
             }
 
-            const bool pattern_free = pattern.kind == TypeKind::Struct &&
+            const bool pattern_free = pattern.is_struct_or_union() &&
                 !pattern.generic_ref && !short_type &&
                 is_free_identifier(pattern.struct_name, struct_defs_);
             if (!pattern_free && pattern.is_const != actual.is_const) {
@@ -1304,6 +1354,7 @@ namespace gallt {
 
             switch (pattern.kind) {
             case TypeKind::Struct:
+            case TypeKind::Union:
                 if (pattern_free) {
                     auto found = result.substitution.types.find(pattern.struct_name);
                     if (found == result.substitution.types.end()) {
@@ -1315,13 +1366,13 @@ namespace gallt {
                     return true;
                 }
                 if (pattern.generic_ref != nullptr) {
-                    return actual.kind == TypeKind::Struct &&
+                    return actual.is_struct_or_union() &&
                         actual.generic_ref != nullptr &&
                         reference_match(*pattern.generic_ref,
                             *actual.generic_ref);
                 }
                 return pattern_struct_name == actual.struct_name &&
-                    actual.kind == TypeKind::Struct;
+                    actual.is_struct_or_union();
             case TypeKind::Pointer:
                 if (actual.kind != TypeKind::Pointer || !actual.pointee_type || !pattern.pointee_type) {
                     return false;
@@ -1404,16 +1455,17 @@ namespace gallt {
             return true;
         case GenericConstraint::Kind::Struct:
             return arg.kind == TypeKind::Struct;
+        case GenericConstraint::Kind::Union:
+            return arg.kind == TypeKind::Union;
         case GenericConstraint::Kind::Pointer:
             return arg.kind == TypeKind::Pointer ||
                 arg.is_function_pointer();
         case GenericConstraint::Kind::Array:
             return arg.kind == TypeKind::Array;
-        case GenericConstraint::Kind::File:
-            return arg.kind == TypeKind::File;
         case GenericConstraint::Kind::Types:
             for (const Type& allowed : constraint.types) {
-                if (allowed.kind == TypeKind::Struct && arg.kind == TypeKind::Struct) {
+                if (allowed.is_struct_or_union() &&
+                    arg.is_struct_or_union()) {
                     Type resolved = allowed;
 
                     if (resolved.generic_ref) {
@@ -1435,18 +1487,19 @@ namespace gallt {
         const AST::Type& type) const {
         switch (type.kind) {
         case TypeKind::Void:
-        case TypeKind::File:
         case TypeKind::Error:
             return false;
         case TypeKind::Pointer:
             return type.pointee_type != nullptr &&
                 type.pointee_type->kind != TypeKind::Void &&
-                type.pointee_type->kind != TypeKind::File &&
                 non_type_parameter_type_allowed(*type.pointee_type);
         case TypeKind::Array:
             return type.element_type != nullptr &&
                 non_type_parameter_type_allowed(*type.element_type);
         case TypeKind::Function:
+            if (!type.function_pointer) {
+                return false;
+            }
             if (type.return_type &&
                 type.return_type->kind != TypeKind::Void &&
                 !non_type_parameter_type_allowed(*type.return_type)) {
@@ -1458,7 +1511,8 @@ namespace gallt {
                 }
             }
             return true;
-        case TypeKind::Struct: {
+        case TypeKind::Struct:
+        case TypeKind::Union: {
             auto structure = struct_defs_.find(type.struct_name);
             if (structure == struct_defs_.end() ||
                 structure->second == nullptr) {

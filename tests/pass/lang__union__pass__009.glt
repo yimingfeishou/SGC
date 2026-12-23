@@ -1,0 +1,28 @@
+// lang__union__pass__009.glt
+// expect output
+// 7 4 9 2
+
+namespace values {
+    union Data {
+        int number
+        double real
+    }
+
+    typealias Alias = Data
+
+    struct Holder {
+        Alias payload
+        int tag
+    }
+
+    Holder global_holder = {{11}, 4}
+}
+
+int main() {
+    values::Data direct = {7}
+    output(direct.number, " ", values::global_holder.tag, " ")
+
+    values::Holder local = {{9}, 2}
+    output(local.payload.number, " ", local.tag)
+    return 0
+}

@@ -673,8 +673,7 @@ namespace gallt {
                 text = std::move(piece);
             }
             raw = ConstexprValue::make_string(std::move(text));
-        } else if (target.kind == TypeKind::Array ||
-            target.kind == TypeKind::Struct) {
+        } else if (target.is_aggregate()) {
             if (!evaluate_constexpr_with_substitution(expr, sub, raw)) {
                 return false;
             }

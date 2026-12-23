@@ -1,22 +1,22 @@
 // generic.glt
 // Gallt Standard Library
 // Naming Conventions: snake_case
-// All standard library statements are stored in the `sl` namespace
+// All standard library statements are stored in the sl namespace
 // Copyright (c) Yimingfeishou
-// This module provides generic optional and `result` wrappers, dynamic arrays,
-// hash tables, iteration `state`, sorting, swapping, array sizing, and member
-// `offset` helpers. Containers track versions so stale iterators can be
+// This module provides generic optional and result wrappers, dynamic arrays,
+// hash tables, iteration state, sorting, swapping, array sizing, and member
+// offset helpers. Containers track versions so stale iterators can be
 // detected.
 
 @if (!is_defined("__GENERIC_GLT"))
-@cond __GENERIC_GLT
+@set __GENERIC_GLT
 
 guide "sl.glt"
 
 addition namespace sl {
 
-    // Stores the logical position, traversal `limit`, container `version`, and
-    // `active` flag shared by the container `iterator` implementations.
+    // Stores the logical position, traversal limit, container version, and
+    // active flag shared by the container iterator implementations.
     struct iterator_state {
         int index
         int limit
@@ -24,7 +24,7 @@ addition namespace sl {
         bool active
     }
 
-    // Creates `iterator` `state` and marks it `active` only when `index` is in
+    // Creates iterator state and marks it active only when index is in
     // range.
     iterator_state __iterator_state_make(int index, int limit, int version) {
         iterator_state state
@@ -35,9 +35,9 @@ addition namespace sl {
         return state
     }
 
-    // Reports whether `state` is `active`, positionally valid, and still
+    // Reports whether state is active, positionally valid, and still
     // matches
-    // the `owner`'s current `version`.
+    // the owner's current version.
     bool __iterator_state_valid(iterator_state* state, int version) {
         if (state == null) {
             return false
@@ -48,8 +48,8 @@ addition namespace sl {
         return state->index >= 0 && state->index < state->limit
     }
 
-    // Advances an `active` `state` and marks it inactive at the traversal
-    // `limit`.
+    // Advances an active state and marks it inactive at the traversal
+    // limit.
     void __iterator_state_next(iterator_state* state) {
         if (state == null || !state->active) {
             return
@@ -61,7 +61,7 @@ addition namespace sl {
         }
     }
 
-    // Moves `state` to the `limit` and clears its `active` flag.
+    // Moves state to the limit and clears its active flag.
     void __iterator_state_invalidate(iterator_state* state) {
         if (state == null) {
             return
@@ -70,17 +70,17 @@ addition namespace sl {
         state->active = false
     }
 
-    // Stores either a supported scalar `value` or no `value`. The presence
+    // Stores either a supported scalar value or no value. The presence
     // flag
     // controls which field accessors may return.
     generic optional_generic<T: int | bool | string> {
-        // Holds an optional supported `value` and initializes inactive storage
+        // Holds an optional supported value and initializes inactive storage
         // with a type-appropriate zero representation.
         struct optional {
             bool __has_value
             T __value
 
-            // Creates an inactive optional with an initialized `value` field.
+            // Creates an inactive optional with an initialized value field.
             constructor () {
                 __has_value = false
                 const if (T.is_string == true) {
@@ -95,7 +95,7 @@ addition namespace sl {
             }
         }
 
-        // Creates an active optional containing `value`.
+        // Creates an active optional containing value.
         optional some(T value) {
             optional stored
             stored.__has_value = true
@@ -115,7 +115,7 @@ addition namespace sl {
             return opt != null && opt->__has_value
         }
 
-        // Returns a pointer to the present `value`, or `null` when absent.
+        // Returns a pointer to the present value, or null when absent.
         T* value_ptr(optional* opt) {
             if (opt == null || !opt->__has_value) {
                 return null
@@ -123,7 +123,7 @@ addition namespace sl {
             return &opt->__value
         }
 
-        // Returns the present `value` or `fallback` for an inactive optional.
+        // Returns the present value or fallback for an inactive optional.
         T value_or(optional* opt, T fallback) {
             if (opt != null && opt->__has_value) {
                 return opt->__value
@@ -131,7 +131,7 @@ addition namespace sl {
             return fallback
         }
 
-        // Clears an active optional and releases its managed `value`.
+        // Clears an active optional and releases its managed value.
         void reset(optional* opt) {
             if (opt == null || !opt->__has_value) {
                 return
@@ -141,20 +141,20 @@ addition namespace sl {
         }
     }
 
-    // Stores either a successful `T` value or an error `E` value. The
+    // Stores either a successful T value or an error E value. The
     // presence flag
     // selects which member is observable through the accessor functions.
     generic result_generic<T: int | bool | string, E: int | bool | string> {
-        // Holds both `result` alternatives and initializes inactive storage
+        // Holds both result alternatives and initializes inactive storage
         // with
-        // type-appropriate zero `values`.
+        // type-appropriate zero values.
         struct result {
             bool __has_value
             T __value
             E __error
 
-            // Creates a failure-state `result` with initialized alternative
-            // fields and no present success `value`.
+            // Creates a failure-state result with initialized alternative
+            // fields and no present success value.
             constructor () {
                 __has_value = false
                 const if (T.is_string == true) {
@@ -178,7 +178,7 @@ addition namespace sl {
             }
         }
 
-        // Creates a `result` whose success path is present.
+        // Creates a result whose success path is present.
         result ok(T value) {
             result stored
             stored.__has_value = true
@@ -186,7 +186,7 @@ addition namespace sl {
             return stored
         }
 
-        // Creates a `result` whose error path is present.
+        // Creates a result whose error path is present.
         result error(E failed) {
             result failure
             failure.__has_value = false
@@ -194,12 +194,12 @@ addition namespace sl {
             return failure
         }
 
-        // Reports whether a non-null `result` contains a success `value`.
+        // Reports whether a non-null result contains a success value.
         bool has_value(result* res) {
             return res != null && res->__has_value
         }
 
-        // Reports whether a non-null `result` contains an error `value`.
+        // Reports whether a non-null result contains an error value.
         bool has_error(result* res) {
             return res != null && !res->__has_value
         }
@@ -214,7 +214,7 @@ addition namespace sl {
             return has_error(res)
         }
 
-        // Returns a pointer to a present success `value`, or `null`
+        // Returns a pointer to a present success value, or null
         // otherwise.
         T* value_ptr(result* res) {
             if (res == null || !res->__has_value) {
@@ -223,7 +223,7 @@ addition namespace sl {
             return &res->__value
         }
 
-        // Returns a pointer to a present error `value`, or `null` otherwise.
+        // Returns a pointer to a present error value, or null otherwise.
         E* error_ptr(result* res) {
             if (res == null || res->__has_value) {
                 return null
@@ -231,7 +231,7 @@ addition namespace sl {
             return &res->__error
         }
 
-        // Returns the success `value` or the supplied `fallback`.
+        // Returns the success value or the supplied fallback.
         T value_or(result* res, T fallback) {
             if (res != null && res->__has_value) {
                 return res->__value
@@ -239,7 +239,7 @@ addition namespace sl {
             return fallback
         }
 
-        // Returns the error `value` or the supplied `fallback`.
+        // Returns the error value or the supplied fallback.
         E error_or(result* res, E fallback) {
             if (res != null && !res->__has_value) {
                 return res->__error
@@ -250,14 +250,14 @@ addition namespace sl {
     }
 
     // Provides a contiguous, growable array with ownership, copy and move
-    // support, versioned iterators, and explicit `capacity` management.
+    // support, versioned iterators, and explicit capacity management.
     generic dynamic_array_generic<T: int | lint | uint | luint | float | double | char | uchar | bool | string> {
         // Owns one array element and supplies construction and destruction
         // points for element types that require non-trivial handling.
         struct __array_slot {
             T value
 
-            // Constructs an empty `slot` with a type-appropriate zero `value`.
+            // Constructs an empty slot with a type-appropriate zero value.
             constructor () {
                 const if (T.is_string == true) {
                     value = ""
@@ -270,13 +270,13 @@ addition namespace sl {
                 }
             }
 
-            // Constructs a `slot` containing `input`.
+            // Constructs a slot containing input.
             constructor (T input) {
                 value = input
             }
         }
 
-        // Returns the storage zero `value` for the supported element type.
+        // Returns the storage zero value for the supported element type.
         T zero_value() {
             T dummy
             const if (T.is_string == true) {
@@ -291,7 +291,7 @@ addition namespace sl {
             return dummy
         }
 
-        // Reinterprets an element pointer as the hidden `slot` representation.
+        // Reinterprets an element pointer as the hidden slot representation.
         __array_slot* __storage_slots(T* data) {
             if (data == null) {
                 return null
@@ -299,7 +299,7 @@ addition namespace sl {
             return bitcopy<__array_slot*>(data)
         }
 
-        // Allocates `capacity` array `slots` and returns their element pointer.
+        // Allocates capacity array slots and returns their element pointer.
         T* __allocate_storage(int capacity) {
             __array_slot* slots = heap(__array_slot, capacity)
             if (slots == null) {
@@ -308,8 +308,8 @@ addition namespace sl {
             return bitcopy<T*>(slots)
         }
 
-        // Constructs an empty element at `index`, using zero assignment for
-        // trivial `T` and placement construction for non-trivial `T`.
+        // Constructs an empty element at index, using zero assignment for
+        // trivial T and placement construction for non-trivial T.
         void __construct_empty(T* data, int index) {
             const if (T.is_trivial == true) {
                 data[index] = zero_value()
@@ -319,7 +319,7 @@ addition namespace sl {
             }
         }
 
-        // Constructs a copy of `value` at `index` according to `T`'s lifetime
+        // Constructs a copy of value at index according to T's lifetime
         // rules.
         void __construct_value(T* data, int index, T value) {
             const if (T.is_trivial == true) {
@@ -339,7 +339,7 @@ addition namespace sl {
             }
         }
 
-        // Destroys `count` non-trivial elements without releasing storage.
+        // Destroys count non-trivial elements without releasing storage.
         void __destroy_count(T* data, int count) {
             if (data == null) {
                 return
@@ -361,9 +361,9 @@ addition namespace sl {
             free(data)
         }
 
-        // Owns the element storage and tracks logical `size`, `capacity`, and
+        // Owns the element storage and tracks logical size, capacity, and
         // the
-        // `version` used to invalidate existing iterators after mutations.
+        // version used to invalidate existing iterators after mutations.
         struct dynamic_array {
             T* data
             int size
@@ -378,7 +378,7 @@ addition namespace sl {
                 version = 0
             }
 
-            // Creates an empty array with `capacity` for `cap` elements.
+            // Creates an empty array with capacity for cap elements.
             // Invalid
             // capacities and allocation failures leave empty storage.
             constructor (int cap) {
@@ -482,7 +482,7 @@ addition namespace sl {
                 other->version = other->version + 1
             }
 
-            // Replaces this array with a deep copy of `other`. New storage is
+            // Replaces this array with a deep copy of other. New storage is
             // constructed before existing storage is released.
             copy_assignment (dynamic_array* other) {
                 if (other == null) {
@@ -528,8 +528,8 @@ addition namespace sl {
                 version = version + 1
             }
 
-            // Releases current storage and transfers ownership from `other`.
-            // The source is reset to an empty `state` with a newer `version`.
+            // Releases current storage and transfers ownership from other.
+            // The source is reset to an empty state with a newer version.
             move_assignment (dynamic_array* other) {
                 if (other == null) {
                     return
@@ -574,7 +574,7 @@ addition namespace sl {
             }
         }
 
-        // Reallocates to a smaller `capacity` when usage is low. The operation
+        // Reallocates to a smaller capacity when usage is low. The operation
         // is
         // best effort and preserves the array when allocation fails.
         void __maybe_shrink(dynamic_array* arr) {
@@ -603,15 +603,15 @@ addition namespace sl {
             arr->version = arr->version + 1
         }
 
-        // Binds an `iterator` `state` to the dynamic array being traversed.
+        // Binds an iterator state to the dynamic array being traversed.
         struct iterator {
             dynamic_array* owner
             iterator_state state
         }
 
-        // Returns an `iterator` at the first live element. Null or empty
+        // Returns an iterator at the first live element. Null or empty
         // arrays
-        // produce an invalid `iterator`.
+        // produce an invalid iterator.
         iterator begin(dynamic_array* arr) {
             iterator result
             if (arr == null) {
@@ -624,7 +624,7 @@ addition namespace sl {
             return result
         }
 
-        // Returns an invalid `iterator` positioned at the logical end.
+        // Returns an invalid iterator positioned at the logical end.
         iterator end(dynamic_array* arr) {
             iterator result
             if (arr == null) {
@@ -637,8 +637,8 @@ addition namespace sl {
             return result
         }
 
-        // Reports whether the `iterator` is non-null, owned, current, and
-        // `active`.
+        // Reports whether the iterator is non-null, owned, current, and
+        // active.
         bool iterator_valid(iterator* it) {
             if (it == null || it->owner == null) {
                 return false
@@ -646,7 +646,7 @@ addition namespace sl {
             return __iterator_state_valid(&it->state, it->owner->version)
         }
 
-        // Returns the current element, or the element zero `value` when
+        // Returns the current element, or the element zero value when
         // invalid.
         T iterator_value(iterator* it) {
             if (!iterator_valid(it)) {
@@ -655,7 +655,7 @@ addition namespace sl {
             return it->owner->data[it->state.index]
         }
 
-        // Writes to the current element when the `iterator` remains valid.
+        // Writes to the current element when the iterator remains valid.
         bool __iterator_set(iterator* it, T value) {
             if (!iterator_valid(it)) {
                 return false
@@ -664,7 +664,7 @@ addition namespace sl {
             return true
         }
 
-        // Advances a valid `iterator` and reports whether another element
+        // Advances a valid iterator and reports whether another element
         // exists.
         bool iterator_next(iterator* it) {
             if (!iterator_valid(it)) {
@@ -674,7 +674,7 @@ addition namespace sl {
             return it->state.active
         }
 
-        // Marks the `iterator` inactive and detaches `it` from its `owner`.
+        // Marks the iterator inactive and detaches it from its owner.
         void iterator_invalidate(iterator* it) {
             if (it == null) {
                 return
@@ -683,8 +683,8 @@ addition namespace sl {
             it->owner = null
         }
 
-        // Calls `fn` for each valid element from begin to end.
-        void for_each(dynamic_array* arr, void fn(T)*) {
+        // Calls fn for each valid element from begin to end.
+        void for_each(dynamic_array* arr, void(T)* fn) {
             if (arr == null || fn == null) {
                 return
             }
@@ -695,7 +695,7 @@ addition namespace sl {
             }
         }
 
-        // Returns the number of active elements, or zero for `null` arrays.
+        // Returns the number of active elements, or zero for null arrays.
         int length(dynamic_array* arr) {
             if (arr == null) {
                 return 0
@@ -703,7 +703,7 @@ addition namespace sl {
             return arr->size
         }
 
-        // Returns allocated element `capacity`, or zero for `null` arrays.
+        // Returns allocated element capacity, or zero for null arrays.
         int get_capacity(dynamic_array* arr) {
             if (arr == null) {
                 return 0
@@ -719,8 +719,8 @@ addition namespace sl {
             return arr->size == 0
         }
 
-        // Destroys active elements and sets the logical `size` to zero while
-        // retaining `capacity`. A non-empty clear advances the `version`.
+        // Destroys active elements and sets the logical size to zero while
+        // retaining capacity. A non-empty clear advances the version.
         void clear(dynamic_array* arr) {
             if (arr == null) {
                 return
@@ -733,7 +733,7 @@ addition namespace sl {
             }
         }
 
-        // Returns the indexed element or the element zero `value` when invalid.
+        // Returns the indexed element or the element zero value when invalid.
         T get(dynamic_array* arr, int index) {
             if (arr == null || index < 0 || index >= arr->size) {
                 return zero_value()
@@ -741,8 +741,8 @@ addition namespace sl {
             return arr->data[index]
         }
 
-        // Assigns `value` to an existing indexed element. Out-of-range and
-        // `null`
+        // Assigns value to an existing indexed element. Out-of-range and
+        // null
         // access requires no change.
         void set(dynamic_array* arr, int index, T value) {
             if (arr == null || index < 0 || index >= arr->size) {
@@ -751,7 +751,7 @@ addition namespace sl {
             arr->data[index] = value
         }
 
-        // Returns the first element or the zero `value` for an empty array.
+        // Returns the first element or the zero value for an empty array.
         T front(dynamic_array* arr) {
             if (arr == null || arr->size == 0) {
                 return zero_value()
@@ -759,7 +759,7 @@ addition namespace sl {
             return arr->data[0]
         }
 
-        // Returns the final element or the zero `value` for an empty array.
+        // Returns the final element or the zero value for an empty array.
         T back(dynamic_array* arr) {
             if (arr == null || arr->size == 0) {
                 return zero_value()
@@ -775,7 +775,7 @@ addition namespace sl {
             return arr->data
         }
 
-        // Ensures `capacity` for `new_capacity` elements. Existing elements are
+        // Ensures capacity for new_capacity elements. Existing elements are
         // moved into replacement storage before the old allocation is released.
         bool reserve(dynamic_array* arr, int new_capacity) {
             if (arr == null) {
@@ -814,9 +814,9 @@ addition namespace sl {
             return true
         }
 
-        // Appends `value`, doubling `capacity` when full and stopping silently
+        // Appends value, doubling capacity when full and stopping silently
         // on
-        // allocation or `capacity` failure.
+        // allocation or capacity failure.
         void push(dynamic_array* arr, T value) {
             if (arr == null) {
                 return
@@ -842,7 +842,7 @@ addition namespace sl {
             arr->version = arr->version + 1
         }
 
-        // Moves `out` and removes the final element, then attempts to shrink.
+        // Moves out and removes the final element, then attempts to shrink.
         T pop(dynamic_array* arr) {
             if (arr == null || arr->size == 0) {
                 return zero_value()
@@ -856,7 +856,7 @@ addition namespace sl {
             return result
         }
 
-        // Inserts `value` at `index`, shifting later elements and growing
+        // Inserts value at index, shifting later elements and growing
         // storage
         // when necessary.
         bool insert(dynamic_array* arr, int index, T value) {
@@ -893,7 +893,7 @@ addition namespace sl {
         }
 
         // Removes one element by shifting later elements left and destroying
-        // the vacated final `slot`.
+        // the vacated final slot.
         bool erase(dynamic_array* arr, int index) {
             if (arr == null) {
                 return false
@@ -913,7 +913,7 @@ addition namespace sl {
             return true
         }
 
-        // Adjusts the logical `size`, constructing new zero elements or
+        // Adjusts the logical size, constructing new zero elements or
         // destroying excess elements as required.
         bool resize(dynamic_array* arr, int new_size) {
             if (arr == null) {
@@ -948,7 +948,7 @@ addition namespace sl {
             return true
         }
 
-        // Compares elements, using `string` comparison when `T` is `string`.
+        // Compares elements, using string comparison when T is string.
         bool __value_equals(T a, T b) {
             const if (T.is_string == true) {
                 return builtin::strcompare(a, b) == 0
@@ -957,7 +957,7 @@ addition namespace sl {
             }
         }
 
-        // Returns the first matching `index`, or -1 when absent.
+        // Returns the first matching index, or -1 when absent.
         int index_of(dynamic_array* arr, T value) {
             if (arr == null) {
                 return -1
@@ -998,7 +998,7 @@ addition namespace sl {
             }
         }
 
-        // Assigns `value` to every live element.
+        // Assigns value to every live element.
         void fill(dynamic_array* arr, T value) {
             if (arr == null) {
                 return
@@ -1008,8 +1008,8 @@ addition namespace sl {
             }
         }
 
-        // Appends all elements from `other` after reserving the combined
-        // `size`.
+        // Appends all elements from other after reserving the combined
+        // size.
         bool append_array(dynamic_array* arr, dynamic_array* other) {
             if (arr == null || other == null) {
                 return false
@@ -1036,9 +1036,9 @@ addition namespace sl {
             return true
         }
 
-        // Replaces `dst` elements with a deep copy of `src`. Self-copy is
+        // Replaces dst elements with a deep copy of src. Self-copy is
         // accepted,
-        // and replacement storage is allocated before old `data` is destroyed.
+        // and replacement storage is allocated before old data is destroyed.
         bool copy_to(dynamic_array* dst, dynamic_array* src) {
             if (dst == null || src == null) {
                 return false
@@ -1081,14 +1081,14 @@ addition namespace sl {
         }
     }
 
-    // Provides an open-address hash `table` with separate chaining, stable
-    // logical `entry` indices, versioned iterators, and copy and move support.
+    // Provides an open-address hash table with separate chaining, stable
+    // logical entry indices, versioned iterators, and copy and move support.
     generic hash_table_generic<K: int | lint | uint | luint | char | uchar | bool | string, V: int | lint | uint | luint | float | double | char | uchar | bool | string> {
-        // Owns one `key` and supplies non-trivial construction and destruction.
+        // Owns one key and supplies non-trivial construction and destruction.
         struct __key_slot {
             K value
 
-            // Constructs an empty `key` with a type-appropriate zero `value`.
+            // Constructs an empty key with a type-appropriate zero value.
             constructor () {
                 const if (K.is_string == true) {
                     value = ""
@@ -1097,18 +1097,18 @@ addition namespace sl {
                 }
             }
 
-            // Constructs a `key` `slot` containing `input`.
+            // Constructs a key slot containing input.
             constructor (K input) {
                 value = input
             }
         }
 
-        // Owns one `value` and supplies non-trivial construction and
+        // Owns one value and supplies non-trivial construction and
         // destruction.
         struct __value_slot {
             V value
 
-            // Constructs an empty `value` with a type-appropriate zero `value`.
+            // Constructs an empty value with a type-appropriate zero value.
             constructor () {
                 const if (V.is_string == true) {
                     value = ""
@@ -1121,13 +1121,13 @@ addition namespace sl {
                 }
             }
 
-            // Constructs a `value` `slot` containing `input`.
+            // Constructs a value slot containing input.
             constructor (V input) {
                 value = input
             }
         }
 
-        // Chooses a power-of-two bucket `capacity` that keeps load below half.
+        // Chooses a power-of-two bucket capacity that keeps load below half.
         int __minimum_capacity(int count) {
             int capacity = 8
             while (capacity < count * 2 && capacity < 1073741823 / 2) {
@@ -1136,7 +1136,7 @@ addition namespace sl {
             return capacity
         }
 
-        // Reinterprets a `key` pointer as the hidden key-slot representation.
+        // Reinterprets a key pointer as the hidden key-slot representation.
         __key_slot* __key_slots(K* keys) {
             if (keys == null) {
                 return null
@@ -1144,7 +1144,7 @@ addition namespace sl {
             return bitcopy<__key_slot*>(keys)
         }
 
-        // Reinterprets a `value` pointer as the hidden value-slot
+        // Reinterprets a value pointer as the hidden value-slot
         // representation.
         __value_slot* __value_slots(V* values) {
             if (values == null) {
@@ -1153,7 +1153,7 @@ addition namespace sl {
             return bitcopy<__value_slot*>(values)
         }
 
-        // Constructs `key` at `index` according to `K`'s lifetime rules.
+        // Constructs key at index according to K's lifetime rules.
         void __construct_key(K* keys, int index, K key) {
             const if (K.is_trivial == true) {
                 keys[index] = key
@@ -1163,7 +1163,7 @@ addition namespace sl {
             }
         }
 
-        // Constructs `value` at `index` according to `V`'s lifetime rules.
+        // Constructs value at index according to V's lifetime rules.
         void __construct_value_at(V* values, int index, V value) {
             const if (V.is_trivial == true) {
                 values[index] = value
@@ -1173,7 +1173,7 @@ addition namespace sl {
             }
         }
 
-        // Destroys one non-trivial `key` and ignores trivial `keys`.
+        // Destroys one non-trivial key and ignores trivial keys.
         void __destroy_key(K* keys, int index) {
             const if (K.is_trivial == true) {
             } const else {
@@ -1182,7 +1182,7 @@ addition namespace sl {
             }
         }
 
-        // Destroys one non-trivial `value` and ignores trivial `values`.
+        // Destroys one non-trivial value and ignores trivial values.
         void __destroy_value(V* values, int index) {
             const if (V.is_trivial == true) {
             } const else {
@@ -1191,9 +1191,9 @@ addition namespace sl {
             }
         }
 
-        // Hashes `keys` with the FNV-1a algorithm for strings and
+        // Hashes keys with the FNV-1a algorithm for strings and
         // multiplicative
-        // mixing for integral `keys`. The `result` is reduced below a large
+        // mixing for integral keys. The result is reduced below a large
         // prime.
         luint __hash_value(K key) {
             luint mixed = 0lu
@@ -1215,8 +1215,8 @@ addition namespace sl {
             return mixed
         }
 
-        // Owns parallel `key`, `value`, `state`, bucket, and chain arrays. The
-        // `version` changes when structural operations make iterators stale.
+        // Owns parallel key, value, state, bucket, and chain arrays. The
+        // version changes when structural operations make iterators stale.
         struct hash_table {
             K* keys
             V* values
@@ -1229,7 +1229,7 @@ addition namespace sl {
             int used
             int version
 
-            // Creates an empty `table` without allocating bucket storage.
+            // Creates an empty table without allocating bucket storage.
             constructor () {
                 keys = null
                 values = null
@@ -1243,7 +1243,7 @@ addition namespace sl {
                 version = 0
             }
 
-            // Creates an empty `table` and initializes up to `cap` bucket heads
+            // Creates an empty table and initializes up to cap bucket heads
             // when allocation succeeds.
             constructor (int cap) {
                 keys = null
@@ -1269,7 +1269,7 @@ addition namespace sl {
                 }
             }
 
-            // Destroys managed `keys` and `values`, then releases all `table`
+            // Destroys managed keys and values, then releases all table
             // arrays.
             destructor () {
                 for (int i = 0; i < count; i++) {
@@ -1306,7 +1306,7 @@ addition namespace sl {
             // Deep-copies active entries into independently allocated
             // arrays
             // and rebuilds the bucket chains. Allocation failure leaves a new
-            // empty `table`.
+            // empty table.
             copy_constructor (hash_table* other) {
                 keys = null
                 values = null
@@ -1368,8 +1368,8 @@ addition namespace sl {
                 version = 0
             }
 
-            // Transfers every owned array and scalar field from `other`, then
-            // resets the source to an empty `table` with a newer `version`.
+            // Transfers every owned array and scalar field from other, then
+            // resets the source to an empty table with a newer version.
             move_constructor (hash_table* other) {
                 keys = null
                 values = null
@@ -1409,8 +1409,8 @@ addition namespace sl {
                 other->version = other->version + 1
             }
 
-            // Builds a complete replacement `table` before releasing current
-            // entries, preserving this `table` when allocation fails.
+            // Builds a complete replacement table before releasing current
+            // entries, preserving this table when allocation fails.
             copy_assignment (hash_table* other) {
                 if (other == null) {
                     return
@@ -1490,9 +1490,9 @@ addition namespace sl {
                 version = version + 1
             }
 
-            // Releases current storage and transfers ownership from `other`.
+            // Releases current storage and transfers ownership from other.
             // The
-            // source is reset to an empty `table` with a newer `version`.
+            // source is reset to an empty table with a newer version.
             move_assignment (hash_table* other) {
                 if (other == null) {
                     return
@@ -1547,7 +1547,7 @@ addition namespace sl {
             }
         }
 
-        // Ensures room for `needed` logical entries by moving live
+        // Ensures room for needed logical entries by moving live
         // key-value
         // pairs into a larger set of parallel arrays.
         bool __ensure_entry_capacity(hash_table* table, int needed) {
@@ -1602,8 +1602,8 @@ addition namespace sl {
             return true
         }
 
-        // Allocates new bucket heads and rebuilds every `entry` chain using the
-        // requested `capacity`. Existing `entry` storage is retained.
+        // Allocates new bucket heads and rebuilds every entry chain using the
+        // requested capacity. Existing entry storage is retained.
         bool __rehash(hash_table* table, int new_capacity) {
             if (table == null || new_capacity <= 0 || new_capacity > 1073741823) {
                 return false
@@ -1627,20 +1627,20 @@ addition namespace sl {
             return true
         }
 
-        // Combines a `key` with its associated `value` for iteration and
+        // Combines a key with its associated value for iteration and
         // output.
         struct hash_table_entry {
             K key
             V value
         }
 
-        // Binds `iterator` `state` to the hash `table` being traversed.
+        // Binds iterator state to the hash table being traversed.
         struct iterator {
             hash_table* owner
             iterator_state state
         }
 
-        // Compares `keys`, using `string` comparison when `K` is `string`.
+        // Compares keys, using string comparison when K is string.
         bool __key_equals(K a, K b) {
             const if (K.is_string == true) {
                 return builtin::strcompare(a, b) == 0
@@ -1651,7 +1651,7 @@ addition namespace sl {
 
         const if (V.is_string == true) {
             emit {
-                // Returns the zero `value` used for missing `string` `values`.
+                // Returns the zero value used for missing string values.
                 V zero_value() {
                     string empty_value = ""
                     return empty_value
@@ -1660,15 +1660,15 @@ addition namespace sl {
         } const else {
             const if (V.is_bool == true) {
                 emit {
-                    // Returns the zero `value` used for missing `bool`
-                    // `values`.
+                    // Returns the zero value used for missing bool
+                    // values.
                     V zero_value() {
                         return false
                     }
                 }
             } const else {
                 emit {
-                    // Returns the numeric zero used for missing `values`.
+                    // Returns the numeric zero used for missing values.
                     V zero_value() {
                         return 0
                     }
@@ -1676,7 +1676,7 @@ addition namespace sl {
             }
         }
 
-        // Returns the supported `key` type's zero `value`.
+        // Returns the supported key type's zero value.
         K __zero_key() {
             K dummy
             const if (K.is_string == true) {
@@ -1687,7 +1687,7 @@ addition namespace sl {
             return dummy
         }
 
-        // Returns an `entry` whose `key` and `value` are both zero-initialized.
+        // Returns an entry whose key and value are both zero-initialized.
         hash_table_entry zero_entry() {
             hash_table_entry result
             result.key = __zero_key()
@@ -1695,7 +1695,7 @@ addition namespace sl {
             return result
         }
 
-        // Maps a `key` to a valid bucket `index` for the `table`.
+        // Maps a key to a valid bucket index for the table.
         int __hash_slot(hash_table* table, K key) {
             if (table == null || table->capacity <= 0) {
                 return 0
@@ -1703,7 +1703,7 @@ addition namespace sl {
             return cast<int>(__hash_value(key) % cast<luint>(table->capacity))
         }
 
-        // Searches a bucket chain and returns the matching `entry` `index` or
+        // Searches a bucket chain and returns the matching entry index or
         // -1.
         int __locate(hash_table* table, K key) {
             int found = -1
@@ -1721,8 +1721,8 @@ addition namespace sl {
             return found
         }
 
-        // Probes bucket heads for an existing `key` or the first reusable empty
-        // `slot`, returning -1 when the `table` exposes no usable storage.
+        // Probes bucket heads for an existing key or the first reusable empty
+        // slot, returning -1 when the table exposes no usable storage.
         int __probe_slot(hash_table* table, K key) {
             int slot = -1
             if (table != null && table->capacity > 0 && table->states != null) {
@@ -1754,7 +1754,7 @@ addition namespace sl {
             return slot
         }
 
-        // Returns the number of stored entries, or zero for `null` tables.
+        // Returns the number of stored entries, or zero for null tables.
         int length(hash_table* table) {
             if (table == null) {
                 return 0
@@ -1762,10 +1762,10 @@ addition namespace sl {
             return table->count
         }
 
-        // Validates `iterator` position and `version`, or marks `it` inactive
+        // Validates iterator position and version, or marks it inactive
         // when
-        // the `table` has changed or the `index` is outside the `entry`
-        // `count`.
+        // the table has changed or the index is outside the entry
+        // count.
         void __iterator_seek(iterator* it) {
             if (it == null || it->owner == null) {
                 return
@@ -1781,9 +1781,9 @@ addition namespace sl {
             it->state.active = true
         }
 
-        // Returns an `iterator` at the first stored `entry`, or an invalid
-        // `iterator`
-        // for `null` and empty tables.
+        // Returns an iterator at the first stored entry, or an invalid
+        // iterator
+        // for null and empty tables.
         iterator begin(hash_table* table) {
             iterator result
             if (table == null) {
@@ -1797,7 +1797,7 @@ addition namespace sl {
             return result
         }
 
-        // Returns an invalid `iterator` at the logical end of the `table`.
+        // Returns an invalid iterator at the logical end of the table.
         iterator end(hash_table* table) {
             iterator result
             if (table == null) {
@@ -1810,7 +1810,7 @@ addition namespace sl {
             return result
         }
 
-        // Reports whether the `iterator` is non-null, current, and positionally
+        // Reports whether the iterator is non-null, current, and positionally
         // valid.
         bool iterator_valid(iterator* it) {
             if (it == null || it->owner == null) {
@@ -1822,7 +1822,7 @@ addition namespace sl {
             return it->state.index >= 0 && it->state.index < it->owner->count
         }
 
-        // Returns the current `entry` or `zero_entry` when the `iterator` is
+        // Returns the current entry or zero_entry when the iterator is
         // invalid.
         hash_table_entry iterator_value(iterator* it) {
             if (!iterator_valid(it)) {
@@ -1834,7 +1834,7 @@ addition namespace sl {
             return result
         }
 
-        // Updates the current `value` while preserving the stored `key`.
+        // Updates the current value while preserving the stored key.
         bool __iterator_set(iterator* it, hash_table_entry value) {
             if (!iterator_valid(it)) {
                 return false
@@ -1843,7 +1843,7 @@ addition namespace sl {
             return true
         }
 
-        // Advances a valid `iterator` and reports whether another `entry`
+        // Advances a valid iterator and reports whether another entry
         // exists.
         bool iterator_next(iterator* it) {
             if (!iterator_valid(it)) {
@@ -1854,7 +1854,7 @@ addition namespace sl {
             return it->state.active
         }
 
-        // Marks the `iterator` inactive and detaches `it` from its `owner`.
+        // Marks the iterator inactive and detaches it from its owner.
         void iterator_invalidate(iterator* it) {
             if (it == null) {
                 return
@@ -1863,8 +1863,8 @@ addition namespace sl {
             it->owner = null
         }
 
-        // Calls `fn` for each valid key-value `entry` in iteration order.
-        void for_each(hash_table* table, void fn(hash_table_entry)*) {
+        // Calls fn for each valid key-value entry in iteration order.
+        void for_each(hash_table* table, void(hash_table_entry)* fn) {
             if (table == null || fn == null) {
                 return
             }
@@ -1875,7 +1875,7 @@ addition namespace sl {
             }
         }
 
-        // Returns the current bucket `capacity`, or zero for `null` tables.
+        // Returns the current bucket capacity, or zero for null tables.
         int get_capacity(hash_table* table) {
             if (table == null) {
                 return 0
@@ -1911,12 +1911,12 @@ addition namespace sl {
             }
         }
 
-        // Reports whether the `key` exists in the `table`.
+        // Reports whether the key exists in the table.
         bool contains(hash_table* table, K key) {
             return __locate(table, key) >= 0
         }
 
-        // Writes the `value` associated with `key` into `out` and reports
+        // Writes the value associated with key into out and reports
         // success.
         bool get(hash_table* table, K key, V* out) {
             bool found = false
@@ -1930,7 +1930,7 @@ addition namespace sl {
             return found
         }
 
-        // Ensures at least `new_capacity` `buckets` by rehashing existing
+        // Ensures at least new_capacity buckets by rehashing existing
         // entries.
         bool reserve(hash_table* table, int new_capacity) {
             if (table == null || new_capacity <= 0 || new_capacity > 1073741823) {
@@ -1942,8 +1942,8 @@ addition namespace sl {
             return __rehash(table, new_capacity)
         }
 
-        // Inserts or updates a `key`-`value` pair. New insertion expands
-        // `entry`
+        // Inserts or updates a key-value pair. New insertion expands
+        // entry
         // storage and may rehash when the load threshold is reached.
         bool set(hash_table* table, K key, V value) {
             bool stored = false
@@ -1981,9 +1981,9 @@ addition namespace sl {
             return stored
         }
 
-        // Removes a `key`, repairs its bucket chain, moves the final `entry`
+        // Removes a key, repairs its bucket chain, moves the final entry
         // into
-        // the vacated `index`, and may shrink bucket storage.
+        // the vacated index, and may shrink bucket storage.
         bool erase(hash_table* table, K key) {
             int index = __locate(table, key)
             if (index >= 0) {
@@ -2039,7 +2039,7 @@ addition namespace sl {
             return index >= 0
         }
 
-        // Compatibility alias reporting whether a `key` exists.
+        // Compatibility alias reporting whether a key exists.
         bool contains_key(hash_table* table, K key) {
             if (table == null) {
                 return false
@@ -2047,7 +2047,7 @@ addition namespace sl {
             return __locate(table, key) >= 0
         }
 
-        // Returns the `value` associated with `key` or `default_value` when
+        // Returns the value associated with key or default_value when
         // absent.
         V get_or_default(hash_table* table, K key, V default_value) {
             V result = default_value
@@ -2060,7 +2060,7 @@ addition namespace sl {
             return result
         }
 
-        // Copies up to `capacity` `keys` into `out` in logical `entry` order.
+        // Copies up to capacity keys into out in logical entry order.
         int keys_to_array(hash_table* table, K* out, int capacity) {
             if (table == null || out == null || capacity <= 0) {
                 return 0
@@ -2079,7 +2079,7 @@ addition namespace sl {
             return copied
         }
 
-        // Copies up to `capacity` `values` into `out` in logical `entry` order.
+        // Copies up to capacity values into out in logical entry order.
         int values_to_array(hash_table* table, V* out, int capacity) {
             if (table == null || out == null || capacity <= 0) {
                 return 0
@@ -2099,9 +2099,9 @@ addition namespace sl {
         }
     }
 
-    // Provides move-based exchange of two `values` addressed by pointer.
+    // Provides move-based exchange of two values addressed by pointer.
     generic swap_generic<T> {
-        // Exchanges the pointed-to `values` and reports whether both pointers
+        // Exchanges the pointed-to values and reports whether both pointers
         // are
         // valid. Identical pointers succeed without modification.
         bool swap(T* a, T* b) {
@@ -2122,9 +2122,9 @@ addition namespace sl {
     // Provides an in-place introsort with insertion, heap, and three-way
     // partition phases for average-case efficiency and bounded recursion.
     generic sort_generic<T> {
-        // Sorts a small subsection by inserting each `value` into its ordered
+        // Sorts a small subsection by inserting each value into its ordered
         // position.
-        void __insertion_sort_impl(T* data, int left, int right, int compare(T, T)*) {
+        void __insertion_sort_impl(T* data, int left, int right, int(T, T)* compare) {
             for (int i = left + 1; i <= right; i++) {
                 T key = data[i]
                 int j = i - 1
@@ -2137,7 +2137,7 @@ addition namespace sl {
         }
 
         // Restores the heap property for one subtree rooted inside a section.
-        void __heap_sift_down_impl(T* data, int base, int start, int end, int compare(T, T)*) {
+        void __heap_sift_down_impl(T* data, int base, int start, int end, int(T, T)* compare) {
             int root = start
             while (root * 2 + 1 <= end) {
                 int child = root * 2 + 1
@@ -2156,7 +2156,7 @@ addition namespace sl {
         }
 
         // Builds a heap and repeatedly moves the maximum into the section end.
-        void __heap_sort_impl(T* data, int left, int right, int compare(T, T)*) {
+        void __heap_sort_impl(T* data, int left, int right, int(T, T)* compare) {
             int n = right - left + 1
 
             for (int i = (n - 2) / 2; i >= 0; i--) {
@@ -2171,9 +2171,9 @@ addition namespace sl {
             }
         }
 
-        // Selects the median `index` of three `data` positions for
+        // Selects the median index of three data positions for
         // partitioning.
-        int __median_of_three_impl(T* data, int a, int b, int c, int compare(T, T)*) {
+        int __median_of_three_impl(T* data, int a, int b, int c, int(T, T)* compare) {
             if (compare(data[a], data[b]) < 0) {
                 if (compare(data[b], data[c]) < 0) {
                     return b
@@ -2195,7 +2195,7 @@ addition namespace sl {
 
         // Partitions around a median pivot and reports the ranges strictly less
         // than and greater than that pivot.
-        void __partition_impl(T* data, int left, int right, int compare(T, T)*, int* less_end, int* greater_begin) {
+        void __partition_impl(T* data, int left, int right, int(T, T)* compare, int* less_end, int* greater_begin) {
             int mid = left + (right - left) / 2
             int pivot_index = __median_of_three_impl(data, left, mid, right, compare)
             T pivot = data[pivot_index]
@@ -2226,8 +2226,8 @@ addition namespace sl {
         }
 
         // Chooses insertion, heap, or recursive partition processing according
-        // to subsection `size` and remaining recursion depth.
-        void __intro_sort_impl(T* data, int left, int right, int depth_limit, int compare(T, T)*) {
+        // to subsection size and remaining recursion depth.
+        void __intro_sort_impl(T* data, int left, int right, int depth_limit, int(T, T)* compare) {
             int n = right - left + 1
             if (n <= 16) {
                 __insertion_sort_impl(data, left, right, compare)
@@ -2245,10 +2245,10 @@ addition namespace sl {
             __intro_sort_impl(data, greater_begin, right, depth_limit - 1, compare)
         }
 
-        // Sorts `size` elements with the supplied comparison function. Null
-        // `data`
+        // Sorts size elements with the supplied comparison function. Null
+        // data
         // and comparators fail; zero or one elements need no work.
-        bool sort(T* data, int size, int compare(T, T)*) {
+        bool sort(T* data, int size, int(T, T)* compare) {
             if (data == null || compare == null) {
                 return false
             }
@@ -2268,8 +2268,8 @@ addition namespace sl {
         }
     }
 
-    // Generates a function that reports the compile-time element `count` of the
-    // named global array by dividing total byte `size` by element byte `size`.
+    // Generates a function that reports the compile-time element count of the
+    // named global array by dividing total byte size by element byte size.
     generic array_length_generic<T, string array_name> {
         emit "luint array_length() {\n"
         emit "    " + T.typename + " first = " + array_name + "[0]\n"
@@ -2277,7 +2277,7 @@ addition namespace sl {
         emit "}\n"
     }
 
-    // Generates a function that reports the byte `offset` of a named struct
+    // Generates a function that reports the byte offset of a named struct
     // member by subtracting its address from the containing object's address.
     generic offset_generic<T: struct, string member> {
         emit "luint offset(" + T.typename + "* ptr) {\n"

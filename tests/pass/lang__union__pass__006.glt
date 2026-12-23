@@ -1,0 +1,25 @@
+// lang__union__pass__006.glt
+// expect output
+// 2 3 12 8
+
+union Item {
+    int integer
+    double real
+}
+
+struct Container {
+    Item item
+    int tag
+}
+
+int main() {
+    Item items[2] = {{2}, {3}}
+    output(items[0].integer, " ", items[1].integer, " ")
+
+    Container value = {{4}, 2}
+    value.item.integer = 6
+    output(value.item.integer * value.tag, " ")
+
+    output(size(Item))
+    return 0
+}

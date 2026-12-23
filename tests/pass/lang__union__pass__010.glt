@@ -1,0 +1,20 @@
+// lang__union__pass__010.glt
+// expect output
+// 13 2
+
+struct Link {
+    Later* next
+    int tag
+}
+
+union Later {
+    int value
+    double real
+}
+
+int main() {
+    Later value = {13}
+    Link link = {&value, 2}
+    output(link.next->value, " ", link.tag)
+    return 0
+}

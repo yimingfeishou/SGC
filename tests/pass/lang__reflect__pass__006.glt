@@ -9,7 +9,9 @@
 // pointer
 // array
 // pointer
-// file
+// struct
+
+guide "file.glt"
 
 struct Basic {
     int value
@@ -25,6 +27,6 @@ int main() {
     output(reflect<int*>.type_category, "\n")
     output(reflect<int[8]>.type_category, "\n")
     output(reflect<void(string)*>.type_category, "\n")
-    output(reflect<file>.type_category, "\n")
+    output(reflect<sl::file>.type_category, "\n")
     return 0
 }

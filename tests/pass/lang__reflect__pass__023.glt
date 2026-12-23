@@ -10,7 +10,7 @@ int add(int left, int right) {
 }
 
 struct Calculator {
-    int operation(int, int)*
+    int(int, int)* operation
 }
 
 int main() {

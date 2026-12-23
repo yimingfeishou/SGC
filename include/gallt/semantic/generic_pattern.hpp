@@ -60,7 +60,7 @@ namespace gallt {
                 const AST::Type& actual,
                 const auto& self) -> bool {
                 const bool pattern_free =
-                    pattern.kind == AST::TypeKind::Struct &&
+                    pattern.is_struct_or_union() &&
                     !pattern.generic_ref &&
                     is_free_identifier(pattern.struct_name, known_type);
                 if (!pattern_free &&
@@ -93,9 +93,9 @@ namespace gallt {
                         *actual.pointee_type, self);
                 }
 
-                if (pattern.kind == AST::TypeKind::Struct &&
+                if (pattern.is_struct_or_union() &&
                     pattern.generic_ref != nullptr) {
-                    if (actual.kind != AST::TypeKind::Struct ||
+                    if (!actual.is_struct_or_union() ||
                         actual.generic_ref == nullptr) {
                         return false;
                     }
@@ -227,8 +227,8 @@ namespace gallt {
                 return PatternOrder::Incomparable;
             }
 
-            if (first.kind == AST::TypeKind::Struct &&
-                second.kind == AST::TypeKind::Struct &&
+            if (first.is_struct_or_union() &&
+                second.is_struct_or_union() &&
                 (first.generic_ref != nullptr ||
                     second.generic_ref != nullptr)) {
                 if (first.generic_ref == nullptr ||
@@ -240,11 +240,11 @@ namespace gallt {
             }
 
             const bool first_free =
-                first.kind == AST::TypeKind::Struct &&
+                first.is_struct_or_union() &&
                 !first.generic_ref &&
                 is_free_identifier(first.struct_name, known_type);
             const bool second_free =
-                second.kind == AST::TypeKind::Struct &&
+                second.is_struct_or_union() &&
                 !second.generic_ref &&
                 is_free_identifier(second.struct_name, known_type);
             if (first_free && second_free) {
@@ -365,7 +365,7 @@ namespace gallt {
                 const auto& self) -> std::string {
                 const std::string qualifier =
                     type.is_const ? "C:" : "";
-                if (type.kind == AST::TypeKind::Struct) {
+                if (type.is_struct_or_union()) {
                     return qualifier + type.struct_name;
                 }
                 if (type.kind == AST::TypeKind::Pointer) {
@@ -399,6 +399,7 @@ namespace gallt {
                     type.is_const ? "C:" : "";
                 switch (type.kind) {
                 case AST::TypeKind::Struct:
+                case AST::TypeKind::Union:
                     if (!type.generic_ref &&
                         is_free_identifier(
                             type.struct_name, known_type)) {

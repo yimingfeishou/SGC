@@ -253,57 +253,8 @@ namespace gallt {
     }
 
     bool Lexer::validate_utf8() {
-        std::size_t pos = 0;
-
-        while (pos < source_.size()) {
-            unsigned char c = static_cast<unsigned char>(source_[pos]);
-
-            if (c <= 0x7F) {
-                pos++;
-                continue;
-            }
-
-            int expected_bytes = 0;
-            unsigned int codepoint = 0;
-            unsigned int minimum = 0;
-
-            if ((c & 0xE0) == 0xC0) {
-                expected_bytes = 2;
-                codepoint = c & 0x1Fu;
-                minimum = 0x80u;
-            } else if ((c & 0xF0) == 0xE0) {
-                expected_bytes = 3;
-                codepoint = c & 0x0Fu;
-                minimum = 0x800u;
-            } else if ((c & 0xF8) == 0xF0) {
-                expected_bytes = 4;
-                codepoint = c & 0x07u;
-                minimum = 0x10000u;
-            } else {
-                return false;
-            }
-
-            for (int i = 1; i < expected_bytes; i++) {
-                if (pos + i >= source_.size()) {
-                    return false;
-                }
-                unsigned char cont = static_cast<unsigned char>(source_[pos + i]);
-
-                if ((cont & 0xC0) != 0x80) {
-                    return false;
-                }
-
-                codepoint = (codepoint << 6) | (cont & 0x3Fu);
-            }
-
-            if (codepoint < minimum) { return false; }
-            if (codepoint > 0x10FFFFu) { return false; }
-            if (codepoint >= 0xD800u && codepoint <= 0xDFFFu) { return false; }
-
-            pos += expected_bytes;
-        }
-
-        return true;
+        return unicode_identifier::invalid_utf8_offset(source_) ==
+            std::string_view::npos;
     }
 
     void Lexer::skip_whitespace() {
@@ -573,6 +524,10 @@ namespace gallt {
                 break;
             }
 
+            if (c == '\n' || c == '\r') {
+                break;
+            }
+
             if (c == '\\') {
                 parse_escape_sequence();
             } else {
@@ -581,7 +536,8 @@ namespace gallt {
         }
 
         if (!is_closed) {
-            report_error(ErrorCode::UnclosedStringLiteral, "unclosed string literal");
+            report_error_at(start_loc, ErrorCode::UnclosedStringLiteral,
+                "unclosed string literal");
         }
 
         std::string_view lexeme = source_.substr(start_pos, position_ - start_pos);
@@ -605,11 +561,16 @@ namespace gallt {
                 break;
             }
 
+            if (peek() == '\n' || peek() == '\r') {
+                break;
+            }
+
             advance();
         }
 
         if (!is_closed) {
-            report_error(ErrorCode::UnclosedStringLiteral, "unclosed string literal");
+            report_error_at(start_loc, ErrorCode::UnclosedStringLiteral,
+                "unclosed string literal");
         }
 
         std::string_view lexeme = source_.substr(start_pos, position_ - start_pos);

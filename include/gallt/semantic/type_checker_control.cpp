@@ -66,22 +66,26 @@ namespace gallt {
         }
     }
 
-    void TypeChecker::check_if_statement(AST::IfStatement* if_stmt) {
-        if (if_stmt->condition) {
-            AST::Type cond_type = check_expression(if_stmt->condition.get());
-
-            if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                if (cond_type.kind == TypeKind::Reflect) {
-                    report_error(if_stmt->condition->location,
-                        ErrorCode::ReflectRuntimeContext,
-                        "reflect value cannot be used in a runtime context");
-                } else {
-                    report_error(if_stmt->condition->location,
-                        ErrorCode::ConditionNotBoolean,
-                        "if condition must be boolean type, got '" + cond_type.to_string() + "'");
-                }
-            }
+    void TypeChecker::check_condition_expression(
+        AST::Expression* condition, const char* statement_name) {
+        if (condition == nullptr) { return; }
+        const AST::Type condition_type = check_expression(condition);
+        if (condition_type.is_error() || is_bool_type(condition_type)) {
+            return;
         }
+        if (condition_type.kind == TypeKind::Reflect) {
+            report_error(condition->location, ErrorCode::ReflectRuntimeContext,
+                "reflect value cannot be used in a runtime context");
+            return;
+        }
+        report_error(condition->location, ErrorCode::ConditionNotBoolean,
+            std::string(statement_name) +
+                " condition must be boolean type, got '" +
+                condition_type.to_string() + "'");
+    }
+
+    void TypeChecker::check_if_statement(AST::IfStatement* if_stmt) {
+        check_condition_expression(if_stmt->condition.get(), "if");
 
         if (if_stmt->then_block) {
             check_statement(if_stmt->then_block.get());
@@ -99,21 +103,7 @@ namespace gallt {
             check_statement(for_stmt->init.get());
         }
 
-        if (for_stmt->condition) {
-            AST::Type cond_type = check_expression(for_stmt->condition.get());
-
-            if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                if (cond_type.kind == TypeKind::Reflect) {
-                    report_error(for_stmt->condition->location,
-                        ErrorCode::ReflectRuntimeContext,
-                        "reflect value cannot be used in a runtime context");
-                } else {
-                    report_error(for_stmt->condition->location,
-                        ErrorCode::ConditionNotBoolean,
-                        "for condition must be boolean type, got '" + cond_type.to_string() + "'");
-                }
-            }
-        }
+        check_condition_expression(for_stmt->condition.get(), "for");
 
         if (for_stmt->step) {
             check_expression(for_stmt->step.get());
@@ -130,21 +120,7 @@ namespace gallt {
     }
 
     void TypeChecker::check_while_statement(AST::WhileStatement* while_stmt) {
-        if (while_stmt->condition) {
-            AST::Type cond_type = check_expression(while_stmt->condition.get());
-
-            if (!cond_type.is_error() && !is_bool_type(cond_type)) {
-                if (cond_type.kind == TypeKind::Reflect) {
-                    report_error(while_stmt->condition->location,
-                        ErrorCode::ReflectRuntimeContext,
-                        "reflect value cannot be used in a runtime context");
-                } else {
-                    report_error(while_stmt->condition->location,
-                        ErrorCode::ConditionNotBoolean,
-                        "while condition must be boolean type, got '" + cond_type.to_string() + "'");
-                }
-            }
-        }
+        check_condition_expression(while_stmt->condition.get(), "while");
 
         loop_depth_++;
 
@@ -197,9 +173,6 @@ namespace gallt {
             return left.pointee_type->kind == TypeKind::Void ||
                 right.pointee_type->kind == TypeKind::Void ||
                 *left.pointee_type == *right.pointee_type;
-        }
-        if (left.kind == TypeKind::File && right.kind == TypeKind::File) {
-            return true;
         }
         if (left.kind == TypeKind::Function && right.kind == TypeKind::Function) {
             return function_signatures_match(left, right);
@@ -346,7 +319,8 @@ namespace gallt {
                 return;
             }
 
-            if (expected.kind == TypeKind::Struct && actual.kind == TypeKind::Struct &&
+            if (expected.is_struct_or_union() &&
+                actual.is_struct_or_union() &&
                 actual.struct_name == expected.struct_name) {
                 if (is_move_source(return_stmt->value.get())) {
                     if (!type_is_move_constructible(expected)) {
@@ -380,6 +354,75 @@ namespace gallt {
     }
 
     void TypeChecker::check_expression_statement(AST::ExpressionStatement* expr_stmt) {
+        if (expr_stmt->resolved_as_type) {
+            return;
+        }
+        if (expr_stmt->has_type_candidate) {
+            const StructDefinitionLookup lookup =
+                [this](const AST::Type& candidate)
+                    -> const AST::StructDefinition* {
+                return get_struct_definition(
+                    candidate.struct_name);
+            };
+            const FunctionTypeCandidateIssue issue =
+                function_type_candidate_issue(
+                    expr_stmt->type_candidate, lookup);
+            if (issue == FunctionTypeCandidateIssue::None) {
+                expr_stmt->expr.reset();
+                expr_stmt->has_type_candidate = false;
+                expr_stmt->prefer_type = false;
+                expr_stmt->resolved_as_type = true;
+                return;
+            }
+            if (expr_stmt->prefer_type &&
+                expr_stmt->expr == nullptr) {
+                ErrorCode code = ErrorCode::ExpressionSyntaxError;
+                std::string message =
+                    "invalid function type statement";
+                switch (issue) {
+                case FunctionTypeCandidateIssue::NotFunction:
+                    break;
+                case FunctionTypeCandidateIssue::
+                        OrdinaryFunctionReturn:
+                    message =
+                        "function cannot return an ordinary function type";
+                    break;
+                case FunctionTypeCandidateIssue::IncompleteReturn:
+                    message =
+                        "invalid return type in function type statement";
+                    break;
+                case FunctionTypeCandidateIssue::VoidParameter:
+                    code = ErrorCode::VoidParameter;
+                    message =
+                        "parameter cannot have void type";
+                    break;
+                case FunctionTypeCandidateIssue::
+                        OrdinaryFunctionParameter:
+                    message =
+                        "parameter cannot have ordinary function type";
+                    break;
+                case FunctionTypeCandidateIssue::
+                        IncompleteParameter:
+                    message =
+                        "incomplete parameter type in function type statement";
+                    break;
+                case FunctionTypeCandidateIssue::
+                        InvalidVariadicElement:
+                    message =
+                        "invalid variadic type in function type statement";
+                    break;
+                case FunctionTypeCandidateIssue::None:
+                    return;
+                }
+                report_error(expr_stmt->location, code,
+                    message);
+                return;
+            }
+            if (expr_stmt->expr != nullptr) {
+                expr_stmt->has_type_candidate = false;
+                expr_stmt->prefer_type = false;
+            }
+        }
         if (expr_stmt->expr) {
             auto* primary = dynamic_cast<AST::PrimaryExpression*>(expr_stmt->expr.get());
             if (primary != nullptr &&

@@ -2,8 +2,10 @@
 // expect output
 // true 42 []
 
+guide "file.glt"
+
 int main() {
-    file f = null
+    sl::file* f = null
     output(f == null)
     int value = 0
     input(&value)

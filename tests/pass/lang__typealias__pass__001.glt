@@ -2,9 +2,9 @@
 // expect output
 // 10 20 30
 
-typealias int = myint
-typealias const int = cint
-typealias int* = myintptr
+typealias myint = int
+typealias cint = const int
+typealias myintptr = int*
 
 int read(int* value) {
     return *value

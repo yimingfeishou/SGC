@@ -1,5 +1,5 @@
 // lang__namespace__error__003.glt
-// expect error ER 0093
+// expect error ER 0087
 
 namespace ns {
     int i = 1

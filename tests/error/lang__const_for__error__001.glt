@@ -1,5 +1,5 @@
 // lang__const_for__error__001.glt
-// expect error ER 0142
+// expect error ER 0136
 
 int main() {
     const for (int i = 0; i < 1; i++) {

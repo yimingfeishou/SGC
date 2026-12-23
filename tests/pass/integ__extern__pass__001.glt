@@ -1,0 +1,15 @@
+// integ__extern__pass__001.glt
+// expect output
+// add=5
+// variadic extern
+
+clib("gallt_abi_provider.lib")
+
+extern int add from gallt_abi_provider (int a, int b)
+extern int puts from libucrt (string text, ...)
+
+int main() {
+    output("add=", add(2, 3), "\n")
+    puts("variadic extern")
+    return 0
+}

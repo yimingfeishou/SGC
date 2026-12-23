@@ -5,34 +5,36 @@
 // [Hello Gallt][][] true 12 true 72 true 108 0 true
 // 4 88 true true true true true true true
 
+guide "file.glt"
+
 int main() {
-    file* missing = builtin::fileopen("./no_such_dir_xyz/no_such_file.txt", "r")
+    sl::file* missing = sl::fileopen("./no_such_dir_xyz/no_such_file.txt", "r")
     output(missing == null)
-    output(" ", builtin::filesize("./no_such_dir_xyz/no_such_file.txt"))
-    output(" ", builtin::fileexists("./no_such_dir_xyz/no_such_file.txt"))
-    output(" ", builtin::fileremove("./no_such_dir_xyz/no_such_file.txt"))
+    output(" ", sl::filesize("./no_such_dir_xyz/no_such_file.txt"))
+    output(" ", sl::fileexists("./no_such_dir_xyz/no_such_file.txt"))
+    output(" ", sl::fileremove("./no_such_dir_xyz/no_such_file.txt"))
 
-    file* fp = builtin::fileopen("./audit_io.txt", "wb")
+    sl::file* fp = sl::fileopen("./audit_io.txt", "wb")
     output("\n", fp != null)
-    output(" ", builtin::filewrite(fp, "Hello"), " ", builtin::filewriteline(fp, " Gallt"))
-    output(" ", builtin::filetell(fp))
-    output(" ", builtin::fileflush(fp), " ", builtin::fileclose(fp))
+    output(" ", sl::filewrite(fp, "Hello"), " ", sl::filewriteline(fp, " Gallt"))
+    output(" ", sl::filetell(fp))
+    output(" ", sl::fileflush(fp), " ", sl::fileclose(fp))
 
-    file* rp = builtin::fileopen("./audit_io.txt", "rb")
-    output("\n[", builtin::filereadline(rp), "][", builtin::filereadline(rp), "][", builtin::filereadline(rp), "]")
-    output(" ", builtin::fileeof(rp), " ", builtin::filetell(rp))
-    bool seeked = builtin::fileseek(rp, 0, 0)
-    output(" ", seeked, " ", builtin::filegetc(rp))
-    output(" ", builtin::fileseek(rp, -3, 2), " ", builtin::filegetc(rp), " ", builtin::fileerror(rp))
-    output(" ", builtin::fileclose(rp))
+    sl::file* rp = sl::fileopen("./audit_io.txt", "rb")
+    output("\n[", sl::filereadline(rp), "][", sl::filereadline(rp), "][", sl::filereadline(rp), "]")
+    output(" ", sl::fileeof(rp), " ", sl::filetell(rp))
+    bool seeked = sl::fileseek(rp, 0, 0)
+    output(" ", seeked, " ", sl::filegetc(rp))
+    output(" ", sl::fileseek(rp, -3, 2), " ", sl::filegetc(rp), " ", sl::fileerror(rp))
+    output(" ", sl::fileclose(rp))
 
-    file* bp = builtin::fileopen("./audit_io.bin", "wb")
+    sl::file* bp = sl::fileopen("./audit_io.bin", "wb")
     char data[4] = {'G', 'a', 'l', 't'}
-    output("\n", builtin::filewritebytes(bp, data, 4), " ", builtin::fileputc(bp, 'X'))
-    output(" ", builtin::fileclose(bp))
-    output(" ", builtin::filecopy("./audit_io.bin", "./audit_io2.bin"))
-    output(" ", builtin::filerename("./audit_io2.bin", "./audit_io3.bin"))
-    output(" ", builtin::fileexists("./audit_io3.bin"), " ", builtin::fileremove("./audit_io3.bin"))
-    output(" ", builtin::filemkdir("./audit_dir"), " ", builtin::fileremovedir("./audit_dir"))
+    output("\n", sl::filewritebytes(bp, data, 4), " ", sl::fileputc(bp, 'X'))
+    output(" ", sl::fileclose(bp))
+    output(" ", sl::filecopy("./audit_io.bin", "./audit_io2.bin"))
+    output(" ", sl::filerename("./audit_io2.bin", "./audit_io3.bin"))
+    output(" ", sl::fileexists("./audit_io3.bin"), " ", sl::fileremove("./audit_io3.bin"))
+    output(" ", sl::filemakedir("./audit_dir"), " ", sl::fileremovedir("./audit_dir"))
     return 0
 }

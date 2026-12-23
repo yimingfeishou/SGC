@@ -1,0 +1,38 @@
+// lang__emit_generic__pass__012.glt
+// expect output
+// generated-scoped
+
+guide "sl.glt"
+
+generic local_helper_generic<T> {
+    string label() {
+        return "global"
+    }
+}
+
+namespace scoped {
+    generic local_helper_generic<T> {
+        string label() {
+            return "generated-scoped"
+        }
+    }
+
+    generic factory_generic<T> {
+        emit {
+            generic generated_helper_generic<T> {
+                string label() {
+                    return local_helper_generic<T>.label()
+                }
+            }
+
+            string wrapped() {
+                return generated_helper_generic<T>.label()
+            }
+        }
+    }
+}
+
+int main() {
+    output(scoped::factory_generic<int>.wrapped(), "\n")
+    return 0
+}

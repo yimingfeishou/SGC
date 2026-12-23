@@ -1,3 +1,23 @@
+static int64_t gallt_string_safe_length(const gallt_string* s) {
+    if (s == NULL || s->length < 0) { return 0; }
+    return s->length;
+}
+
+static const char* gallt_string_safe_data(const gallt_string* s) {
+    if (s == NULL) { return ""; }
+    return gallt_string_data_ptr(s);
+}
+
+static char* gallt_string_mutable_data(gallt_string* s) {
+    if (s == NULL) { return NULL; }
+    return s->length <= 15 ? s->data.bytes : s->data.heap;
+}
+
+static int gallt_string_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' ||
+        c == '\v' || c == '\f';
+}
+
 int32_t gallt_string_length(const gallt_string* s) {
     return (int32_t)gallt_string_safe_length(s);
 }
@@ -282,8 +302,4 @@ void gallt_string_read(gallt_string* out) {
 
 void gallt_string_write(const gallt_string* s) {
     gallt_output_string(s);
-}
-
-int32_t gallt_string_write_file(void* handle, const gallt_string* s) {
-    return gallt_file_write(handle, s);
 }

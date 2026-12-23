@@ -1,0 +1,12 @@
+// lang__short_circuit__error__001.glt
+// expect error ER 0145
+
+int bump() {
+    return 1
+}
+
+const bool bad = true && bump()
+
+int main() {
+    return 0
+}

@@ -1,0 +1,16 @@
+// integ__abi__pass__002.glt
+// expect output
+// ok
+
+extern string getenv from libucrt (string name)
+
+int main() {
+    string direct = getenv("PATH")
+    if (builtin::strlen(direct) == 0) { return 1 }
+    string(string)* function = &getenv
+    string indirect = function("PATH")
+    if (builtin::strlen(indirect) == 0) { return 2 }
+    if (builtin::strcompare(direct, indirect) != 0) { return 3 }
+    output("ok\n")
+    return 0
+}

@@ -18,7 +18,6 @@ set(SGC_RUNTIME_DIR   "${SGC_INCLUDE_DIR}/gallt/runtime")
 set(SGC_RUNTIME_SOURCE "${SGC_RUNTIME_DIR}/gallt_runtime.c")
 set(SGC_RUNTIME_FRAGMENTS
     "${SGC_RUNTIME_DIR}/grt_core.c"
-    "${SGC_RUNTIME_DIR}/grt_file.c"
     "${SGC_RUNTIME_DIR}/grt_string.c"
 )
 set(SGC_RUNTIME_OUTPUT_DIR "${SGC_ROOT}/runtime")
@@ -78,6 +77,7 @@ endif()
 set(SGC_SOURCES
     SGC.cpp
     include/gallt/codegen/codegen.cpp
+    include/gallt/codegen/codegen_abi.cpp
     include/gallt/codegen/codegen_constant.cpp
     include/gallt/codegen/codegen_aggregate.cpp
     include/gallt/codegen/codegen_expression.cpp
@@ -89,6 +89,7 @@ set(SGC_SOURCES
     include/gallt/common/unicode_identifier.cpp
     include/gallt/driver/command_line.cpp
     include/gallt/driver/compiler.cpp
+    include/gallt/driver/export_manifest.cpp
     include/gallt/lexer/lexer.cpp
     include/gallt/pal/platform_paths.cpp
     include/gallt/pal/platform_windows.cpp

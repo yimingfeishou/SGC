@@ -1,7 +1,7 @@
 // lang__if__error__017.glt
 // expect error ER 0017
 
-@cond VALUE = 1
+@set VALUE = 1
 
 @if (VALUE == 1)
 int choose() {

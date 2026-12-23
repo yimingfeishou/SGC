@@ -1,5 +1,5 @@
 // lang__size__error__005.glt
-// expect error ER 0104
+// expect error ER 0098
 
 generic Sized<T, int N> {
     int probe() {

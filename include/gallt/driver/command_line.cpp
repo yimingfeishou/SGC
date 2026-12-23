@@ -261,6 +261,22 @@ namespace {
                 }
 
                 out.max_error_count = parsed;
+            } else if (arg == L"--export-list") {
+                std::string* v = require_value(L"--export-list");
+                if (!v) { return false; }
+
+                ++out.export_list_count;
+                if (!out.export_list.has_value()) {
+                    out.export_list = *v;
+                }
+            } else if (arg == L"--export-file") {
+                std::string* v = require_value(L"--export-file");
+                if (!v) { return false; }
+
+                ++out.export_file_count;
+                if (!out.export_file.has_value()) {
+                    out.export_file = *v;
+                }
             } else if (arg == L"--linker") {
                 std::string* v = require_value(L"--linker");
                 if (!v) { return false; }
@@ -347,6 +363,10 @@ namespace {
             "--linker static\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--instantiation-depth <n>\n"
+            "  sgc -c -i \"file.glt\" -o \"library.dll\" "
+            "--export-list \"sym1, sym2\"\n"
+            "  sgc -c -i \"file.glt\" -o \"library.lib\" "
+            "--export-file \"exports.txt\"\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" "
             "--constexpr-depth <n>\n"
             "  sgc -c -i \"file.glt\" -o \"program.exe\" "
@@ -363,7 +383,9 @@ namespace {
             "  --help, -h                    display help text\n"
             "  --version, -V                 display version text\n"
             "  --license                     display license text\n"
-            "  --quiet, -q                   suppress the startup version information\n"
+            "  --quiet, -q                   suppress the banner and compiling,\n"
+            "                                checking and linking progress;\n"
+            "                                keep success and error messages\n"
             "  --compile, -c                 compile a Gallt source file\n"
             "  --input, -i <path>            input Gallt source file\n"
             "  --output, -o <path>           output file\n"
@@ -381,16 +403,20 @@ namespace {
             "  --debug, -d                   enable debug mode\n"
             "  --release, -r                 enable release mode\n"
             "  --runtime-link, -l <mode>     Gallt runtime linking mode:\n"
-            "                                static, dynamic (default) or none;\n"
-            "                                none also makes non-export functions\n"
-            "                                internal\n"
+            "                                static, dynamic (default) or none\n"
             "  --check-only                  run frontend, semantic checks and code\n"
             "                                generation without writing files or\n"
             "                                invoking Clang\n"
-            "  --gallt-abi, -G               call extern declarations with the native\n"
-            "                                Gallt ABI (use when importing a library\n"
-            "                                produced by sgc; C libraries need the\n"
-            "                                default C ABI)\n"
+            "  --gallt-abi, -G               use the native Gallt ABI for functions and\n"
+            "                                non-variadic extern declarations (C\n"
+            "                                libraries need the\n"
+            "                                default platform C ABI)\n"
+            "  --export-list <symbols>       comma-separated final symbols to export;\n"
+            "                                all listed symbols are visible;\n"
+            "                                cannot be combined with --export-file\n"
+            "  --export-file <path>          read final symbols and visible/hidden/internal\n"
+            "                                sections from a file; cannot be combined\n"
+            "                                with --export-list\n"
             "  --stack <bytes>               main-thread stack reserve size in bytes\n"
             "                                (non-zero positive integer; zero or\n"
             "                                negative values are silently ignored)\n"

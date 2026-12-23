@@ -1,7 +1,9 @@
 // lang__string__error__002.glt
-// expect error ER 0055
+// expect error ER 0012
+
+guide "file.glt"
 
 int main() {
-    file* fp = builtin::fileopen(7, "r")
+    sl::file* fp = sl::fileopen(7, "r")
     return 0
 }

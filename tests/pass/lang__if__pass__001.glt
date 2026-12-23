@@ -2,7 +2,7 @@
 // expect output
 // 5.0
 
-@cond USE_MATH = 1
+@set USE_MATH = 1
 
 @if (USE_MATH == 1) {
 guide "../support/lib/mathlib.glt"

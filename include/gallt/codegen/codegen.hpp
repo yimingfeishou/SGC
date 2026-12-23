@@ -1,7 +1,10 @@
 #ifndef GALLT_CODEGEN_CODEGEN_HPP
 #define GALLT_CODEGEN_CODEGEN_HPP
+#include "codegen_abi.hpp"
+#include "export_policy.hpp"
 #include "../common/diagnostics.hpp"
 #include "../parser/ast.hpp"
+#include "../parser/type_layout.hpp"
 #include <string>
 #include <deque>
 #include <unordered_map>
@@ -26,7 +29,10 @@ namespace gallt {
             int debug_symbols_level = 0,
             bool emit_entry_point = true,
             bool runtime_none = false,
-            bool gallt_abi = false);
+            bool gallt_abi = false,
+            const std::unordered_map<const AST::PostfixExpression*,
+                const AST::Initializer*>* constexpr_initializers = nullptr,
+            const ExportPolicy* export_policy = nullptr);
 
         bool generate();
 
@@ -34,8 +40,12 @@ namespace gallt {
 
         const std::vector<std::string>& link_libraries() const { return link_libraries_; }
 
-        const std::vector<std::string>& exported_functions() const {
-            return exported_functions_;
+        const std::vector<std::string>& visible_export_symbols() const {
+            return visible_export_symbols_;
+        }
+
+        const std::vector<ExportValidationError>& export_validation_errors() const {
+            return export_validation_errors_;
         }
 
     private:
@@ -53,6 +63,14 @@ namespace gallt {
         bool emit_entry_point_ = true;
         bool runtime_none_ = false;
         bool gallt_abi_ = false;
+        const ExportPolicy* export_policy_ = nullptr;
+        TargetAbiKind target_abi_ = TargetAbiKind::WindowsX64;
+        FunctionAbiPlan current_function_plan_;
+        std::vector<AbiThunkRequest> abi_thunks_;
+        std::unordered_map<std::string, std::string> abi_thunk_symbols_;
+        unsigned abi_thunk_counter_ = 0;
+        const std::unordered_map<const AST::PostfixExpression*,
+            const AST::Initializer*>* constexpr_initializers_ = nullptr;
         bool debug_location_valid_ = false;
         SourceLocation debug_location_;
         unsigned debug_next_id_ = 5;
@@ -120,6 +138,13 @@ namespace gallt {
         std::unordered_map<std::string, AST::FunctionDefinition*> function_by_name_;
         std::unordered_map<std::string, AST::ExternDeclaration*> extern_by_name_;
         std::vector<std::string> exported_functions_;
+        std::vector<std::string> visible_export_symbols_;
+        std::vector<ExportValidationError> export_validation_errors_;
+        struct DefinedFunctionInfo {
+            bool externalizable = true;
+            bool required = false;
+        };
+        std::unordered_map<std::string, DefinedFunctionInfo> defined_functions_;
         struct StringLiteralConstant {
             std::string bytes;
             std::string llvm_name;
@@ -136,11 +161,10 @@ namespace gallt {
         std::unordered_set<std::string> emitted_labels_;
         bool current_block_terminated_ = true;
 
-        static bool returns_via_sret(const AST::Type& type) {
-            return type.kind == AST::TypeKind::Struct;
-        }
+        bool struct_requires_indirect_abi(const AST::Type& type) const;
+        bool returns_via_sret(const AST::Type& type) const;
         std::string current_sret_pointer_;
-        std::string pending_sret_destination_;
+        std::vector<std::string> pending_sret_destinations_;
 
         std::vector<std::string> hoisted_allocas_;
         std::size_t hoist_insert_index_ = 0;
@@ -151,7 +175,7 @@ namespace gallt {
         void flush_hoisted_allocas();
         void emit_line(const std::string& line);
         void start_block(const std::string& label);
-        std::string llvm_type(const AST::Type& type);
+        std::string llvm_type(const AST::Type& type) const;
         std::string struct_type_name(const std::string& name) const;
         std::string struct_type_name(const AST::StructDefinition* def) const;
         const AST::StructDefinition* lookup_struct_definition(
@@ -200,20 +224,75 @@ namespace gallt {
         void emit_initializer_to_address(AST::VariableDeclaration* decl,
             const std::string& address);
         std::string function_llvm_name_for_source(std::string_view name) const;
+        std::string source_function_symbol_name(std::string_view name) const;
         std::string source_function_symbol(const std::string& name) const;
+        std::string export_bridge_symbol_name(std::string_view name) const;
+        std::string export_callback_symbol_name(std::string_view name,
+            const AST::Type& return_type,
+            const std::vector<AST::Type>& parameters) const;
+        bool export_wrapper_is_external(std::string_view name) const;
+        std::string export_function_address_symbol(
+            const AST::FunctionDefinition* function) const;
         bool is_exported_function(const std::string& name) const;
+        std::string function_linkage(const std::string& symbol,
+            bool externalizable, bool required);
+        void validate_export_policy();
+        AbiConvention function_pointer_convention() const {
+            return gallt_abi_ ? AbiConvention::GalltNative
+                              : AbiConvention::PlatformC;
+        }
+        AbiBoundaryKind function_pointer_boundary() const {
+            return AbiBoundaryKind::Internal;
+        }
+        AbiConvention function_definition_convention() const {
+            return function_pointer_convention();
+        }
+        AbiBoundaryKind function_definition_boundary(
+            const AST::FunctionDefinition*) const {
+            return AbiBoundaryKind::Internal;
+        }
+        AbiConvention extern_call_convention(
+            const AST::ExternDeclaration* external) const {
+            return gallt_abi_ && !external->c_variadic
+                ? AbiConvention::GalltNative
+                : AbiConvention::PlatformC;
+        }
+        AbiBoundaryKind extern_call_boundary() const {
+            return AbiBoundaryKind::ExternC;
+        }
+        bool function_has_pack_parameter(
+            const AST::FunctionDefinition* function) const {
+            return function != nullptr && function->is_variadic &&
+                !function->parameters.empty() &&
+                function->param_names.size() == function->parameters.size() &&
+                !function->param_names.back().empty();
+        }
         std::string module_local_prefix() const {
             return runtime_none_ ? std::string("internal ") : std::string();
         }
         std::string function_reference(const std::string& name);
         std::string function_reference_for(const AST::PrimaryExpression* callee);
+        std::string function_address_reference_for(
+            const AST::PrimaryExpression* callee);
+        std::string function_address_reference(const std::string& name);
+        void declare_weak_export_callback(const std::string& symbol);
+        std::string select_export_callback_address(
+            const AST::ExternDeclaration* external,
+            const std::string& fallback);
+        void emit_extern_string_return_cleanup(
+            const AST::ExternDeclaration* external,
+            const std::string& returned_pointer,
+            AbiTransferKind transfer);
         const AST::FunctionDefinition* function_for_reference(
             const std::string& reference) const;
         std::string extern_ir_symbol(const AST::ExternDeclaration* ext) const;
         mutable std::unordered_map<const AST::ExternDeclaration*, std::string> extern_ir_symbols_;
         mutable std::unordered_set<std::string> declared_extern_symbols_;
-        bool function_is_extern(const std::string& name);
+        std::unordered_set<std::string> declared_weak_export_callbacks_;
         std::string string_cstr_pointer(const std::string& value);
+        std::string owned_c_string_pointer(const std::string& value);
+        std::string c_string_to_gallt_string(
+            const std::string& value, const char* hint);
 
         void emit_function(AST::FunctionDefinition* func);
         AST::FunctionDefinition* current_function_ = nullptr;
@@ -221,6 +300,7 @@ namespace gallt {
         std::vector<std::size_t> break_cleanup_depths_;
         std::vector<std::string> continue_labels_;
         std::vector<std::size_t> continue_cleanup_depths_;
+        std::vector<bool> continue_reachability_;
         struct SwitchContext {
             std::string end_label;
             std::vector<std::string> clause_labels;
@@ -241,8 +321,18 @@ namespace gallt {
             const AST::Type& type, std::string& out, bool include_type = true);
         bool build_constant_scalar(const AST::Expression* expr,
             const AST::Type& type, std::string& out);
+        bool evaluate_scalar_constant(const AST::Expression* expr,
+            const AST::Type& type, ConstantNumeric& out,
+            bool resolve_layout);
         bool emit_constant_storage_initializer(const AST::Initializer* init,
-            const AST::Type& type, const std::string& address);
+            const AST::Type& type, const std::string& address,
+            bool zero_initialize_unprovided = true);
+        const AST::Initializer* struct_member_initializer(
+            const AST::ArrayInitializer* init,
+            const AST::StructDefinition* definition,
+            std::size_t index) const;
+        std::size_t initializer_element_count(const AST::Type& type,
+            const AST::ArrayInitializer* init) const;
         void emit_constant_aggregate_globals();
         void emit_expression_statement(AST::ExpressionStatement* stmt);
 
@@ -255,8 +345,6 @@ namespace gallt {
         void pop_scope();
         void register_string_cleanup(const std::string& address, const AST::Type& type);
         void emit_destroy_string_at(const AST::Type& type, const std::string& address);
-        void emit_initialize_string_members(const AST::Type& type,
-            const std::string& address);
         void destroy_active_cleanup_scopes(std::size_t until_depth);
         void discard_current_cleanup_scope();
 
@@ -275,7 +363,15 @@ namespace gallt {
             ResourceOwnership ownership = ResourceOwnership::None;
             bool value_is_pointer_value = false;
         };
+        struct UnionInitialization {
+            bool valid = false;
+            const AST::StructDefinition::Member* member = nullptr;
+            const AST::Initializer* initializer = nullptr;
+            bool zero_initialize = false;
+        };
 
+        bool materialize_constexpr_aggregate(const AST::Initializer* init,
+            const AST::Type& type, ExprValue& out);
         ExprValue gen_expr(AST::Expression* expr);
         struct VariadicPackLocal {
             std::string name;
@@ -299,7 +395,8 @@ namespace gallt {
         ExprValue gen_pack_subscript(AST::PostfixExpression* expr,
             const VariadicPackLocal& pack);
         bool gen_variadic_call_arguments(std::vector<AST::Expression*>& all_args,
-            const std::vector<AST::Type>& params, std::vector<std::string>& ir_args,
+            const AST::Type& element, std::size_t fixed,
+            std::vector<std::string>& ir_args,
             std::vector<std::string>& ir_arg_types, std::vector<std::string>& owned_args,
             std::string& heap_storage);
         void store_pack_element(const AST::Type& element, const std::string& slot,
@@ -323,22 +420,84 @@ namespace gallt {
         void emit_string_assign(const std::string& dest_address, const ExprValue& source);
         void emit_struct_brace_initialization(const std::string& address,
             const AST::Type& struct_type, AST::ArrayInitializer* init);
+        UnionInitialization union_initialization(
+            const AST::StructDefinition* definition,
+            const AST::ArrayInitializer* init, bool zero_if_empty) const;
+        bool struct_member_needs_default_initialization(
+            const AST::StructDefinition::Member& member);
+        bool emit_struct_member_initialization(
+            const AST::StructDefinition::Member& member,
+            const std::string& field_address,
+            bool fallback_after_declared_initializer);
         void emit_constructor_member_defaults(const std::string& address,
             const AST::StructDefinition* def);
+        void emit_initialize_string_members(const AST::Type& type,
+            const std::string& address);
         void emit_array_brace_initialization(const std::string& address,
             const AST::Type& array_type, AST::ArrayInitializer* init);
-        void emit_aggregate_assign(const std::string& dest_address,
+        std::string emit_aggregate_assign(const std::string& dest_address,
             const AST::Type& dest_type, ExprValue& source, bool is_assignment = false,
             bool prefer_move = false);
-        static bool aggregate_parameter_uses_pointer(const AST::Type& type);
-        std::string parameter_ir_type(const AST::Type& type);
+        bool aggregate_parameter_uses_pointer(const AST::Type& type) const;
+        std::string abi_physical_ir_type(
+            const AbiPhysicalType& type) const;
+        std::string abi_piece_ir_type(const AbiPiece& piece) const;
+        std::string abi_attribute_text(AbiValueAttribute attribute) const;
+        std::string abi_sret_attribute(const AbiReturnPlan& plan) const;
+        std::string abi_byval_type(const AbiParamPlan& plan) const;
+        FunctionAbiPlan plan_function_abi(AbiConvention convention,
+            AbiBoundaryKind boundary,
+            const AST::Type& return_type,
+            const std::vector<AST::Type>& parameters,
+            bool c_variadic = false) const;
+        FunctionAbiPlan function_definition_plan(
+            const AST::FunctionDefinition* function) const;
+        bool abi_plans_compatible(const FunctionAbiPlan& left,
+            const FunctionAbiPlan& right) const;
+        std::string abi_return_llvm_type(const AbiReturnPlan& plan) const;
+        std::string abi_parameter_signature(const AbiParamPlan& plan,
+            const std::string& name) const;
+        std::vector<std::string> abi_parameter_ir_types(
+            const FunctionAbiPlan& plan) const;
+        std::string abi_source_address(const AST::Type& type,
+            ExprValue& value, const char* hint);
+        std::string pack_abi_piece(const std::string& source_address,
+            const AbiPiece& piece);
+        void unpack_abi_piece(const std::string& destination_address,
+            const AbiPiece& piece, const std::string& incoming);
+        void zero_abi_storage(const std::string& address, std::size_t size);
+        std::string abi_unpack_return_object(
+            const AST::Type& type, const AbiReturnPlan& plan,
+            const std::string& incoming, const char* hint);
+        std::string abi_pack_aggregate_return(
+            const AbiReturnPlan& plan, const std::string& object_address,
+            const char* hint);
+        std::string ensure_abi_thunk(const std::string& target,
+            const AST::Type& return_type,
+            const std::vector<AST::Type>& parameters,
+            AbiConvention outer_convention,
+            AbiBoundaryKind outer_boundary,
+            AbiConvention target_convention,
+            AbiBoundaryKind target_boundary,
+            bool variadic = false, bool c_variadic = false);
+        void emit_abi_adaptor(const FunctionAbiPlan& outer_plan,
+            const FunctionAbiPlan& target_plan,
+            const std::string& outer_symbol,
+            const std::string& symbol_name,
+            const std::string& target_symbol,
+            bool externalizable,
+            bool force_external,
+            const AST::Type& return_type,
+            const std::vector<AST::Type>& parameters,
+            bool variadic);
+        void emit_abi_thunks();
         std::string aggregate_argument_pointer(const AST::Type& type, ExprValue& value);
         void emit_memberwise_copy(const AST::Type& type, const std::string& dst,
             const std::string& src, bool is_assignment);
         void emit_memberwise_move(const AST::Type& type, const std::string& dst,
             const std::string& src, bool is_assignment);
         void emit_deep_copy(const AST::Type& type, const std::string& dst,
-            const std::string& src);
+            const std::string& src, bool root = true);
         void emit_shallow_copy(const AST::Type& type, const std::string& dst,
             const std::string& src);
         bool type_is_copyable(const AST::Type& type) const;
@@ -347,9 +506,13 @@ namespace gallt {
         bool type_is_move_assignable(const AST::Type& type) const;
         bool type_is_trivial(const AST::Type& type) const;
         bool type_has_observable_transfer(const AST::Type& type) const;
+        bool type_has_nontrivial_transfer(const AST::Type& type) const;
         bool type_contains_pointer(const AST::Type& type) const;
         std::string operand_address(AST::Expression* expr, AST::Type* out_type = nullptr);
         bool materialize_value_view(ExprValue& value, const char* hint);
+        std::string aggregate_value(ExprValue& value);
+        ExprValue gen_aggregate_argument_source(
+            AST::Expression* expr, const AST::Type& want);
         bool type_needs_cleanup(const AST::Type& type);
         std::string transfer_parameter_object(const AST::Type& type,
             ExprValue& value, bool move);
@@ -358,6 +521,11 @@ namespace gallt {
             bool& explicit_move, bool& explicit_copy);
         std::string aggregate_call_argument(const AST::Type& want, ExprValue& value,
             bool move);
+        bool append_call_argument(const AbiParamPlan& parameter,
+            const AST::Type& want, AST::Expression* argument,
+            bool direct_c_extern,
+            std::vector<std::string>& rendered_args,
+            std::vector<std::string>& owned_args);
         void collect_constructor_defaults(const std::string& ctor_name,
             std::vector<AST::Expression*>& args);
         int default_constructor_index(const AST::StructDefinition* def);
@@ -366,13 +534,18 @@ namespace gallt {
         void emit_explicit_constructor_call(const std::string& address,
             const std::string& ctor_name,
             std::vector<AST::Expression*>& arguments, SourceLocation loc);
+        bool emit_constructor_call(const std::string& address,
+            const std::string& ctor_name,
+            const AST::FunctionDefinition* ctor_def,
+            std::vector<AST::Expression*> arguments);
         AST::FunctionDefinition* constructor_function_for(
             const AST::StructDefinition* def,
             const std::vector<AST::Type>& user_parameters) const;
         void emit_struct_return(AST::Expression* expr, const AST::Type& type,
             const std::string& sret);
-        bool is_struct_returning_call(AST::Expression* expr) const;
+        bool is_sret_returning_call(AST::Expression* expr) const;
         bool deep_copyable_pointee(const AST::Type& pointer_type) const;
+        bool type_is_implementation_trivial(const AST::Type& type) const;
 
         std::string convert_value(const std::string& value, const AST::Type& from, const AST::Type& to);
         std::string truth_condition(const std::string& value, const AST::Type& type);
@@ -384,8 +557,9 @@ namespace gallt {
         void emit_input_call(AST::PostfixExpression* call, ExprValue& result);
         void emit_free_call(AST::PostfixExpression* call);
         ExprValue emit_size_align_call(AST::PostfixExpression* call, bool is_size);
-        ExprValue emit_file_builtin_call(AST::PostfixExpression* call,
-            const std::string& name);
+        std::vector<ExprValue> generate_builtin_arguments(
+            AST::PostfixExpression* call, const std::string& name);
+        void destroy_builtin_temporaries(const std::vector<ExprValue>& arguments);
         ExprValue emit_string_builtin_call(AST::PostfixExpression* call,
             const std::string& name);
         std::string builtin_function_reference(const std::string& name);
@@ -393,6 +567,12 @@ namespace gallt {
 
         std::size_t type_size(const AST::Type& type) const;
         std::size_t type_align(const AST::Type& type) const;
+        type_layout::StructDefinitionLookup struct_definition_lookup() const;
+        bool storage_layout_of(const AST::Type& type,
+            std::size_t& size, std::size_t& align) const;
+        bool union_storage_layout(
+            const AST::StructDefinition* definition,
+            type_layout::UnionStorageLayout& layout) const;
     };
 
 }

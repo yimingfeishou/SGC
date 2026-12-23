@@ -1,0 +1,27 @@
+// lang__const__pass__053.glt
+// expect output
+// 1 7 8 11
+
+struct Point {
+    int x
+    int y
+}
+
+Point make_point(int x, int y) const {
+    Point result = {x, y}
+    return result
+}
+
+int sum_point(Point value) {
+    return value.x + value.y
+}
+
+int main() {
+    int member = make_point(1, 2).x
+    Point assigned = {0, 0}
+    assigned = make_point(3, 4)
+    int argument = sum_point(make_point(5, 6))
+
+    output(member, " ", assigned.x + assigned.y, " ", assigned.y + assigned.x + 1, " ", argument)
+    return 0
+}

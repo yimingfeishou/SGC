@@ -1,0 +1,13 @@
+// lang__generics__error__093.glt
+// expect error ER 0096
+
+generic Bad<T> {
+    bool value() {
+        return T.is_same<>
+    }
+}
+
+int main() {
+    output(Bad<int>.value())
+    return 0
+}

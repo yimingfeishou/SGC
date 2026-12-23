@@ -25,7 +25,7 @@ access namespace outer
 int main() {
     int total = outer::add(base, outer::inner::value)
     output(total)
-    int pick(int)* = &ops::twice
+    int(int)* pick = &ops::twice
     output(pick(4))
     return 0
 }

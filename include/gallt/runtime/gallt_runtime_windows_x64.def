@@ -12,27 +12,6 @@ EXPORTS
     gallt_erroutput_string
     gallt_erroutput_u32
     gallt_erroutput_u64
-    gallt_file_close
-    gallt_file_copy
-    gallt_file_eof
-    gallt_file_error
-    gallt_file_exists
-    gallt_file_flush
-    gallt_file_getc
-    gallt_file_mkdir
-    gallt_file_open
-    gallt_file_putc
-    gallt_file_read
-    gallt_file_readline
-    gallt_file_remove
-    gallt_file_removedir
-    gallt_file_rename
-    gallt_file_seek
-    gallt_file_size
-    gallt_file_tell
-    gallt_file_write
-    gallt_file_write_bytes
-    gallt_file_writeline
     gallt_free_ptr
     gallt_input_bool
     gallt_input_char
@@ -65,6 +44,7 @@ EXPORTS
     gallt_string_find
     gallt_string_from_bool
     gallt_string_from_char
+    gallt_string_from_cstr
     gallt_string_from_f32
     gallt_string_from_f64
     gallt_string_from_i32
@@ -84,4 +64,3 @@ EXPORTS
     gallt_string_trim
     gallt_string_upper
     gallt_string_write
-    gallt_string_write_file

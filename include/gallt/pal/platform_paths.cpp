@@ -163,41 +163,9 @@ namespace pal {
         return fs::is_directory(fs::path(to_wide(path)), ec) && !ec;
     }
 
-    long long file_size(const std::string& path) {
-        std::error_code ec;
-        std::uintmax_t size = fs::file_size(fs::path(to_wide(path)), ec);
-        if (ec) { return -1; }
-        return static_cast<long long>(size);
-    }
-
     bool remove_file(const std::string& path) {
         std::error_code ec;
         return fs::remove(fs::path(to_wide(path)), ec) && !ec;
-    }
-
-    bool rename_file(const std::string& from, const std::string& to) {
-        std::error_code ec;
-        fs::rename(fs::path(to_wide(from)), fs::path(to_wide(to)), ec);
-        return !ec;
-    }
-
-    bool copy_file(const std::string& from, const std::string& to) {
-        std::error_code ec;
-        fs::copy_file(fs::path(to_wide(from)), fs::path(to_wide(to)),
-            fs::copy_options::overwrite_existing, ec);
-        return !ec;
-    }
-
-    bool create_directory(const std::string& path) {
-        std::error_code ec;
-        fs::create_directory(fs::path(to_wide(path)), ec);
-        return !ec;
-    }
-
-    bool remove_directory(const std::string& path) {
-        std::error_code ec;
-        fs::remove(fs::path(to_wide(path)), ec);
-        return !ec;
     }
 
 }

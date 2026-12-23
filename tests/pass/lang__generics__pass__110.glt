@@ -2,7 +2,9 @@
 // expect output
 // 1 2 3
 
-generic FileTag<T: file> {
+guide "file.glt"
+
+generic FileTag<T: struct> {
     int tag() {
         return 1
     }
@@ -21,7 +23,7 @@ generic ReflectTag<T> {
 }
 
 int main() {
-    output(FileTag<file>.tag(), " ")
+    output(FileTag<sl::file>.tag(), " ")
     output(AnyTag<int>.tag(), " ")
     output(ReflectTag<reflect>.tag())
     return 0

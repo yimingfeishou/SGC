@@ -1,9 +1,9 @@
 // lang__if__error__014.glt
-// expect error ER 0142
+// expect error ER 0136
 
 generic Bad<T> {
     emit {
-        @cond BRANCH = 1
+        @set BRANCH = 1
         @if (BRANCH == 1) {
             T selected() {
                 return 1

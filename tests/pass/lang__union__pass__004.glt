@@ -1,0 +1,26 @@
+// lang__union__pass__004.glt
+// expect output
+// 0 0 5 1 1
+
+union GlobalValue {
+    int integer
+    luint wide
+}
+
+GlobalValue zero_value
+const GlobalValue const_zero_value
+GlobalValue initialized = {5}
+
+int main() {
+    output(zero_value.integer, " ", const_zero_value.integer, " ")
+    output(initialized.integer, " ")
+
+    GlobalValue source = {1}
+    GlobalValue target = {2}
+    target = source
+    output(target.integer, " ")
+
+    GlobalValue moved = move(source)
+    output(moved.integer)
+    return 0
+}

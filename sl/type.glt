@@ -1,0 +1,28 @@
+// type.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the sl namespace
+// Copyright (c) Yimingfeishou
+// This module provides some common unified standardized type aliases.
+
+@if (!is_defined("__TYPE_GLT"))
+@set __TYPE_GLT
+
+guide "sl.glt"
+
+addition namespace sl {
+    typealias int32 = int
+    typealias uint32 = uint
+    typealias int64 = lint
+    typealias uint64 = luint
+    typealias int16 = sint
+    typealias uint16 = suint
+    typealias int8 = char
+    typealias uint8 = uchar
+    typealias float32 = float
+    typealias float64 = double
+
+// Ends the standard library namespace additions.
+}
+
+@endif

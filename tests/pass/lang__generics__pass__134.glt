@@ -1,0 +1,34 @@
+// lang__generics__pass__134.glt
+// expect output
+// false false false false true true
+
+generic Probe<T, U> {
+    bool mismatch_before_invalid() {
+        return T.is_same<U, MissingType>
+    }
+
+    bool convertible_before_invalid() {
+        return T.is_convertible<U, MissingType>
+    }
+
+    bool match_then_invalid() {
+        return T.is_same<int, 5>
+    }
+
+    bool invalid_only() {
+        return T.is_same<5>
+    }
+
+    bool valid_same() {
+        return T.is_same<int, int>
+    }
+
+    bool valid_convertible() {
+        return T.is_convertible<U, int>
+    }
+}
+
+int main() {
+    output(Probe<int, float>.mismatch_before_invalid(), " ", Probe<int, float>.convertible_before_invalid(), " ", Probe<int, int>.match_then_invalid(), " ", Probe<int, int>.invalid_only(), " ", Probe<int, int>.valid_same(), " ", Probe<int, double>.valid_convertible())
+    return 0
+}

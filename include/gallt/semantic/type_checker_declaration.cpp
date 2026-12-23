@@ -22,6 +22,10 @@ namespace gallt {
                 ErrorCode::ReflectRuntimeContext,
                 "reflect value cannot be used in a runtime context");
         }
+        if (node->return_type.is_non_object_function_type()) {
+            report_error(node->location, ErrorCode::ExpressionSyntaxError,
+                "extern function cannot return an ordinary function type");
+        }
         if (!is_complete_type(node->return_type) && node->return_type.kind != TypeKind::Void) {
             report_error(node->location, ErrorCode::ExpressionSyntaxError,
                 "invalid return type in extern declaration");
@@ -38,6 +42,10 @@ namespace gallt {
                 report_error(node->location, ErrorCode::VoidParameter,
                     "parameter cannot have void type in extern declaration");
             }
+            if (p.is_non_object_function_type()) {
+                report_error(node->location, ErrorCode::ExpressionSyntaxError,
+                    "parameter cannot have ordinary function type in extern declaration");
+            }
 
             if (!is_complete_type(p)) {
                 report_error(node->location, ErrorCode::ExpressionSyntaxError,
@@ -49,6 +57,7 @@ namespace gallt {
             node->name, node->return_type,
             node->parameters, node->param_names,
             node->location, nullptr);
+        sym.c_variadic = node->c_variadic;
         sym.extern_node = node;
         Symbol* existing = sym_table_.lookup_current(node->name);
 
@@ -174,7 +183,9 @@ namespace gallt {
         if (auto* existing = sym_table_.lookup(node->name)) {
             if (existing->kind == SymbolKind::Function) {
                 if (existing->function_node == nullptr) {
-                    bool same_signature = existing->param_types.size() == node->parameters.size() &&
+                    bool same_signature = !existing->c_variadic &&
+                        !existing->is_variadic &&
+                        existing->param_types.size() == node->parameters.size() &&
                         std::equal(existing->param_types.begin(), existing->param_types.end(),
                             node->parameters.begin());
                     if (same_signature) {
@@ -318,10 +329,16 @@ namespace gallt {
                     "a variadic parameter must be the last parameter in the parameter list");
             }
 
-            if (node->name == "main") {
-                report_error(node->location, ErrorCode::MainSignatureError,
-                    "main function may not declare a variadic parameter");
+        if (node->name == "main") {
+            report_error(node->location, ErrorCode::MainSignatureError,
+                "main function may not declare a variadic parameter");
             }
+        }
+
+        if (node->return_type.is_non_object_function_type()) {
+            report_error(node->location, ErrorCode::ExpressionSyntaxError,
+                "function cannot return an ordinary function type");
+            return;
         }
 
         if (!is_complete_type(node->return_type) && node->return_type.kind != TypeKind::Void) {
@@ -335,6 +352,10 @@ namespace gallt {
             if (p.kind == TypeKind::Void) {
                 report_error(node->location, ErrorCode::VoidParameter,
                     "parameter cannot have void type");
+            }
+            if (p.is_non_object_function_type()) {
+                report_error(node->location, ErrorCode::ExpressionSyntaxError,
+                    "parameter cannot have ordinary function type");
             }
 
             if (!is_complete_type(p) && p.kind != TypeKind::Void) {
@@ -455,16 +476,75 @@ namespace gallt {
     }
 
     void TypeChecker::check_struct_definition(AST::StructDefinition* node) {
+        if (node->is_union && !node->special_members.empty()) {
+            report_error_template(node->location,
+                ErrorCode::SpecialMemberOnNonStruct, { node->name });
+        }
+
+        for (const auto& special : node->special_members) {
+            for (const AST::Type& parameter : special->parameters) {
+                if (parameter.is_non_object_function_type()) {
+                    report_error(special->location,
+                        ErrorCode::ExpressionSyntaxError,
+                        "special member parameter cannot have ordinary function type");
+                }
+            }
+        }
+
         for (size_t i = 0; i < node->members.size(); ++i) {
             for (size_t j = i + 1; j < node->members.size(); ++j) {
                 if (node->members[i].name == node->members[j].name) {
                     report_error(node->members[j].location, ErrorCode::RedefinedIdentifier,
-                        "struct member '" + node->members[j].name + "' already defined");
+                        "aggregate member '" + node->members[j].name +
+                        "' already defined");
                 }
             }
         }
 
         for (auto& member : node->members) {
+            const AST::Type member_type = member.effective_type();
+            if (member_type.is_non_object_function_type()) {
+                report_error(member.location, ErrorCode::ExpressionSyntaxError,
+                    "aggregate member cannot have ordinary function type");
+                continue;
+            }
+            if (node->is_union) {
+                const StructDefinitionLookup lookup =
+                    [this](const AST::Type& candidate)
+                        -> const AST::StructDefinition* {
+                    return get_struct_definition(candidate.struct_name);
+                };
+                const bool trivial =
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::Construct,
+                        lookup) &&
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::Destruct,
+                        lookup) &&
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::CopyConstruct,
+                        lookup) &&
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::MoveConstruct,
+                        lookup) &&
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::CopyAssign,
+                        lookup) &&
+                    lifecycle_transfer::is_implementation_trivial(
+                        member_type,
+                        lifecycle_transfer::LifecycleOperation::MoveAssign,
+                        lookup);
+                if (!trivial) {
+                    report_error_template(member.location,
+                        ErrorCode::UnionNonTrivialMember,
+                        { node->name, member_type.to_string() });
+                }
+            }
             if (member.type.contains(TypeKind::Reflect) ||
                 (member.function_pointer_type.has_value() &&
                     member.function_pointer_type->contains(
@@ -497,21 +577,21 @@ namespace gallt {
             if (type_contains_struct_by_value(mem_type, node->name,
                 containment_visited)) {
                 report_error(member.location, ErrorCode::StructSelfRefNonPtr,
-                    "struct cannot directly contain itself; use pointer");
+                    "aggregate cannot directly contain itself; use pointer");
             }
 
             if (mem_type.kind == TypeKind::Pointer && mem_type.pointee_type) {
-                if (mem_type.pointee_type->kind == TypeKind::Struct &&
+                if (mem_type.pointee_type->is_struct_or_union() &&
                     mem_type.pointee_type->struct_name == node->name) {
                 }
             }
 
             if (!is_complete_type(mem_type) && mem_type.kind != TypeKind::Void) {
                 if (!(mem_type.kind == TypeKind::Pointer && mem_type.pointee_type &&
-                    mem_type.pointee_type->kind == TypeKind::Struct &&
+                    mem_type.pointee_type->is_struct_or_union() &&
                     get_struct_definition(mem_type.pointee_type->struct_name) == nullptr)) {
                     report_error(member.location, ErrorCode::ExpressionSyntaxError,
-                        "incomplete type for struct member '" + member.name + "'");
+                        "incomplete type for aggregate member '" + member.name + "'");
                 }
             }
 
@@ -533,7 +613,7 @@ namespace gallt {
                     "array size must be positive");
             }
 
-            if (member.initializer) {
+            if (member.initializer && !node->is_union) {
                 if (auto* expr_init = dynamic_cast<AST::ExpressionInitializer*>(member.initializer.get())) {
                     AST::Type init_type = check_expression(expr_init->expr.get());
                     if (!init_type.is_error() && !can_implicit_convert(init_type, mem_type)) {
@@ -591,10 +671,21 @@ namespace gallt {
     void TypeChecker::check_copy_move_initialization(const AST::Expression* expr,
         const AST::Type& source_type, const AST::Type& target_type, SourceLocation loc) {
         if (expr == nullptr) { return; }
-        if (target_type.kind != TypeKind::Struct || source_type.kind != TypeKind::Struct) {
+        if (!target_type.is_struct_or_union() ||
+            !source_type.is_struct_or_union()) {
             return;
         }
         if (target_type.struct_name != source_type.struct_name) { return; }
+
+        if (auto* primary = dynamic_cast<const AST::PrimaryExpression*>(expr)) {
+            if (primary->kind == AST::PrimaryExpression::Kind::CopyMove &&
+                (primary->copy_move_kind ==
+                        AST::PrimaryExpression::CopyMoveKind::DeepCopy ||
+                    primary->copy_move_kind ==
+                        AST::PrimaryExpression::CopyMoveKind::ShallowCopy)) {
+                return;
+            }
+        }
 
         if (is_move_source(expr)) {
             const bool relaxed = lifecycle_transfer::is_temporary_source(expr);
@@ -611,8 +702,14 @@ namespace gallt {
     }
 
     void TypeChecker::check_variable_declaration(AST::VariableDeclaration* decl) {
+        const std::size_t errors_before = diag_.error_count();
         bind_struct_type_identity(decl->type, current_function_ != nullptr
             ? current_function_->owning_struct : nullptr);
+        if (decl->type.is_non_object_function_type()) {
+            report_error(decl->location, ErrorCode::ExpressionSyntaxError,
+                "variable cannot have ordinary function type");
+            return;
+        }
         const bool object_is_const = decl->type.is_const ||
             (decl->type.kind == TypeKind::Array && decl->type.element_type &&
                 decl->type.element_type->is_const);
@@ -747,7 +844,7 @@ namespace gallt {
         }
 
         if (decl->initializer) {
-            if (decl->type.kind == TypeKind::Struct) {
+            if (decl->type.is_struct_or_union()) {
                 if (auto* arr_init =
                     dynamic_cast<AST::ArrayInitializer*>(decl->initializer.get())) {
                     if (arr_init->from_paren_call && arr_init->elements.size() == 1) {
@@ -808,7 +905,8 @@ namespace gallt {
                 if (decl->type.kind == TypeKind::Function &&
                     init_type.kind == TypeKind::Function &&
                     !function_signatures_match(decl->type, init_type)) {
-                    if (decl->type.is_variadic || init_type.is_variadic) {
+                    if (decl->type.is_variadic || init_type.is_variadic ||
+                        decl->type.is_c_variadic || init_type.is_c_variadic) {
                         report_error_template(decl->location,
                             ErrorCode::VariadicFunctionPointerSignatureMismatch,
                             { decl->type.to_string(), init_type.to_string() });
@@ -839,17 +937,14 @@ namespace gallt {
                                decl->type.function_pointer))) &&
                    !const_drop_reported) {
                     if (!can_implicit_convert(init_type, decl->type)) {
-                        if (is_null && decl->type.kind == TypeKind::File) {
-                        } else {
-                            report_error(decl->location, ErrorCode::AssignmentTypeMismatch,
+                        report_error(decl->location, ErrorCode::AssignmentTypeMismatch,
                            "cannot initialize variable '" + decl->name +
                            "' with type '" + init_type.to_string() +
                            "' (expected '" + decl->type.to_string() + "')");
-                        }
                     }
                 }
             } else if (auto* arr_init = dynamic_cast<AST::ArrayInitializer*>(decl->initializer.get())) {
-                if (decl->type.kind == TypeKind::Struct) {
+                if (decl->type.is_struct_or_union()) {
                     check_struct_initializer(arr_init, decl->type, decl->location);
                 } else if (decl->type.kind != TypeKind::Array) {
                     report_error(decl->location, ErrorCode::AssignmentTypeMismatch,
@@ -884,7 +979,9 @@ namespace gallt {
                 "variable '" + decl->name + "' already declared");
         }
 
-        record_constexpr_declaration(decl);
+        if (diag_.error_count() == errors_before) {
+            record_constexpr_declaration(decl);
+        }
     }
 
     void TypeChecker::check_struct_initializer(AST::ArrayInitializer* init,
@@ -985,6 +1082,12 @@ namespace gallt {
             return;
         }
 
+        if (def->is_union && init->elements.size() > 1) {
+            report_error(init->location,
+                ErrorCode::UnionInitializerTooManyMembers, "");
+            return;
+        }
+
         if (init->elements.size() > def->members.size()) {
             report_error(loc, ErrorCode::StructInitLengthMismatch,
                 "struct initializer has too many elements; expected at most " +
@@ -1008,7 +1111,7 @@ namespace gallt {
                 : member.type;
             AST::Initializer* element = init->elements[i].get();
             if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(element)) {
-                if (member_type.kind == TypeKind::Struct) {
+                if (member_type.is_struct_or_union()) {
                     check_struct_initializer(nested, member_type, loc);
                 } else if (member_type.kind == TypeKind::Array) {
                     check_array_initializer(nested, member_type, loc);
@@ -1083,7 +1186,7 @@ namespace gallt {
 
         for (auto& item : init->elements) {
             if (auto* nested = dynamic_cast<AST::ArrayInitializer*>(item.get())) {
-                if (element.kind == TypeKind::Struct) {
+                if (element.is_struct_or_union()) {
                     check_struct_initializer(nested, element, item->location);
                 } else if (element.kind == TypeKind::Array) {
                     check_array_initializer(nested, element, item->location);

@@ -1,0 +1,883 @@
+// file.glt
+// Gallt Standard Library
+// Naming Conventions: snake_case
+// All standard library statements are stored in the sl namespace
+// Copyright (c) Yimingfeishou
+// This module provides file handles, stream operations, metadata queries, and
+// directory operations backed by the host C runtime. Handles share a small
+// state object so closing one copy invalidates every copy of that handle.
+
+@if (!is_defined("__FILE_GLT"))
+@set __FILE_GLT
+
+guide "sl.glt"
+guide "common.glt"
+guide "view.glt"
+guide "string_builder.glt"
+
+addition namespace sl {
+
+    @if (is_defined("WINDOWS_PLATFORM")) {
+        extern void* fopen from libucrt (char* path, char* mode)
+        extern int fclose from libucrt (void* stream)
+        extern int fflush from libucrt (void* stream)
+        extern luint fread from libucrt (void* buffer, luint size, luint count, void* stream)
+        extern luint fwrite from libucrt (void* buffer, luint size, luint count, void* stream)
+        extern int fgetc from libucrt (void* stream)
+        extern int fputc from libucrt (int value, void* stream)
+        extern int ungetc from libucrt (int value, void* stream)
+        extern int fseek from libucrt (void* stream, int offset, int origin)
+        extern int ftell from libucrt (void* stream)
+        extern int feof from libucrt (void* stream)
+        extern int ferror from libucrt (void* stream)
+        extern int remove from libucrt (char* path)
+        extern int rename from libucrt (char* old_path, char* new_path)
+        extern int _mkdir from libucrt (char* path)
+        extern int _rmdir from libucrt (char* path)
+        extern int* _errno from libucrt ()
+    } @else {
+        @if (is_defined("LINUX_PLATFORM")) {
+            extern void* fopen from libc (char* path, char* mode)
+            extern int fclose from libc (void* stream)
+            extern int fflush from libc (void* stream)
+            extern luint fread from libc (void* buffer, luint size, luint count, void* stream)
+            extern luint fwrite from libc (void* buffer, luint size, luint count, void* stream)
+            extern int fgetc from libc (void* stream)
+            extern int fputc from libc (int value, void* stream)
+            extern int ungetc from libc (int value, void* stream)
+            extern int fseek from libc (void* stream, lint offset, int origin)
+            extern lint ftell from libc (void* stream)
+            extern int feof from libc (void* stream)
+            extern int ferror from libc (void* stream)
+            extern int remove from libc (char* path)
+            extern int rename from libc (char* old_path, char* new_path)
+            extern int mkdir from libc (char* path, uint mode)
+            extern int rmdir from libc (char* path)
+            extern int* __errno_location from libc ()
+        }
+    }
+
+    // Stores the shared stream, status, and last error for one logical file
+    // handle. Copies of file share this state rather than duplicating it.
+    struct __file_state {
+        void* __stream
+        int __error
+        bool __eof
+        bool __readable
+        void* __owner
+        uchar* __read_buffer
+        int __read_position
+        int __read_length
+    }
+
+    // Represents an open file handle whose pointer form is passed to file
+    // operations. Assignment copies only the shared state reference.
+    struct file {
+        __file_state* __state
+    }
+
+    // Stores the most recent error reported by a path-level operation.
+    int __file_last_error = 0
+
+    // Returns the host C runtime error number, or 9 when it is unavailable.
+    int __file_errno() {
+        int* value = null
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            value = _errno()
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                value = __errno_location()
+            }
+        }
+        if (value == null) {
+            return 9
+        }
+        return *value
+    }
+
+    // Converts a host C runtime error number to the documented file error
+    // code.
+    int __file_map_error(int code) {
+        if (code == 2) {
+            return 3
+        }
+        if (code == 1 || code == 13 || code == 30) {
+            return 2
+        }
+        if (code == 17) {
+            return 4
+        }
+        if (code == 28) {
+            return 8
+        }
+        return 9
+    }
+
+    // Returns true when mode is one of the supported lowercase open modes.
+    bool __file_valid_mode(string mode) {
+        string modes[12] = {"r", "w", "a", "r+", "w+", "a+", "rb", "wb", "ab", "r+b", "w+b", "a+b"}
+        int i = 0
+        while (i < 12) {
+            if (builtin::strcompare(mode, modes[i]) == 0) {
+                return true
+            }
+            i = i + 1
+        }
+        return false
+    }
+
+    // Reports whether mode allows reads from the opened stream.
+    bool __file_mode_readable(string mode) {
+        if (builtin::strlen(mode) == 0) {
+            return false
+        }
+        if (builtin::strcharat(mode, 0) == 'r') {
+            return true
+        }
+        return builtin::strfind(mode, "+") >= 0
+    }
+
+    // Returns true when handle has an open stream and updates invalid handles
+    // with error code 1.
+    bool __file_usable(file* handle) {
+        if (handle == null || handle->__state == null) {
+            return false
+        }
+        if (handle->__state->__stream == null) {
+            handle->__state->__error = 1
+            return false
+        }
+        return true
+    }
+
+    bool __file_ensure_read_buffer(__file_state* state) {
+        if (state->__read_buffer != null) {
+            return true
+        }
+        state->__read_buffer = heap(uchar, 4096)
+        if (state->__read_buffer == null) {
+            state->__error = 5
+            __file_last_error = 5
+            return false
+        }
+        state->__read_position = 0
+        state->__read_length = 0
+        return true
+    }
+
+    int __file_fill_read_buffer(__file_state* state) {
+        if (!__file_ensure_read_buffer(state)) {
+            return -1
+        }
+        luint got = fread(state->__read_buffer, 1lu, 4096lu, state->__stream)
+        state->__read_position = 0
+        state->__read_length = cast<int>(got)
+        if (got == 0lu) {
+            if (ferror(state->__stream) != 0) {
+                state->__error = 5
+                __file_last_error = 5
+                return -1
+            }
+            return 0
+        }
+        return state->__read_length
+    }
+
+    bool __file_sync_read_position(__file_state* state) {
+        int unread = state->__read_length - state->__read_position
+        if (unread > 0) {
+            if (fseek(state->__stream, -unread, 1) != 0) {
+                state->__error = 7
+                __file_last_error = 7
+                return false
+            }
+        }
+        state->__read_position = 0
+        state->__read_length = 0
+        return true
+    }
+
+    // Converts a string to a temporary null-terminated path buffer. The
+    // caller owns the returned buffer.
+    char* __file_path(string path) {
+        return string_to_char_ptr(path)
+    }
+
+    // Opens a file with the requested mode and returns null on failure.
+    file* fileopen(string path, string mode) {
+        if (!__file_valid_mode(mode)) {
+            __file_last_error = 9
+            return null
+        }
+        char* cpath = __file_path(path)
+        char* cmode = string_to_char_ptr(mode)
+        if (cpath == null || cmode == null) {
+            free(cpath)
+            free(cmode)
+            __file_last_error = 9
+            return null
+        }
+        void* stream = fopen(cpath, cmode)
+        int open_errno = __file_errno()
+        free(cpath)
+        free(cmode)
+        if (stream == null) {
+            __file_last_error = __file_map_error(open_errno)
+            return null
+        }
+        __file_state* state = construct __file_state()
+        if (state == null) {
+            fclose(stream)
+            __file_last_error = 9
+            return null
+        }
+        file* handle = construct file()
+        if (handle == null) {
+            destruct state
+            fclose(stream)
+            __file_last_error = 9
+            return null
+        }
+        state->__stream = stream
+        state->__error = 0
+        state->__eof = false
+        state->__readable = __file_mode_readable(mode)
+        state->__owner = cast<void*>(handle)
+        state->__read_buffer = null
+        state->__read_position = 0
+        state->__read_length = 0
+        handle->__state = state
+        __file_last_error = 0
+        return handle
+    }
+
+    // Closes the stream shared by all copies of handle and marks the handle
+    // invalid.
+    bool fileclose(file* handle) {
+        if (handle == null || handle->__state == null) {
+            return false
+        }
+        __file_state* state = handle->__state
+        if (state->__stream == null) {
+            return false
+        }
+        void* stream = state->__stream
+        file* owner = cast<file*>(state->__owner)
+        state->__stream = null
+        int rc = fclose(stream)
+        int close_error = 0
+        if (rc != 0) {
+            close_error = __file_map_error(__file_errno())
+        }
+        handle->__state = null
+        if (owner != null) {
+            owner->__state = null
+        }
+        if (state->__read_buffer != null) {
+            free(state->__read_buffer)
+            state->__read_buffer = null
+        }
+        destruct state
+        if (owner != null) {
+            destruct owner
+        }
+        if (rc == 0) {
+            __file_last_error = 0
+            return true
+        }
+        __file_last_error = close_error
+        return false
+    }
+
+    // Flushes pending output and reports whether the operation succeeded.
+    bool fileflush(file* handle) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return false
+        }
+        __file_state* state = handle->__state
+        if (fflush(state->__stream) != 0) {
+            state->__error = 6
+            __file_last_error = 6
+            return false
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return true
+    }
+
+    // Reads at most count bytes into buffer, returning the byte count, 0 at
+    // EOF, or -1 on failure.
+    int fileread(file* handle, void* buffer, int count) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        if (buffer == null || count < 0) {
+            state->__error = 5
+            __file_last_error = 5
+            return -1
+        }
+        if (count == 0) {
+            state->__error = 0
+            __file_last_error = 0
+            return 0
+        }
+        int copied = 0
+        int available = state->__read_length - state->__read_position
+        if (available > 0) {
+            int take = available
+            if (take > count) {
+                take = count
+            }
+            uchar* destination = cast<uchar*>(buffer)
+            mem_copy(bitcopy<char*>(destination), bitcopy<char*>(&state->__read_buffer[state->__read_position]), take)
+            state->__read_position = state->__read_position + take
+            copied = take
+            if (copied == count) {
+                state->__error = 0
+                __file_last_error = 0
+                return copied
+            }
+        }
+        int remaining = count - copied
+        uchar* destination = cast<uchar*>(buffer)
+        luint got = fread(bitcopy<void*>(destination + copied), 1lu, cast<luint>(remaining), state->__stream)
+        if (cast<int>(got) < remaining && ferror(state->__stream) != 0) {
+            state->__error = 5
+            __file_last_error = 5
+            return -1
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return copied + cast<int>(got)
+    }
+
+    int __file_write_buffer(__file_state* state, void* buffer, int count) {
+        if (buffer == null || count < 0) {
+            state->__error = 6
+            __file_last_error = 6
+            return -1
+        }
+        if (count == 0) {
+            state->__error = 0
+            __file_last_error = 0
+            return 0
+        }
+        if (!__file_sync_read_position(state)) {
+            return -1
+        }
+        luint written = fwrite(buffer, 1lu, cast<luint>(count), state->__stream)
+        if (cast<int>(written) != count) {
+            state->__error = __file_errno() == 28 ? 8 : 6
+            __file_last_error = state->__error
+            return -1
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return count
+    }
+
+    // Writes the complete byte sequence of value and returns the byte count
+    // or -1 on failure.
+    int filewrite(file* handle, string value) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        string_view view = string_view(&value)
+        return __file_write_buffer(handle->__state, bitcopy<void*>(view.data), view.length)
+    }
+
+    int filewriteview(file* handle, string_view value) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        if (value.length < 0) {
+            state->__error = 6
+            __file_last_error = 6
+            return -1
+        }
+        if (value.length == 0) {
+            state->__error = 0
+            __file_last_error = 0
+            return 0
+        }
+        return __file_write_buffer(state, bitcopy<void*>(value.data), value.length)
+    }
+
+    // Writes count raw bytes from buffer and returns the byte count or -1 on
+    // failure.
+    int filewritebytes(file* handle, void* buffer, int count) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        return __file_write_buffer(state, buffer, count)
+    }
+
+    // Reads one byte and returns it as 0 through 255, or -1 at EOF or on
+    // failure.
+    int filegetc(file* handle) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        int value = -1
+        int filled = 0
+        if (state->__read_position < state->__read_length) {
+            value = cast<int>(state->__read_buffer[state->__read_position])
+            state->__read_position = state->__read_position + 1
+        } else {
+            filled = __file_fill_read_buffer(state)
+            if (filled > 0) {
+                value = cast<int>(state->__read_buffer[0])
+                state->__read_position = 1
+            }
+        }
+        if (value == -1) {
+            state->__eof = true
+            if (filled >= 0) {
+                state->__error = 0
+                __file_last_error = 0
+            }
+            return -1
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return value
+    }
+
+    // Writes the low eight bits of value and returns the written byte or -1
+    // on failure.
+    int fileputc(file* handle, int value) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        if (!__file_sync_read_position(state)) {
+            return -1
+        }
+        int written = fputc(value & 255, state->__stream)
+        if (written == -1) {
+            state->__error = __file_errno() == 28 ? 8 : 6
+            __file_last_error = state->__error
+            return -1
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return written
+    }
+
+    // Reads one line up to a newline byte or EOF and returns it without the
+    // terminating newline.
+    string filereadline(file* handle) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return ""
+        }
+        __file_state* state = handle->__state
+        string result = ""
+        string_builder builder
+        while (true) {
+            if (state->__read_position >= state->__read_length) {
+                int filled = __file_fill_read_buffer(state)
+                if (filled < 0) {
+                    state->__error = 5
+                    __file_last_error = 5
+                    break
+                }
+                if (filled == 0) {
+                    state->__eof = true
+                    state->__error = 0
+                    __file_last_error = 0
+                    break
+                }
+            }
+            int start = state->__read_position
+            int scan = start
+            while (scan < state->__read_length && state->__read_buffer[scan] != '\n') {
+                scan = scan + 1
+            }
+            int segment_length = scan - start
+            if (segment_length > 0) {
+                const char* source = bitcopy<const char*>(&state->__read_buffer[start])
+                string_view segment = string_view(source, segment_length)
+                if (!builder_append_view(&builder, segment)) {
+                    state->__error = 5
+                    __file_last_error = 5
+                    break
+                }
+            }
+            if (scan < state->__read_length) {
+                state->__read_position = scan + 1
+                state->__error = 0
+                __file_last_error = 0
+                break
+            }
+            state->__read_position = scan
+        }
+        int length = builder_length(&builder)
+        if (length == 0) {
+            return result
+        }
+        __string_storage* storage = bitcopy<__string_storage*>(&result)
+        storage->__length = cast<lint>(length)
+        if (length <= 15) {
+            storage->__capacity = 16l
+            char* destination = bitcopy<char*>(&storage->__data[0])
+            const char* source = builder_c_str(&builder)
+            mem_copy(destination, bitcopy<char*>(source), length)
+            storage->__data[length] = cast<uchar>('\0')
+            return result
+        }
+        int capacity = builder.capacity
+        char* buffer = builder.data
+        builder.data = null
+        builder.length = 0
+        builder.capacity = 0
+        builder.failed = false
+        storage->__capacity = cast<lint>(capacity) + 1l
+        char** slot = bitcopy<char**>(&storage->__data[0])
+        *slot = buffer
+        return result
+    }
+
+    // Writes value followed by a newline and returns the byte count or -1 on
+    // failure.
+    int filewriteline(file* handle, string value) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        string_view view = string_view(&value)
+        if (view.length < 0 || view.length == 2147483647) {
+            handle->__state->__error = 6
+            __file_last_error = 6
+            return -1
+        }
+        __file_state* state = handle->__state
+        char* data = bitcopy<char*>(view.data)
+        data[view.length] = '\n'
+        int written = __file_write_buffer(state, data, view.length + 1)
+        data[view.length] = '\0'
+        return written
+    }
+
+    int filewritelineview(file* handle, string_view value) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        if (value.length < 0 || value.length == 2147483647) {
+            state->__error = 6
+            __file_last_error = 6
+            return -1
+        }
+        if (value.length > 0) {
+            if (__file_write_buffer(state, bitcopy<void*>(value.data), value.length) < 0) {
+                return -1
+            }
+        } else if (!__file_sync_read_position(state)) {
+            return -1
+        }
+        if (fputc('\n', state->__stream) == -1) {
+            state->__error = __file_errno() == 28 ? 8 : 6
+            __file_last_error = state->__error
+            return -1
+        }
+        state->__error = 0
+        __file_last_error = 0
+        return value.length + 1
+    }
+
+    // Moves the stream position using origin 0 for start, 1 for current, and
+    // 2 for end.
+    bool fileseek(file* handle, int offset, int origin) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return false
+        }
+        __file_state* state = handle->__state
+        if (origin < 0 || origin > 2) {
+            state->__error = 7
+            __file_last_error = 7
+            return false
+        }
+        if (!__file_sync_read_position(state)) {
+            return false
+        }
+        if (fseek(state->__stream, offset, origin) != 0) {
+            state->__error = 7
+            __file_last_error = 7
+            return false
+        }
+        state->__eof = false
+        state->__error = 0
+        __file_last_error = 0
+        return true
+    }
+
+    // Returns the current stream offset from the start of the file, or -1 on
+    // failure.
+    int filetell(file* handle) {
+        if (!__file_usable(handle)) {
+            __file_last_error = 1
+            return -1
+        }
+        __file_state* state = handle->__state
+        int position = -1
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            position = ftell(state->__stream)
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                position = cast<int>(ftell(state->__stream))
+            }
+        }
+        if (position < 0) {
+            state->__error = 7
+            __file_last_error = 7
+            return -1
+        }
+        position = position - (state->__read_length - state->__read_position)
+        state->__error = 0
+        __file_last_error = 0
+        return position
+    }
+
+    // Reports whether the stream position has reached the end of the file.
+    bool fileeof(file* handle) {
+        if (!__file_usable(handle)) {
+            return false
+        }
+        __file_state* state = handle->__state
+        if (state->__read_position < state->__read_length) {
+            return false
+        }
+        if (state->__eof || feof(state->__stream) != 0) {
+            state->__eof = true
+            return true
+        }
+        if (state->__readable) {
+            int value = fgetc(state->__stream)
+            if (value == -1) {
+                state->__eof = true
+                return true
+            }
+            if (ungetc(value, state->__stream) == -1) {
+                state->__error = 5
+                __file_last_error = 5
+                return false
+            }
+            return false
+        }
+        int position = -1
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            position = ftell(state->__stream)
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                position = cast<int>(ftell(state->__stream))
+            }
+        }
+        if (position < 0) {
+            return false
+        }
+        if (fseek(state->__stream, 0, 2) != 0) {
+            fseek(state->__stream, position, 0)
+            return false
+        }
+        int end = -1
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            end = ftell(state->__stream)
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                end = cast<int>(ftell(state->__stream))
+            }
+        }
+        fseek(state->__stream, position, 0)
+        if (end < 0) {
+            return false
+        }
+        return position >= end
+    }
+
+    // Returns the last error recorded for handle, or the last path-level error
+    // when handle is null.
+    int fileerror(file* handle) {
+        if (handle == null) {
+            return __file_last_error
+        }
+        if (handle->__state == null || handle->__state->__stream == null) {
+            return 1
+        }
+        return handle->__state->__error
+    }
+
+    // Removes the file at path and returns whether removal succeeded.
+    bool fileremove(string path) {
+        char* cpath = __file_path(path)
+        if (cpath == null) {
+            __file_last_error = 9
+            return false
+        }
+        int rc = remove(cpath)
+        int remove_errno = __file_errno()
+        free(cpath)
+        if (rc != 0) {
+            __file_last_error = __file_map_error(remove_errno)
+            return false
+        }
+        __file_last_error = 0
+        return true
+    }
+
+    // Renames or moves old_path to new_path and returns whether the operation
+    // succeeded.
+    bool filerename(string old_path, string new_path) {
+        char* cold = __file_path(old_path)
+        char* cnew = __file_path(new_path)
+        if (cold == null || cnew == null) {
+            free(cold)
+            free(cnew)
+            __file_last_error = 9
+            return false
+        }
+        int rc = rename(cold, cnew)
+        int rename_errno = __file_errno()
+        free(cold)
+        free(cnew)
+        if (rc != 0) {
+            __file_last_error = __file_map_error(rename_errno)
+            return false
+        }
+        __file_last_error = 0
+        return true
+    }
+
+    // Reports whether path identifies an existing readable file.
+    bool fileexists(string path) {
+        file* handle = fileopen(path, "rb")
+        if (handle == null) {
+            return false
+        }
+        fileclose(handle)
+        return true
+    }
+
+    // Returns the byte size of path, or -1 when the file cannot be measured.
+    int filesize(string path) {
+        file* handle = fileopen(path, "rb")
+        if (handle == null) {
+            return -1
+        }
+        if (!fileseek(handle, 0, 2)) {
+            fileclose(handle)
+            return -1
+        }
+        int size = filetell(handle)
+        fileclose(handle)
+        return size
+    }
+
+    // Copies source_path to target_path and returns whether all bytes were
+    // copied successfully.
+    bool filecopy(string source_path, string target_path) {
+        file* source = fileopen(source_path, "rb")
+        if (source == null) {
+            return false
+        }
+        file* target = fileopen(target_path, "wb")
+        if (target == null) {
+            fileclose(source)
+            return false
+        }
+        char* buffer = heap(char, 8192)
+        if (buffer == null) {
+            fileclose(target)
+            fileclose(source)
+            __file_last_error = 9
+            return false
+        }
+        bool copied = true
+        while (true) {
+            int count = fileread(source, buffer, 8192)
+            if (count < 0) {
+                copied = false
+                break
+            }
+            if (count == 0) {
+                break
+            }
+            if (filewritebytes(target, buffer, count) != count) {
+                copied = false
+                break
+            }
+        }
+        free(buffer)
+        if (!fileclose(target)) {
+            copied = false
+        }
+        fileclose(source)
+        return copied
+    }
+
+    // Creates one directory and returns whether creation succeeded.
+    bool filemakedir(string path) {
+        char* cpath = __file_path(path)
+        if (cpath == null) {
+            __file_last_error = 9
+            return false
+        }
+        int rc = -1
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            rc = _mkdir(cpath)
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                rc = mkdir(cpath, 511u)
+            }
+        }
+        int mkdir_errno = __file_errno()
+        free(cpath)
+        if (rc != 0) {
+            __file_last_error = __file_map_error(mkdir_errno)
+            return false
+        }
+        __file_last_error = 0
+        return true
+    }
+
+    // Removes one empty directory and returns whether removal succeeded.
+    bool fileremovedir(string path) {
+        char* cpath = __file_path(path)
+        if (cpath == null) {
+            __file_last_error = 9
+            return false
+        }
+        int rc = -1
+        @if (is_defined("WINDOWS_PLATFORM")) {
+            rc = _rmdir(cpath)
+        } @else {
+            @if (is_defined("LINUX_PLATFORM")) {
+                rc = rmdir(cpath)
+            }
+        }
+        int rmdir_errno = __file_errno()
+        free(cpath)
+        if (rc != 0) {
+            __file_last_error = __file_map_error(rmdir_errno)
+            return false
+        }
+        __file_last_error = 0
+        return true
+    }
+
+}
+
+@endif

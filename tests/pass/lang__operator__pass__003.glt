@@ -2,34 +2,36 @@
 // expect output
 // 3 3 [a]
 
+guide "file.glt"
+
 int main() {
-    file* text = builtin::fileopen("./sgc_mode_text.txt", "wb")
+    sl::file* text = sl::fileopen("./sgc_mode_text.txt", "wb")
     if (text == null) {
         return 3
     }
-    builtin::filewrite(text, "a\nb")
-    builtin::fileclose(text)
-    int text_size = builtin::filesize("./sgc_mode_text.txt")
+    sl::filewrite(text, "a\nb")
+    sl::fileclose(text)
+    int text_size = sl::filesize("./sgc_mode_text.txt")
 
-    file* binary = builtin::fileopen("./sgc_mode_bin.txt", "wb")
+    sl::file* binary = sl::fileopen("./sgc_mode_bin.txt", "wb")
     if (binary == null) {
         return 3
     }
-    builtin::filewrite(binary, "a\nb")
-    builtin::fileclose(binary)
-    int binary_size = builtin::filesize("./sgc_mode_bin.txt")
+    sl::filewrite(binary, "a\nb")
+    sl::fileclose(binary)
+    int binary_size = sl::filesize("./sgc_mode_bin.txt")
 
     output(text_size, " ", binary_size)
 
-    file* reader = builtin::fileopen("./sgc_mode_text.txt", "rb")
+    sl::file* reader = sl::fileopen("./sgc_mode_text.txt", "rb")
     if (reader == null) {
         return 3
     }
-    string first = builtin::filereadline(reader)
-    builtin::fileclose(reader)
+    string first = sl::filereadline(reader)
+    sl::fileclose(reader)
     output(" [", first, "]")
 
-    builtin::fileremove("./sgc_mode_text.txt")
-    builtin::fileremove("./sgc_mode_bin.txt")
+    sl::fileremove("./sgc_mode_text.txt")
+    sl::fileremove("./sgc_mode_bin.txt")
     return 0
 }

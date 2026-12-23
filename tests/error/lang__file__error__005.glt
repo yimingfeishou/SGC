@@ -1,8 +1,10 @@
 // lang__file__error__005.glt
-// expect error ER 0052
+// expect error ER 0012
+
+guide "file.glt"
 
 int main() {
-    file handle
-    builtin::fileclose(handle)
+    sl::file handle
+    sl::fileclose(handle)
     return 0
 }

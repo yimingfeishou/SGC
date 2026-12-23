@@ -1,0 +1,14 @@
+// lang__break_continue__pass__007.glt
+// expect output
+// start 0 done
+
+int main() {
+    output("start ")
+    for (int i = 0; i < 3; i++) {
+        output(i, " ")
+        break
+        output("dead")
+    }
+    output("done")
+    return 0
+}

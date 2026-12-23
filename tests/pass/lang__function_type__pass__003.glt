@@ -1,0 +1,16 @@
+// lang__function_type__pass__003.glt
+// expect output
+// 1 function
+
+int calls = 0
+
+int touch() {
+    calls += 1
+    return 7
+}
+
+int main() {
+    bitcopy<int(int)>(touch())
+    output(calls, " ", reflect<bitcopy<int(int)>(touch())>.type_category, "\n")
+    return 0
+}

@@ -1,0 +1,27 @@
+// lang__function_type__pass__004.glt
+// expect output
+// pointer Predicate int 1 8 5 10
+
+typealias Predicate = int(int)
+typealias PredicatePointer = Predicate*
+
+int bump(int value) {
+    return value + 1
+}
+
+int apply(Predicate* callback, int value) {
+    return callback(value)
+}
+
+generic Invoker<F> {
+    int run(F* callback, int value) {
+        return callback(value)
+    }
+}
+
+int main() {
+    Predicate* callback = &bump
+    PredicatePointer stored = callback
+    output(reflect<Predicate*>.type_category, " ", reflect<Predicate*>.pointee_type, " ", reflect<Predicate*>.return_type, " ", reflect<Predicate*>.parameter_count, " ", size(Predicate*), " ", apply(stored, 4), " ", Invoker<Predicate>.run(callback, 9), "\n")
+    return 0
+}

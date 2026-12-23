@@ -1,5 +1,5 @@
 // lang__generics__error__043.glt
-// expect error ER 0075
+// expect error ER 0069
 
 generic Source<T> {
     T value

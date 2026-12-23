@@ -89,43 +89,15 @@ namespace gallt {
         bool layout_ast_type(const Type& type, std::size_t& size, std::size_t& align,
             const std::function<bool(const std::string&, std::size_t&, std::size_t&)>&
                 named_layout) {
+            if (type.kind == TypeKind::Void ||
+                type.kind == TypeKind::Reflect ||
+                type.kind == TypeKind::Error) {
+                return false;
+            }
+            if (type.primitive_layout(size, align)) {
+                return true;
+            }
             switch (type.kind) {
-            case TypeKind::Int:
-            case TypeKind::Uint:
-            case TypeKind::Float:
-                size = 4;
-                align = 4;
-                return true;
-            case TypeKind::Sint:
-            case TypeKind::Suint:
-                size = 2;
-                align = 2;
-                return true;
-            case TypeKind::Lint:
-            case TypeKind::Luint:
-            case TypeKind::Double:
-                size = 8;
-                align = 8;
-                return true;
-            case TypeKind::Char:
-            case TypeKind::Uchar:
-            case TypeKind::Bool:
-                size = 1;
-                align = 1;
-                return true;
-            case TypeKind::String:
-                size = 32;
-                align = 8;
-                return true;
-            case TypeKind::File:
-                size = 8;
-                align = 8;
-                return true;
-            case TypeKind::Pointer:
-            case TypeKind::Function:
-                size = 8;
-                align = 8;
-                return true;
             case TypeKind::Array: {
                 std::size_t element_size = 0;
                 std::size_t element_align = 1;
@@ -139,13 +111,11 @@ namespace gallt {
                 return true;
             }
             case TypeKind::Struct:
+            case TypeKind::Union:
                 return named_layout && named_layout(type.struct_name, size, align);
-            case TypeKind::Void:
-            case TypeKind::Reflect:
-            case TypeKind::Error:
+            default:
                 return false;
             }
-            return false;
         }
 
         struct Value {
@@ -544,22 +514,34 @@ namespace gallt {
 
             if (auto* land = dynamic_cast<const LogicalAndExpression*>(expr)) {
                 Value l = evaluate(land->left.get(), ctx);
+                if (!l.valid || l.is_address) { return Value{}; }
+                const bool lv = l.is_float
+                    ? (l.float_value != 0.0)
+                    : (l.int_value != 0);
+                if (!lv) { return make_int(0); }
+
                 Value r = evaluate(land->right.get(), ctx);
-                if (!l.valid || !r.valid) { return Value{}; }
-                if (l.is_address || r.is_address) { return Value{}; }
-                bool lv = l.is_float ? (l.float_value != 0.0) : (l.int_value != 0);
-                bool rv = r.is_float ? (r.float_value != 0.0) : (r.int_value != 0);
-                return make_int((lv && rv) ? 1 : 0);
+                if (!r.valid || r.is_address) { return Value{}; }
+                const bool rv = r.is_float
+                    ? (r.float_value != 0.0)
+                    : (r.int_value != 0);
+                return make_int(rv ? 1 : 0);
             }
 
             if (auto* lor = dynamic_cast<const LogicalOrExpression*>(expr)) {
                 Value l = evaluate(lor->left.get(), ctx);
+                if (!l.valid || l.is_address) { return Value{}; }
+                const bool lv = l.is_float
+                    ? (l.float_value != 0.0)
+                    : (l.int_value != 0);
+                if (lv) { return make_int(1); }
+
                 Value r = evaluate(lor->right.get(), ctx);
-                if (!l.valid || !r.valid) { return Value{}; }
-                if (l.is_address || r.is_address) { return Value{}; }
-                bool lv = l.is_float ? (l.float_value != 0.0) : (l.int_value != 0);
-                bool rv = r.is_float ? (r.float_value != 0.0) : (r.int_value != 0);
-                return make_int((lv || rv) ? 1 : 0);
+                if (!r.valid || r.is_address) { return Value{}; }
+                const bool rv = r.is_float
+                    ? (r.float_value != 0.0)
+                    : (r.int_value != 0);
+                return make_int(rv ? 1 : 0);
             }
 
             return Value{};

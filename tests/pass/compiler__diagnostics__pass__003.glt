@@ -1,7 +1,7 @@
 // compiler__diagnostics__pass__003.glt
 // expect output
 
-@cond itn = 1
+@set itn = 1
 
 @if (itn) {
     int g() {

@@ -1,0 +1,12 @@
+// lang__union__error__005.glt
+// expect error ER 0079
+
+[nocopy] union Raw {
+    int value
+}
+
+int main() {
+    Raw source = {1}
+    Raw target = copy(source)
+    return 0
+}

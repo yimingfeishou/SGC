@@ -32,7 +32,8 @@ namespace gallt {
 
             bool is_aggregate() const {
                 return type.kind == AST::TypeKind::Array ||
-                    type.kind == AST::TypeKind::Struct;
+                    type.kind == AST::TypeKind::Struct ||
+                    type.kind == AST::TypeKind::Union;
             }
 
             std::string canonical() const;
@@ -61,8 +62,8 @@ namespace gallt {
             bool receiver_is_type = false;
             bool receiver_is_pack = false;
             bool pack_empty = false;
-            std::vector<AST::Type> type_arguments;
-            std::vector<std::string> member_arguments;
+            bool resolved = false;
+            bool resolved_value = false;
         };
 
         struct ShortBinding {

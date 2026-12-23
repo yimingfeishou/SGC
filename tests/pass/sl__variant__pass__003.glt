@@ -1,0 +1,48 @@
+// sl__variant__pass__003.glt
+// expect output
+// 11 payload true
+// true true
+// assigned 2
+// assigned
+// assigned
+// assigned
+// -1
+// -1
+// false
+
+guide "variant.glt"
+
+struct payload {
+    int id
+    string text
+}
+
+int main() {
+    payload input = {11, "payload"}
+    sl::variant_generic<payload, int*, string>.variant value = sl::variant_generic<payload, int*, string>.make_0(input)
+    output(sl::variant_generic<payload, int*, string>.get_0(&value)->id, " ", sl::variant_generic<payload, int*, string>.get_0(&value)->text, " ", sl::variant_generic<payload, int*, string>.holds(&value, 0), "\n")
+
+    int number = 5
+    sl::variant_generic<payload, int*, string>.set_1(&value, &number)
+    output(*sl::variant_generic<payload, int*, string>.get_1(&value) == &number, " ", sl::variant_generic<payload, int*, string>.get_0(&value) == null, "\n")
+
+    sl::variant_generic<payload, int*, string>.set_2(&value, "assigned")
+    output(*sl::variant_generic<payload, int*, string>.get_2(&value), " ", sl::variant_generic<payload, int*, string>.index(&value), "\n")
+
+    sl::variant_generic<payload, int*, string>.variant copied = copy(value)
+    output(*sl::variant_generic<payload, int*, string>.get_2(&copied), "\n")
+
+    sl::variant_generic<payload, int*, string>.variant assigned
+    assigned = copied
+    output(*sl::variant_generic<payload, int*, string>.get_2(&assigned), "\n")
+
+    sl::variant_generic<payload, int*, string>.variant moved_assigned
+    moved_assigned = move(assigned)
+    output(*sl::variant_generic<payload, int*, string>.get_2(&moved_assigned), "\n")
+    output(sl::variant_generic<payload, int*, string>.index(&assigned), "\n")
+
+    sl::variant_generic<payload, int*, string>.reset(&moved_assigned)
+    output(sl::variant_generic<payload, int*, string>.index(&moved_assigned), "\n")
+    output(sl::variant_generic<payload, int*, string>.has_value(null), "\n")
+    return 0
+}

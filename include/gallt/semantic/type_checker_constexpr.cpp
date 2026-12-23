@@ -1,9 +1,11 @@
 #include "../semantic/type_checker.hpp"
 #include "../parser/ast_visitor.hpp"
+#include "../parser/ast_text.hpp"
 #include "type_checker_detail.hpp"
 #include "../semantic/constant_folding.hpp"
 #include "../common/literal.hpp"
 #include <cstdio>
+#include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -76,6 +78,24 @@ namespace gallt {
             const AST::ReflectExpression* expression,
             AST::Type& type) {
             return reflection_operand_type(expression, type);
+        };
+
+        host.lookup_address = [this](const AST::Expression* expression,
+            std::string& address, bool& is_function) {
+            if (expression == nullptr) { return false; }
+            address = AST::expression_text(expression);
+            is_function = false;
+            if (auto* primary =
+                dynamic_cast<const AST::PrimaryExpression*>(expression)) {
+                if (primary->kind ==
+                    AST::PrimaryExpression::Kind::Identifier) {
+                    Symbol* symbol =
+                        lookup_symbol(primary->identifier, false);
+                    is_function = symbol != nullptr &&
+                        symbol->kind == SymbolKind::Function;
+                }
+            }
+            return !address.empty();
         };
 
         host.reflection_error = [this](
@@ -292,7 +312,11 @@ namespace gallt {
         }
 
         if (auto* statement = dynamic_cast<const ExpressionStatement*>(stmt)) {
-            validate_constexpr_expression(statement->expr.get());
+            if (!statement->resolved_as_type &&
+                statement->expr != nullptr) {
+                validate_constexpr_expression(
+                    statement->expr.get());
+            }
             return;
         }
 
@@ -526,9 +550,7 @@ namespace gallt {
             return;
         }
 
-        if ((builtin != nullptr &&
-                builtin->family == builtin_catalog::BuiltinFamily::File) ||
-            name == "output" || name == "erroutput" ||
+        if (name == "output" || name == "erroutput" ||
             name == "input" || name == "free" || name == "heap") {
             report_constexpr_operation(call, name, true);
             return;
@@ -538,43 +560,31 @@ namespace gallt {
     }
 
     bool TypeChecker::evaluate_constexpr_expression(const AST::Expression* expr,
-        ConstexprValue& out) {
+        ConstexprValue& out, bool diagnose_failure) {
         const std::size_t errors_before = diag_.error_count();
         constexpr_interpreter_.reset_failure();
 
         if (constexpr_interpreter_.evaluate(expr, out)) { return true; }
-
-        if (constexpr_interpreter_.resource_budget_exhausted()) {
-            constexpr_resource_budget_exhausted_ = true;
-        } else if (constexpr_interpreter_.failure() ==
-            ConstexprFailure::LimitExceeded &&
-            diag_.error_count() == errors_before) {
-            report_error_template(expr != nullptr ? expr->location
-                                                  : SourceLocation(),
-                ErrorCode::ConstexprRecursionTooDeep, {});
+        if (diagnose_failure) {
+            diagnose_constexpr_failure(expr != nullptr ? expr->location
+                                                      : SourceLocation(),
+                AST::expression_text(expr), errors_before);
         }
-
         return false;
     }
 
     bool TypeChecker::evaluate_constexpr_function_call(
         const AST::FunctionDefinition* function,
-        const std::vector<ConstexprValue>& arguments, ConstexprValue& out) {
+        const std::vector<ConstexprValue>& arguments, ConstexprValue& out,
+        const AST::PostfixExpression* call) {
         const std::size_t errors_before = diag_.error_count();
         constexpr_interpreter_.reset_failure();
 
         if (constexpr_interpreter_.call(function, arguments, out)) { return true; }
-
-        if (constexpr_interpreter_.resource_budget_exhausted()) {
-            constexpr_resource_budget_exhausted_ = true;
-        } else if (constexpr_interpreter_.failure() ==
-            ConstexprFailure::LimitExceeded &&
-            diag_.error_count() == errors_before) {
-            report_error_template(function != nullptr ? function->location
-                                                      : SourceLocation(),
-                ErrorCode::ConstexprRecursionTooDeep, {});
-        }
-
+        diagnose_constexpr_failure(call != nullptr ? call->location
+                                                  : SourceLocation(),
+            AST::expression_text(call),
+            errors_before);
         return false;
     }
 
@@ -587,18 +597,50 @@ namespace gallt {
         if (constexpr_interpreter_.evaluate_initializer(init, type, out)) {
             return true;
         }
+        const auto* expression = init != nullptr
+            ? dynamic_cast<const ExpressionInitializer*>(init) : nullptr;
+        diagnose_constexpr_failure(init != nullptr ? init->location
+                                                  : SourceLocation(),
+            expression != nullptr ? AST::expression_text(expression->expr.get())
+                                  : "initializer for '" + type.to_string() + "'",
+            errors_before);
+        return false;
+    }
+
+    void TypeChecker::diagnose_constexpr_failure(SourceLocation location,
+        const std::string& expression, std::size_t errors_before) {
+        if (diag_.error_count() != errors_before) { return; }
 
         if (constexpr_interpreter_.resource_budget_exhausted()) {
             constexpr_resource_budget_exhausted_ = true;
-        } else if (constexpr_interpreter_.failure() ==
-            ConstexprFailure::LimitExceeded &&
-            diag_.error_count() == errors_before) {
-            report_error_template(init != nullptr ? init->location
-                                                  : SourceLocation(),
-                ErrorCode::ConstexprRecursionTooDeep, {});
+            return;
         }
 
-        return false;
+        if (constexpr_interpreter_.failure() ==
+            ConstexprFailure::LimitExceeded) {
+            report_error_template(location,
+                ErrorCode::ConstexprRecursionTooDeep, {});
+            return;
+        }
+
+        const ConstexprFailureReason reason =
+            constexpr_interpreter_.failure_reason();
+        if (reason != ConstexprFailureReason::None) {
+            report_error_template(location,
+                ErrorCode::CompileTimeEvaluationFailed,
+                { expression.empty() ? std::string("<expression>") : expression,
+                    std::string(constexpr_failure_reason_text(reason)) });
+            return;
+        }
+
+        if (constexpr_internal_failure_) { return; }
+        constexpr_internal_failure_ = true;
+        std::cerr << "sgc: internal compile-time evaluation failure";
+        if (location.is_valid()) {
+            std::cerr << " at " << location.filename << ':' << location.line
+                      << ':' << location.column;
+        }
+        std::cerr << " while evaluating '" << expression << "'\n";
     }
 
     const AST::FunctionDefinition* TypeChecker::resolve_constexpr_function(
@@ -707,6 +749,10 @@ namespace gallt {
         if (decl == nullptr || !decl->type.is_const || decl->initializer == nullptr) {
             return;
         }
+        if (constexpr_owner_ != nullptr &&
+            current_function_ == constexpr_owner_) {
+            return;
+        }
 
         std::string offender_type;
         std::string offender_member;
@@ -788,12 +834,16 @@ namespace gallt {
             arguments.push_back(appended);
         }
 
+        bool arguments_are_constant = true;
         for (std::size_t i = 0; i < arguments.size(); ++i) {
             if (is_compile_time_constant_expression(arguments[i])) { continue; }
             report_error_template(arguments[i]->location,
                 ErrorCode::ConstexprArgumentNotConstant,
                 { function->name, std::to_string(i + 1) });
+            arguments_are_constant = false;
         }
+
+        if (!arguments_are_constant) { return; }
 
         std::vector<ConstexprValue> values;
         values.reserve(arguments.size());
@@ -805,7 +855,7 @@ namespace gallt {
         }
 
         ConstexprValue result;
-        if (!evaluate_constexpr_function_call(function, values, result)) {
+        if (!evaluate_constexpr_function_call(function, values, result, call)) {
             return;
         }
 
@@ -907,6 +957,9 @@ namespace gallt {
                 valid = false;
                 continue;
             }
+            if (constexpr_owner_ != nullptr) {
+                continue;
+            }
 
             ConstexprValue value;
             if (!evaluate_constexpr_expression(argument, value)) {
@@ -918,6 +971,9 @@ namespace gallt {
 
         if (!valid) {
             return AST::Type::make_error();
+        }
+        if (constexpr_owner_ != nullptr) {
+            return AST::Type::make_void();
         }
         if (deferred) {
             return AST::Type::make_void();
@@ -1268,7 +1324,9 @@ namespace gallt {
         }
 
         bool EnterExpressionStatement(ExpressionStatement* node) override {
-            owner_.fold_expression(node->expr);
+            if (!node->resolved_as_type) {
+                owner_.fold_expression(node->expr);
+            }
             return false;
         }
 
@@ -1305,9 +1363,9 @@ namespace gallt {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
-        bool EnterUncondDefinition(UncondDefinition*) override { return false; }
+        bool EnterConditionRemoval(ConditionRemoval*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 
@@ -1347,6 +1405,24 @@ namespace gallt {
     void TypeChecker::apply_constexpr_folding(AST::Program& program) {
         if (constexpr_calls_.empty() && reflection_properties_.empty()) {
             return;
+        }
+
+        for (const auto& entry : constexpr_calls_) {
+            const AST::PostfixExpression* call = entry.first;
+            const ConstexprValue& value = entry.second;
+            if (call == nullptr ||
+                (value.type.kind != TypeKind::Struct &&
+                    value.type.kind != TypeKind::Array)) {
+                continue;
+            }
+
+            auto initializer = make_constexpr_initializer(
+                call->location, value.type, value);
+            if (initializer == nullptr) { continue; }
+            const AST::Initializer* raw = initializer.get();
+            constexpr_aggregate_initializer_storage_.push_back(
+                std::move(initializer));
+            constexpr_aggregate_initializers_[call] = raw;
         }
 
         for (auto& top : program.top_levels) {

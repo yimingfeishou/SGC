@@ -1,0 +1,10 @@
+// lang__union__error__004.glt
+// expect error ER 0019
+
+union InvalidDefault {
+    int value = 1
+}
+
+int main() {
+    return 0
+}

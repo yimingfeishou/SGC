@@ -1,5 +1,5 @@
 // lang__const_fn__error__002.glt
-// expect error ER 0147
+// expect error ER 0141
 
 int f(int x) const {
     builtin::strwrite("hi")

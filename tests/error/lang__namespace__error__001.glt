@@ -1,5 +1,5 @@
 // lang__namespace__error__001.glt
-// expect error ER 0122
+// expect error ER 0116
 
 namespace tools {
     export int add(int a, int b) {

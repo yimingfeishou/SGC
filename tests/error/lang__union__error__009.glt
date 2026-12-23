@@ -1,0 +1,12 @@
+// lang__union__error__009.glt
+// expect error ER 0146
+
+[noctor] union NoConstruct {
+    int value
+}
+
+int main() {
+    NoConstruct* value = construct NoConstruct()
+    destruct value
+    return 0
+}

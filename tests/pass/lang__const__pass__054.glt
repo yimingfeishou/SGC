@@ -1,0 +1,35 @@
+// lang__const__pass__054.glt
+// expect output
+// 4 1 nested constant text tail text longer than fifteen 2
+
+int destroyed = 0
+
+struct Inner {
+    string label
+    int values[2]
+}
+
+struct Outer {
+    int id
+    Inner inner
+    string tail
+
+    destructor () {
+        destroyed = destroyed + 1
+    }
+}
+
+Outer make_outer() const {
+    Outer value = {7, {"nested constant text", {3, 4}}, "tail text longer than fifteen"}
+    return value
+}
+
+int main() {
+    int member = make_outer().inner.values[1]
+    int after_member = destroyed
+    Outer assigned = {0, {"", {0, 0}}, ""}
+    assigned = make_outer()
+
+    output(member, " ", after_member, " ", assigned.inner.label, " ", assigned.tail, " ", destroyed)
+    return 0
+}

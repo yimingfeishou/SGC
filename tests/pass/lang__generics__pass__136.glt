@@ -1,0 +1,29 @@
+// lang__generics__pass__136.glt
+// expect output true true true
+
+struct Triple {
+    int x
+    int y
+    int z
+}
+
+generic Probe<T, U> {
+    bool same_all() {
+        return T.is_same<U, int>
+    }
+
+    bool convertible_all() {
+        return T.is_convertible<double, U>
+    }
+}
+
+generic Has<T> {
+    bool members() {
+        return T.has_member<"x", "y", "z">
+    }
+}
+
+int main() {
+    output(Probe<int, int>.same_all(), " ", Probe<int, int>.convertible_all(), " ", Has<Triple>.members())
+    return 0
+}

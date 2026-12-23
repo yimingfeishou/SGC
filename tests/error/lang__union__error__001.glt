@@ -1,0 +1,10 @@
+// lang__union__error__001.glt
+// expect error ER 0166
+
+union Invalid {
+    string text
+}
+
+int main() {
+    return 0
+}

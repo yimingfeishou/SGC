@@ -193,7 +193,7 @@ namespace gallt {
         }
 
         if (postfix->op != PostfixExpression::Operator::Dot ||
-            base.type.kind != TypeKind::Struct) {
+            !base.type.is_struct_or_union()) {
             return false;
         }
 
@@ -214,8 +214,10 @@ namespace gallt {
             if (definition->members[i].name != postfix->member_name) {
                 continue;
             }
-            if (i >= base.elements.size()) { return false; }
-            out = base.elements[i];
+            const std::size_t element =
+                base.type.kind == TypeKind::Union ? 0 : i;
+            if (element >= base.elements.size()) { return false; }
+            out = base.elements[element];
             return true;
         }
 
@@ -665,6 +667,15 @@ namespace gallt {
             splices.empty() ? nullptr : &splices);
         Parser parser(lexer, emit_diag, true);
         std::unordered_set<std::string> non_type_names;
+        std::unordered_set<std::string> type_names;
+
+        for (const auto& type : sub.types) {
+            type_names.insert(type.first);
+        }
+
+        for (const auto& pack : sub.type_packs) {
+            type_names.insert(pack.first);
+        }
 
         for (const auto& constant : sub.constants) {
             non_type_names.insert(constant.first);
@@ -674,6 +685,7 @@ namespace gallt {
             non_type_names.insert(pack.first);
         }
 
+        parser.seed_generic_type_names(type_names);
         parser.seed_generic_non_type_names(non_type_names);
         auto program = parser.parse();
 
@@ -720,8 +732,8 @@ namespace gallt {
                 if (!flush_pending()) { return false; }
                 top.release();
                 std::unique_ptr<GenericDefinition> owned(generic);
-                if (!register_generated_generic_definition(
-                    std::move(owned))) {
+                if (!register_generated_generic_definition_in_context(
+                    std::move(owned), sub, loc)) {
                     return false;
                 }
                 continue;
@@ -742,12 +754,56 @@ namespace gallt {
         return flush_pending();
     }
 
+    std::string GenericExpander::generated_namespace_context(
+        const Substitution& sub) const {
+        std::string internal_name = sub.instance.generic_name;
+        if (sub.instantiated_definition != nullptr &&
+            !sub.instantiated_definition->name.empty()) {
+            internal_name = sub.instantiated_definition->name;
+        }
+        return namespaces_.namespace_context_for_generic(internal_name);
+    }
+
+    bool GenericExpander::register_generated_generic_definition_in_context(
+        std::unique_ptr<GenericDefinition> definition,
+        const Substitution& sub, SourceLocation loc) {
+        if (definition == nullptr) { return true; }
+        const std::string namespace_context =
+            generated_namespace_context(sub);
+        if (!namespace_context.empty()) {
+            std::vector<std::unique_ptr<TopLevel>> lowered;
+            lowered.push_back(std::move(definition));
+            if (!namespaces_.lower_new_top_levels(
+                lowered, namespace_context, true)) {
+                return false;
+            }
+            if (lowered.size() != 1) {
+                report(loc, ErrorCode::EmitBlockNotExpandable,
+                    std::vector<std::string>());
+                return false;
+            }
+            auto* lowered_generic =
+                dynamic_cast<GenericDefinition*>(lowered.front().get());
+            if (lowered_generic == nullptr) {
+                report(loc, ErrorCode::EmitBlockNotExpandable,
+                    std::vector<std::string>());
+                return false;
+            }
+            lowered.front().release();
+            definition.reset(lowered_generic);
+        }
+        return register_generated_generic_definition(std::move(definition));
+    }
+
     bool GenericExpander::adopt_emit_top_levels(
         std::vector<std::unique_ptr<TopLevel>>& nodes, const Substitution& sub,
         std::vector<TopLevel*>& member_ptrs,
         std::vector<std::unique_ptr<TopLevel>>& owner) {
         if (nodes.empty()) { return true; }
-        if (!namespaces_.lower_new_top_levels(nodes)) { return false; }
+        if (!namespaces_.lower_new_top_levels(
+            nodes, generated_namespace_context(sub))) {
+            return false;
+        }
 
         for (auto& top : nodes) {
             if (auto* external = dynamic_cast<ExternDeclaration*>(top.get())) {

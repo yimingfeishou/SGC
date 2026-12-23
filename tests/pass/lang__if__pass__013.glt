@@ -2,7 +2,7 @@
 // expect output
 // 2
 
-@cond VALUE = 2
+@set VALUE = 2
 
 @if (VALUE == 1)
 int choose() {

@@ -1,0 +1,18 @@
+// lang__size__pass__021.glt
+// expect output
+// 4 4 16 8 8 8
+
+struct Record {
+    int first
+    double second
+}
+
+typealias Count = int
+typealias Pair = Record
+typealias Predicate = int(int)
+typealias PredicatePointer = Predicate*
+
+int main() {
+    output(size(Count), " ", align(Count), " ", size(Pair), " ", align(Pair), " ", size(PredicatePointer), " ", align(PredicatePointer), "\n")
+    return 0
+}

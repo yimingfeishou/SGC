@@ -1,0 +1,33 @@
+// lang__function_type__pass__009.glt
+// expect output
+// 31
+
+int calls = 0
+
+int bump(int value) {
+    calls += 1
+    return value + 1
+}
+
+struct Marker {
+    int value
+
+    constructor() {
+        calls += 10
+    }
+}
+
+generic CallHolder<T> {
+    void Collision() {
+        calls += 20
+    }
+}
+
+int main() {
+    int(int)
+    bump(1)
+    construct Marker()
+    CallHolder<int>.Collision()
+    output(calls, "\n")
+    return 0
+}

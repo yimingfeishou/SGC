@@ -29,6 +29,57 @@ namespace gallt {
         }
     }
 
+    void GenericExpander::resolve_type_candidate(
+        ExpressionStatement* statement) {
+        if (statement == nullptr ||
+            !statement->has_type_candidate) {
+            return;
+        }
+        if (statement->resolved_as_type) {
+            statement->expr.reset();
+            return;
+        }
+        if (!statement->prefer_type) {
+            if (statement->expr != nullptr) {
+                statement->has_type_candidate = false;
+                statement->type_candidate = Type::make_void();
+            }
+            return;
+        }
+
+        const std::size_t errors_before = diag_.error_count();
+        Type resolved = statement->type_candidate;
+        resolve_type(resolved, statement->location);
+        statement->type_candidate = std::move(resolved);
+        if (diag_.error_count() != errors_before) {
+            statement->expr.reset();
+            statement->has_type_candidate = false;
+            statement->prefer_type = false;
+            statement->resolved_as_type = true;
+            return;
+        }
+
+        const type_checker_detail::StructDefinitionLookup lookup =
+            [this](const Type& candidate)
+                -> const StructDefinition* {
+            return lookup_struct_definition(candidate);
+        };
+        const bool valid = type_checker_detail::
+            function_type_candidate_issue(
+            statement->type_candidate, lookup) ==
+            type_checker_detail::FunctionTypeCandidateIssue::None;
+        if (valid) {
+            statement->expr.reset();
+            statement->has_type_candidate = false;
+            statement->prefer_type = false;
+            statement->resolved_as_type = true;
+        } else if (statement->expr != nullptr) {
+            statement->has_type_candidate = false;
+            statement->prefer_type = false;
+            statement->type_candidate = Type::make_void();
+        }
+    }
+
     class GenericExpander::ExpressionExpander : public AST::AstRewriter {
     public:
         explicit ExpressionExpander(GenericExpander& owner) : owner_(owner) {

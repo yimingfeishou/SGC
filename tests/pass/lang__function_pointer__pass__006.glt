@@ -1,0 +1,36 @@
+// lang__function_pointer__pass__006.glt
+// expect output
+// 41 49
+
+struct Handle {
+    int* p
+}
+
+struct Slot {
+    int* p
+    int value
+}
+
+Handle echo_handle(Handle value) {
+    return value
+}
+
+Slot echo_slot(Slot value) {
+    return value
+}
+
+int main() {
+    int first = 41
+    int second = 42
+
+    Handle handle = {&first}
+    Handle(Handle)* fp_handle = &echo_handle
+    Handle indirect_handle = fp_handle(handle)
+
+    Slot slot = {&second, 7}
+    Slot(Slot)* fp_slot = &echo_slot
+    Slot indirect_slot = fp_slot(slot)
+
+    output(*indirect_handle.p, " ", *indirect_slot.p + indirect_slot.value)
+    return 0
+}

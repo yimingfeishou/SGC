@@ -2,8 +2,8 @@
 // expect output
 // Number Binary
 
-typealias int = Number
-typealias int(int, int)* = Binary
+typealias Number = int
+typealias Binary = int(int, int)*
 
 generic TypeName<T> {
     string value() {

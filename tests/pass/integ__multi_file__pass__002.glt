@@ -15,11 +15,13 @@ extern int add from nr_import_provider (int a, int b)
 extern int bump from nr_import_provider ()
 extern int weight_of from nr_import_provider (Packet p)
 extern int text_len from nr_import_provider (string* ptext)
-extern string make_text from nr_import_provider (int n)
+extern void make_text from nr_import_provider (int n, string* out)
 
 int main() {
     Packet packet = {7, 21}
     string message = "hello"
-    output("add=", add(2, 3), " bump=", bump(), " weight=", weight_of(packet), " len=", text_len(&message), " text=", make_text(3), " app_counter=", library_counter, "\n")
+    string text
+    make_text(3, &text)
+    output("add=", add(2, 3), " bump=", bump(), " weight=", weight_of(packet), " len=", text_len(&message), " text=", text, " app_counter=", library_counter, "\n")
     return 0
 }

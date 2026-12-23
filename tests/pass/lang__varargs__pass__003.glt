@@ -22,13 +22,13 @@ int with_head(int first, int... rest) {
 }
 
 int main() {
-    int pick(int...)* = &sum_all
+    int(int...)* pick = &sum_all
     output(pick(1, 2, 3), "\n")
-    int fixed(int, int)* = &plain
+    int(int, int)* fixed = &plain
     output(fixed(9, 4), "\n")
-    int leading(int, int...)* = &with_head
+    int(int, int...)* leading = &with_head
     output(leading(10), "\n")
-    int empty(int...)* = pick
+    int(int...)* empty = pick
     output(empty(4, 5), "\n")
     return 0
 }

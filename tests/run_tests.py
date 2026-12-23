@@ -30,6 +30,7 @@ COMPILERS = {
 
 ERROR_RE = re.compile(r"\bER\s*(\d{4})\b", re.IGNORECASE)
 CLIB_RE = re.compile(r'(?m)^\s*clib\s*\(\s*"([^"]+)"\s*\)')
+EXPORT_FUNCTION_RE = re.compile(r"(?m)^\s*export\s+[^(\n]*?([^\s(]+)\s*\(")
 FILENAME_RE = re.compile(r"^[a-z]+__[a-z0-9_]+__(?:pass|error)__\d{3}\.glt$")
 RUNTIME_LINK_RE = re.compile(
     r"(?m)^// sgc-runtime-link (static|dynamic|none)$")
@@ -296,6 +297,15 @@ def compile_program(
                 provider_output += ".a"
             provider_project = work / provider.name
             shutil.copy2(provider, provider_project)
+            provider_text = provider.read_text(encoding="utf-8", errors="replace")
+            exported_symbols = EXPORT_FUNCTION_RE.findall(provider_text)
+            provider_flags = ["-G"] if "gallt_abi" in provider.name else []
+            export_manifest = provider.with_suffix(".exports")
+            if export_manifest.is_file():
+                shutil.copy2(export_manifest, work / export_manifest.name)
+                provider_flags.extend(["--export-file", export_manifest.name])
+            elif exported_symbols:
+                provider_flags.extend(["--export-list", ",".join(exported_symbols)])
             provider_command = [
                 str(compiler),
                 "-q",
@@ -306,6 +316,7 @@ def compile_program(
                 str(work / provider_output),
                 "--runtime-link",
                 "none",
+                *provider_flags,
             ]
             provider_run = subprocess.run(
                 provider_command,

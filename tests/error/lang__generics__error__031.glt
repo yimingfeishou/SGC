@@ -1,5 +1,5 @@
 // lang__generics__error__031.glt
-// expect error ER 0076
+// expect error ER 0070
 
 generic Box<int> {
     struct Box {

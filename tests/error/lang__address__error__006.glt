@@ -1,0 +1,23 @@
+// lang__address__error__006.glt
+// expect error ER 0036
+
+int add(int a, int b) {
+    return a + b
+}
+
+int sub(int a, int b) {
+    return a - b
+}
+
+int(int, int)* choose(bool first) {
+    if (first) {
+        return &add
+    } else {
+        return &sub
+    }
+}
+
+int main() {
+    int(int, int)* invalid = &choose(true)
+    return 0
+}

@@ -1,0 +1,57 @@
+// lang__file__pass__013.glt
+// expect exit 0
+
+guide "file.glt"
+
+int main() {
+    string path = "tests/work/filewriteview_sync_probe.bin"
+    sl::file* writer = sl::fileopen(path, "wb")
+    if (writer == null) {
+        return 1
+    }
+    char initial_bytes[6] = {'a', 'b', 'c', 'd', 'e', 'f'}
+    sl::string_view initial = sl::string_view(initial_bytes, 6)
+    if (sl::filewriteview(writer, initial) != 6) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 2
+    }
+    sl::fileclose(writer)
+    sl::file* handle = sl::fileopen(path, "r+b")
+    if (handle == null) {
+        sl::fileremove(path)
+        return 3
+    }
+    if (sl::filegetc(handle) != 'a') {
+        sl::fileclose(handle)
+        sl::fileremove(path)
+        return 4
+    }
+    char replacement_bytes[3] = {'X', 'Y', 'Z'}
+    sl::string_view replacement = sl::string_view(replacement_bytes, 3)
+    if (sl::filewriteview(handle, replacement) != 3) {
+        sl::fileclose(handle)
+        sl::fileremove(path)
+        return 5
+    }
+    sl::fileclose(handle)
+    sl::file* reader = sl::fileopen(path, "rb")
+    if (reader == null) {
+        sl::fileremove(path)
+        return 6
+    }
+    char result[6]
+    if (sl::fileread(reader, result, 6) != 6) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 7
+    }
+    if (result[0] != 'a' || result[1] != 'X' || result[2] != 'Y' || result[3] != 'Z' || result[4] != 'e' || result[5] != 'f') {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 8
+    }
+    sl::fileclose(reader)
+    sl::fileremove(path)
+    return 0
+}

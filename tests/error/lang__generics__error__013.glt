@@ -1,5 +1,5 @@
 // lang__generics__error__013.glt
-// expect error ER 0136
+// expect error ER 0130
 
 generic Project<T...> {
     int first_value() {

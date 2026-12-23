@@ -42,8 +42,8 @@ namespace gallt {
         void process_statement_list(std::vector<std::unique_ptr<AST::Statement>>& stmts);
         void process_block(AST::Block* block);
 
-        void handle_condition_definition(AST::CondDefinition* node);
-        void handle_condition_removal(AST::UncondDefinition* node);
+        void handle_condition_definition(AST::ConditionDefinition* node);
+        void handle_condition_removal(AST::ConditionRemoval* node);
         bool evaluate_condition(AST::Expression* expr, Evaluation& out);
         bool evaluateNamedCondition(const std::string& name, SourceLocation loc,
             Evaluation& out);

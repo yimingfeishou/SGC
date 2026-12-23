@@ -1,5 +1,5 @@
 // lang__emit__error__011.glt
-// expect error ER 0142
+// expect error ER 0136
 
 generic Bad<T> {
     const for (int i = 0; i < 1; i++) {

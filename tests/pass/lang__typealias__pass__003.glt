@@ -3,11 +3,11 @@
 // 4 7 11
 
 namespace values {
-    typealias int = nint
+    typealias nint = int
     nint base = 4
 }
 
-typealias int = topint
+typealias topint = int
 
 access namespace values
 

@@ -1,5 +1,5 @@
 // lang__const__error__026.glt
-// expect error ER 0144
+// expect error ER 0138
 
 int twice(int x) {
     return x * 2

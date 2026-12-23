@@ -63,6 +63,9 @@ namespace gallt {
                     }
                     struct_scopes_.back()[struct_def->name] = struct_def;
                     Symbol sym = Symbol::make_struct(struct_def->name, struct_def->location, struct_def);
+                    if (struct_def->is_union) {
+                        sym.type = AST::Type::make_union(struct_def->name);
+                    }
                     sym.type.resolved_struct = struct_def;
                     if (!sym_table_.declare(sym)) {
                         report_error(struct_def->location, ErrorCode::RedefinedIdentifier,
@@ -167,6 +170,9 @@ namespace gallt {
 
             owner_.struct_scopes_.back()[def->name] = def;
             Symbol sym = Symbol::make_struct(def->name, def->location, def);
+            if (def->is_union) {
+                sym.type = AST::Type::make_union(def->name);
+            }
             sym.type.resolved_struct = def;
 
             if (!owner_.sym_table_.declare(sym)) {
@@ -248,12 +254,12 @@ namespace gallt {
                         target_type.to_string() + "'");
                 } else if (!is_null_literal_expr(stmt->target.get()) &&
                     (target_type.pointee_type == nullptr ||
-                        target_type.pointee_type->kind != TypeKind::Struct)) {
+                        !target_type.pointee_type->is_struct_or_union())) {
                     owner_.report_error_template(stmt->location,
                         ErrorCode::SpecialMemberOnNonStruct,
                         { target_type.to_string() });
                 } else if (target_type.pointee_type &&
-                    target_type.pointee_type->kind == TypeKind::Struct) {
+                    target_type.pointee_type->is_struct_or_union()) {
                     const AST::StructDefinition* def =
                         target_type.pointee_type->resolved_struct;
                     if (def == nullptr) {
@@ -292,11 +298,11 @@ namespace gallt {
             return report_unknown_node(node);
         }
 
-        bool EnterCondDefinition(AST::CondDefinition* node) override {
+        bool EnterConditionDefinition(AST::ConditionDefinition* node) override {
             return report_unknown_node(node);
         }
 
-        bool EnterUncondDefinition(AST::UncondDefinition* node) override {
+        bool EnterConditionRemoval(AST::ConditionRemoval* node) override {
             return report_unknown_node(node);
         }
 
@@ -408,7 +414,7 @@ namespace gallt {
             return;
         }
 
-        if (type.kind != AST::TypeKind::Struct) {
+        if (!type.is_struct_or_union()) {
             return;
         }
 
@@ -416,18 +422,24 @@ namespace gallt {
             auto found = struct_scopes_[i - 1].find(type.struct_name);
             if (found != struct_scopes_[i - 1].end()) {
                 type.resolved_struct = found->second;
+                type.kind = found->second->is_union
+                    ? AST::TypeKind::Union : AST::TypeKind::Struct;
                 return;
             }
         }
 
         if (preferred != nullptr && preferred->name == type.struct_name) {
             type.resolved_struct = const_cast<AST::StructDefinition*>(preferred);
+            type.kind = preferred->is_union
+                ? AST::TypeKind::Union : AST::TypeKind::Struct;
             return;
         }
 
         auto found = struct_defs_.find(type.struct_name);
         if (found != struct_defs_.end()) {
             type.resolved_struct = found->second;
+            type.kind = found->second->is_union
+                ? AST::TypeKind::Union : AST::TypeKind::Struct;
         }
     }
 

@@ -61,11 +61,11 @@ namespace gallt {
             return true;
         }
 
-        bool EnterCondDefinition(const CondDefinition* node) override {
+        bool EnterConditionDefinition(const ConditionDefinition* node) override {
             return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
         }
 
-        bool EnterUncondDefinition(const UncondDefinition* node) override {
+        bool EnterConditionRemoval(const ConditionRemoval* node) override {
             return reject(node, ErrorCode::CompileTimeConditionOutsideGenericBlock);
         }
 
@@ -292,7 +292,7 @@ namespace gallt {
         AST::GenericArgument& arg, SourceLocation loc) {
         if (!arg.is_ambiguous_name) { return false; }
 
-        const std::string name = arg.type.kind == TypeKind::Struct
+        const std::string name = arg.type.is_struct_or_union()
             ? arg.type.struct_name : arg.text;
         const ShortBinding* binding = lookup_short_binding(name);
 
@@ -942,7 +942,9 @@ namespace gallt {
         for (TopLevel* member : block_member_ptrs) {
             if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
                 std::string mangled = instantiated_name(sd->name);
-                sub.types[sd->name] = Type::make_struct(mangled);
+                sub.types[sd->name] = sd->is_union
+                    ? Type::make_union(mangled)
+                    : Type::make_struct(mangled);
                 sub.members[sd->name] = mangled;
             } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
                 sub.members[fd->name] = fd->is_export
@@ -966,6 +968,7 @@ namespace gallt {
                     if (instantiated_members_.insert(mangled).second) {
                         auto clone = std::make_unique<StructDefinition>(sd->location, mangled,
                             std::vector<StructDefinition::Member>{});
+                        clone->is_union = sd->is_union;
                         clone->no_ctor = sd->no_ctor;
                         clone->no_dtor = sd->no_dtor;
                         clone->no_copy = sd->no_copy;
@@ -1305,7 +1308,9 @@ namespace gallt {
 
             if (auto* sd = dynamic_cast<StructDefinition*>(member)) {
                 const std::string target = instance_key + "$" + sd->name;
-                local_sub.types[sd->name] = Type::make_struct(target);
+                local_sub.types[sd->name] = sd->is_union
+                    ? Type::make_union(target)
+                    : Type::make_struct(target);
                 local_sub.members[sd->name] = target;
             } else if (auto* fd = dynamic_cast<FunctionDefinition*>(member)) {
                 local_sub.members[fd->name] =
@@ -1408,8 +1413,11 @@ namespace gallt {
                             }
                             block_item.release();
                             std::unique_ptr<GenericDefinition> owned(generic);
-                            if (!register_generated_generic_definition(
-                                std::move(owned))) {
+                            const SourceLocation generated_loc =
+                                generic->location;
+                            if (!register_generated_generic_definition_in_context(
+                                std::move(owned), local_sub,
+                                generated_loc)) {
                                 return false;
                             }
                             continue;
@@ -1684,7 +1692,9 @@ namespace gallt {
                 FunctionDefinition* generated_function =
                     const_cast<FunctionDefinition*>(function);
                 if (generated_item &&
-                    !namespaces_.rewrite_new_generated_top_level(generated_function)) {
+                    !namespaces_.rewrite_new_generated_top_level(
+                        generated_function,
+                        generated_namespace_context(local_sub))) {
                     return false;
                 }
                 member_ptrs.push_back(generated_function);
@@ -1698,7 +1708,9 @@ namespace gallt {
                 StructDefinition* generated_struct =
                     const_cast<StructDefinition*>(struct_def);
                 if (generated_item &&
-                    !namespaces_.rewrite_new_generated_top_level(generated_struct)) {
+                    !namespaces_.rewrite_new_generated_top_level(
+                        generated_struct,
+                        generated_namespace_context(local_sub))) {
                     return false;
                 }
                 member_ptrs.push_back(generated_struct);
@@ -1721,7 +1733,9 @@ namespace gallt {
                 VariableDeclaration* generated_variable =
                     const_cast<VariableDeclaration*>(variable);
                 if (generated_item &&
-                    !namespaces_.rewrite_new_generated_top_level(generated_variable)) {
+                    !namespaces_.rewrite_new_generated_top_level(
+                        generated_variable,
+                        generated_namespace_context(local_sub))) {
                     return false;
                 }
                 member_ptrs.push_back(generated_variable);
@@ -1771,7 +1785,8 @@ namespace gallt {
                 lowered.push_back(std::make_unique<AccessNamespaceStatement>(
                     access->location, access->path));
 
-                return namespaces_.lower_new_top_levels(lowered);
+                return namespaces_.lower_new_top_levels(
+                    lowered, generated_namespace_context(local_sub));
             }
 
             if (auto* external = dynamic_cast<ExternDeclaration*>(node)) {
@@ -2203,6 +2218,7 @@ namespace gallt {
         }
 
         bool EnterExpressionStatement(ExpressionStatement* node) override {
+            owner_.resolve_type_candidate(node);
             owner_.expand_expression(node->expr);
             return false;
         }
@@ -2251,7 +2267,7 @@ namespace gallt {
             return false;
         }
 
-        bool EnterCondDefinition(CondDefinition*) override { return false; }
+        bool EnterConditionDefinition(ConditionDefinition*) override { return false; }
 
         bool EnterConditionalBlock(ConditionalBlock*) override { return false; }
 

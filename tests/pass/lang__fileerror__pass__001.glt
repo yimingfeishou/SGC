@@ -2,13 +2,15 @@
 // expect output
 // 3
 
+guide "file.glt"
+
 int main() {
-    file* fp = builtin::fileopen("./sgc_definitely_missing_file.txt", "r")
+    sl::file* fp = sl::fileopen("./sgc_definitely_missing_file.txt", "r")
     if (fp != null) {
-        builtin::fileclose(fp)
+        sl::fileclose(fp)
         return 2
     }
-    int code = builtin::fileerror(null)
+    int code = sl::fileerror(null)
     output(code)
     if (code == 3) {
         return 0

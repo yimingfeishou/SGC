@@ -20,6 +20,9 @@ namespace gallt {
         std::string string_value;
         std::vector<ConstexprValue> elements;
         std::shared_ptr<AST::Type> reflected_type;
+        std::string address_value;
+        bool is_address = false;
+        bool address_is_function = false;
 
         bool valid() const { return type.kind != AST::TypeKind::Error; }
 
@@ -37,6 +40,8 @@ namespace gallt {
             const AST::ReflectExpression* target);
         static ConstexprValue make_reflect(
             const AST::Type& type);
+        static ConstexprValue make_address(std::string address,
+            bool is_function);
 
         bool is_arithmetic_value() const {
             return type.is_arithmetic();
@@ -52,6 +57,17 @@ namespace gallt {
         Unsupported,
         LimitExceeded,
     };
+
+    enum class ConstexprFailureReason {
+        None,
+        InvalidOperation,
+        InvalidEvaluationState,
+        MissingValue,
+        ConversionFailure,
+    };
+
+    std::string_view constexpr_failure_reason_text(
+        ConstexprFailureReason reason);
 
     class ConstexprInterpreter {
     public:
@@ -84,6 +100,8 @@ namespace gallt {
                 lookup_struct;
             std::function<bool(const AST::ReflectExpression* expression,
                 AST::Type& type)> resolve_reflect_type;
+            std::function<bool(const AST::Expression* expression,
+                std::string& address, bool& is_function)> lookup_address;
             std::function<bool(const AST::Type& reflected_type,
                 std::string_view property, ConstexprValue& out)>
                 reflection_property;
@@ -112,12 +130,14 @@ namespace gallt {
             const AST::Type& type, ConstexprValue& out);
 
         ConstexprFailure failure() const { return failure_; }
+        ConstexprFailureReason failure_reason() const { return failure_reason_; }
         bool resource_budget_exhausted() const {
             return resource_budget_exhausted_;
         }
 
         void reset_failure() {
             failure_ = ConstexprFailure::None;
+            failure_reason_ = ConstexprFailureReason::None;
             resource_budget_exhausted_ = false;
         }
 
@@ -156,6 +176,8 @@ namespace gallt {
         Host host_;
         std::vector<std::unordered_map<std::string, ConstexprValue>> scopes_;
         ConstexprFailure failure_ = ConstexprFailure::None;
+        ConstexprFailureReason failure_reason_ =
+            ConstexprFailureReason::None;
         bool resource_budget_exhausted_ = false;
         std::size_t call_depth_ = 0;
         std::size_t call_depth_limit_ = kDefaultCallDepth;
@@ -164,6 +186,8 @@ namespace gallt {
         std::uint64_t max_integer_exponent_ = kDefaultMaxIntegerExponent;
 
         bool fail(ConstexprFailure failure);
+        bool fail(ConstexprFailureReason reason);
+        bool fail(ConstexprFailure failure, ConstexprFailureReason reason);
         bool report_resource_budget_exhausted();
 
         bool eval(const AST::Expression* expr, ConstexprValue& out);

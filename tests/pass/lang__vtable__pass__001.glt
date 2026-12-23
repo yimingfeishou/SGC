@@ -3,8 +3,8 @@
 // Dog [Hello] says: Woof!I am a DogCat [Hi] says: Meow~I am a CatCat [Goodnight] says: Meow~
 
 struct AnimalVTable {
-    void speak(string)*
-    string get_name()*
+    void(string)* speak
+    string()* get_name
 }
 
 struct Animal {

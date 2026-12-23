@@ -1,0 +1,53 @@
+// lang__function_pointer__pass__007.glt
+// expect output
+// direct:7 2 1
+// indirect:7 2 1
+// direct_temp:7 2 1
+// indirect_temp:7 2 1
+
+int copies = 0
+int destroys = 0
+
+struct Box {
+    int value
+
+    copy_constructor (Box* other) {
+        value = other->value
+        copies = copies + 1
+    }
+
+    destructor () {
+        destroys = destroys + 1
+    }
+}
+
+Box echo(Box value) {
+    return value
+}
+
+int main() {
+    Box source
+    source.value = 7
+
+    output("direct:")
+    Box direct = echo(source)
+    output(direct.value, " ", copies, " ", destroys, "\n")
+
+    copies = 0
+    destroys = 0
+    Box(Box)* fp_echo = &echo
+    Box indirect = fp_echo(source)
+    output("indirect:")
+    output(indirect.value, " ", copies, " ", destroys, "\n")
+
+    copies = 0
+    destroys = 0
+    output("direct_temp:")
+    output(echo(source).value, " ", copies, " ", destroys, "\n")
+
+    copies = 0
+    destroys = 0
+    output("indirect_temp:")
+    output(fp_echo(source).value, " ", copies, " ", destroys, "\n")
+    return 0
+}

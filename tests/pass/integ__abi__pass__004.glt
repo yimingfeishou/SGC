@@ -1,0 +1,19 @@
+// integ__abi__pass__004.glt
+// expect output
+// 7 ok
+
+clib("export_collision_provider.lib")
+
+extern string getenv from libucrt (string name)
+extern int anchor from export_collision_provider ()
+
+int main() {
+    string direct = getenv("PATH")
+    string(string)* function = &getenv
+    string indirect = function("PATH")
+    if (builtin::strlen(direct) == 0) { return 2 }
+    if (builtin::strcompare(direct, indirect) != 0) { return 3 }
+    if (builtin::strfind(direct, "provider:") == 0) { return 4 }
+    output(anchor(), " ok\n")
+    return 0
+}

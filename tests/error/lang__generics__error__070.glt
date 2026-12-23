@@ -1,5 +1,5 @@
 // lang__generics__error__070.glt
-// expect error ER 0069
+// expect error ER 0063
 
 generic Token<T> {
     int Token = 41

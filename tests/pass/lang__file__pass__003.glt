@@ -1,32 +1,34 @@
 // lang__file__pass__003.glt
 // expect output
 
+guide "file.glt"
+
 int main() {
-    file* fp = builtin::fileopen("./sgc_eof_test.txt", "w")
+    sl::file* fp = sl::fileopen("./sgc_eof_test.txt", "w")
     if (fp == null) {
         return 3
     }
-    builtin::filewrite(fp, "ab")
-    builtin::fileclose(fp)
+    sl::filewrite(fp, "ab")
+    sl::fileclose(fp)
 
-    file* rp = builtin::fileopen("./sgc_eof_test.txt", "r")
+    sl::file* rp = sl::fileopen("./sgc_eof_test.txt", "r")
     if (rp == null) {
         return 3
     }
-    if (builtin::fileeof(rp) == true) {
-        builtin::fileclose(rp)
-        builtin::fileremove("./sgc_eof_test.txt")
+    if (sl::fileeof(rp) == true) {
+        sl::fileclose(rp)
+        sl::fileremove("./sgc_eof_test.txt")
         return 4
     }
     char buffer[8]
-    int n = builtin::fileread(rp, buffer, 8)
+    int n = sl::fileread(rp, buffer, 8)
     if (n != 2) {
-        builtin::fileclose(rp)
+        sl::fileclose(rp)
         return 5
     }
-    bool done = builtin::fileeof(rp)
-    builtin::fileclose(rp)
-    builtin::fileremove("./sgc_eof_test.txt")
+    bool done = sl::fileeof(rp)
+    sl::fileclose(rp)
+    sl::fileremove("./sgc_eof_test.txt")
     if (done == true) {
         return 0
     }

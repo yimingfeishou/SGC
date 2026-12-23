@@ -87,7 +87,6 @@ namespace gallt {
             if (name == "uchar") { return make_uchar(); }
             if (name == "bool") { return make_bool(); }
             if (name == "string") { return make_string(); }
-            if (name == "file") { return make_file(); }
             if (name == "void") { return make_void(); }
             return std::nullopt;
         }
@@ -148,9 +147,12 @@ namespace gallt {
                 size = 32;
                 align = 8;
                 return true;
-            case TypeKind::File:
             case TypeKind::Pointer:
+                size = 8;
+                align = 8;
+                return true;
             case TypeKind::Function:
+                if (!function_pointer) { return false; }
                 size = 8;
                 align = 8;
                 return true;
@@ -185,7 +187,6 @@ namespace gallt {
             case TypeKind::Uchar:
             case TypeKind::Bool:
             case TypeKind::String:
-            case TypeKind::File:
             case TypeKind::Void:
             case TypeKind::Reflect:
             case TypeKind::Error:
@@ -215,6 +216,7 @@ namespace gallt {
                     ? *pointee_type == *other.pointee_type
                     : pointee_type == other.pointee_type;
             case TypeKind::Struct:
+            case TypeKind::Union:
                 return struct_name == other.struct_name;
             case TypeKind::Function:
                 if (function_pointer != other.function_pointer) {
@@ -222,6 +224,10 @@ namespace gallt {
                 }
 
                 if (is_variadic != other.is_variadic) {
+                    return false;
+                }
+
+                if (is_c_variadic != other.is_c_variadic) {
                     return false;
                 }
 
@@ -283,6 +289,12 @@ namespace gallt {
                     }
 
                     out << "...";
+                } else if (type.is_c_variadic) {
+                    if (!type.parameter_types.empty()) {
+                        out << ", ";
+                    }
+
+                    out << "...";
                 }
                 out << ')';
             }
@@ -307,7 +319,6 @@ namespace gallt {
                 case TypeKind::Uchar:
                 case TypeKind::Bool:
                 case TypeKind::String:
-                case TypeKind::File:
                 case TypeKind::Void:
                 case TypeKind::Reflect:
                 case TypeKind::Error:
@@ -328,7 +339,6 @@ namespace gallt {
                     case TypeKind::Uchar:  out << "uchar"; break;
                     case TypeKind::Bool:   out << "bool"; break;
                     case TypeKind::String: out << "string"; break;
-                    case TypeKind::File:   out << "file"; break;
                     case TypeKind::Void:   out << "void"; break;
                     case TypeKind::Reflect: out << "reflect"; break;
                     case TypeKind::Error:  out << "error"; break;
@@ -401,6 +411,7 @@ namespace gallt {
                     }
                     break;
                 case TypeKind::Struct:
+                case TypeKind::Union:
                     if (type.is_const) {
                         out << "const ";
                     }
@@ -413,7 +424,8 @@ namespace gallt {
                         out << (type.source_name.empty()
                             ? type.struct_name : type.source_name);
                     } else {
-                        out << "struct " << type.struct_name;
+                        out << (type.kind == TypeKind::Union
+                            ? "union " : "struct ") << type.struct_name;
                     }
                     break;
                 case TypeKind::Function:
@@ -426,7 +438,7 @@ namespace gallt {
 
                     append_function_parameters(type, source_form, out,
                         reflection_form);
-                    if (!reflection_form || type.function_pointer) {
+                    if (type.function_pointer) {
                         out << '*';
                     }
                     if (type.is_const) {
@@ -457,11 +469,11 @@ namespace gallt {
                     out << "void";
                 }
 
-                out << ' ' << name;
                 append_function_parameters(type, true, out, true);
                 if (type.function_pointer) {
                     out << '*';
                 }
+                out << ' ' << name;
 
                 if (type.is_const) {
                     out << " const";

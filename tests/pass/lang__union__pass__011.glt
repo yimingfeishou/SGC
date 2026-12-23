@@ -1,0 +1,20 @@
+// lang__union__pass__011.glt
+// expect output
+// owned true
+
+struct PointerLeaf {
+    int* pointer
+}
+
+struct NontrivialHolder {
+    string text
+    PointerLeaf leaf
+}
+
+int main() {
+    int value = 23
+    NontrivialHolder source = {"owned", {&value}}
+    NontrivialHolder copied = deep_copy(source)
+    output(copied.text, " ", copied.leaf.pointer == source.leaf.pointer)
+    return 0
+}

@@ -1,0 +1,21 @@
+// lang__union__pass__012.glt
+// expect output
+// 12
+
+union Number {
+    int integer
+    uint bits
+}
+
+Number operator + (Number left, Number right) {
+    Number result = {left.integer + right.integer}
+    return result
+}
+
+int main() {
+    Number left = {5}
+    Number right = {7}
+    Number sum = left + right
+    output(sum.integer)
+    return 0
+}

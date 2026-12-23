@@ -2,7 +2,7 @@
 // expect output
 // 4
 
-@cond ON = 1
+@set ON = 1
 
 @if (ON == 1)
 int helper() {

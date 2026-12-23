@@ -2,7 +2,7 @@
 // expect output
 // 2 7
 
-@cond FEATURE = 2
+@set FEATURE = 2
 
 namespace tools {
     @if (FEATURE == 1) {

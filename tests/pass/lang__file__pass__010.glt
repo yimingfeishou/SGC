@@ -1,0 +1,32 @@
+// lang__file__pass__010.glt
+// expect exit 0
+
+guide "file.glt"
+
+int main() {
+    string path = "tests/work/file_close_cycle.txt"
+    sl::file* writer = sl::fileopen(path, "wb")
+    if (writer == null) {
+        return 1
+    }
+    if (!sl::fileclose(writer)) {
+        sl::fileremove(path)
+        return 2
+    }
+    int i = 0
+    while (i < 4096) {
+        sl::file* reader = sl::fileopen(path, "rb")
+        if (reader == null) {
+            sl::fileremove(path)
+            return 3
+        }
+        sl::file* alias = reader
+        if (!sl::fileclose(alias)) {
+            sl::fileremove(path)
+            return 4
+        }
+        i = i + 1
+    }
+    sl::fileremove(path)
+    return 0
+}

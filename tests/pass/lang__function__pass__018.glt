@@ -2,7 +2,7 @@
 // expect output
 // yes
 
-@cond V = 1
+@set V = 1
 
 int main() {
     @if (is_defined("V")) {

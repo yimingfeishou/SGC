@@ -1,0 +1,14 @@
+// lang__generics__pass__139.glt
+// expect output
+// IMPORTED
+
+guide "../support/imported_generic_call_fallback.glt"
+
+struct Collision {
+    int value
+}
+
+int main() {
+    ImportedHolder<int>.Collision()
+    return 0
+}

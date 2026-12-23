@@ -1,0 +1,15 @@
+// lang__union__error__013.glt
+// expect error ER 0080
+
+[nomove] union Raw {
+    int value
+}
+
+void consume(Raw value) {
+}
+
+int main() {
+    Raw value = {1}
+    consume(move(value))
+    return 0
+}

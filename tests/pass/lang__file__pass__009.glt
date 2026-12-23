@@ -1,0 +1,66 @@
+// lang__file__pass__009.glt
+// expect exit 0
+
+guide "file.glt"
+
+int main() {
+    string path = "tests/work/long_line_probe.txt"
+    sl::file* writer = sl::fileopen(path, "wb")
+    if (writer == null) {
+        return 1
+    }
+    char block[1024]
+    int i = 0
+    while (i < 1024) {
+        block[i] = 'x'
+        i = i + 1
+    }
+    i = 0
+    while (i < 512) {
+        if (sl::filewritebytes(writer, block, 1024) != 1024) {
+            sl::fileclose(writer)
+            sl::fileremove(path)
+            return 2
+        }
+        i = i + 1
+    }
+    char nul = '\0'
+    if (sl::filewritebytes(writer, &nul, 1) != 1) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 3
+    }
+    if (sl::filewriteline(writer, "tail") != 5) {
+        sl::fileclose(writer)
+        sl::fileremove(path)
+        return 4
+    }
+    if (!sl::fileclose(writer)) {
+        sl::fileremove(path)
+        return 5
+    }
+    sl::file* reader = sl::fileopen(path, "rb")
+    if (reader == null) {
+        sl::fileremove(path)
+        return 6
+    }
+    string line = sl::filereadline(reader)
+    if (builtin::strlen(line) != 524293) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 7
+    }
+    if (builtin::strcharat(line, 524288) != '\0') {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 8
+    }
+    if (builtin::strcompare(builtin::strsubstr(line, 524289, 4), "tail") != 0) {
+        sl::fileclose(reader)
+        sl::fileremove(path)
+        return 9
+    }
+    sl::fileclose(reader)
+    sl::fileremove(path)
+    return 0
+}

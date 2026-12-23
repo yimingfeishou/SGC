@@ -6,9 +6,9 @@ int add(int a, int b) {
     return a + b
 }
 
-int p(int a, int b)* = &add
+int(int a, int b)* p = &add
 
-void apply(int a, int b, int fn(int, int)*) {
+void apply(int a, int b, int(int, int)* fn) {
     output(fn(a, b))
 }
 

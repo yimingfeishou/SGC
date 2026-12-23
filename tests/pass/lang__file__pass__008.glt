@@ -4,20 +4,22 @@
 // [line one]
 // type something: read=[typed text] len=10
 
+guide "file.glt"
+
 int main() {
     string path = "tests/work/str_io_probe.txt"
-    file* handle = builtin::fileopen(path, "w")
+    sl::file* handle = sl::fileopen(path, "w")
     if (handle == null) {
         output("open failed\n")
         return 1
     }
-    int written = builtin::strwritefile(handle, "line one\n")
-    builtin::fileclose(handle)
+    int written = sl::filewrite(handle, "line one\n")
+    sl::fileclose(handle)
     output(written, "\n")
-    file* reader = builtin::fileopen(path, "r")
-    string line = builtin::filereadline(reader)
+    sl::file* reader = sl::fileopen(path, "r")
+    string line = sl::filereadline(reader)
     output("[", line, "]\n")
-    builtin::fileclose(reader)
+    sl::fileclose(reader)
     output("type something: ")
     string typed = builtin::strread()
     output("read=[", typed, "] len=", builtin::strlen(typed), "\n")

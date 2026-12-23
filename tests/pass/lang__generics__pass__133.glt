@@ -1,0 +1,32 @@
+// lang__generics__pass__133.glt
+// expect output
+// 0 false true
+
+struct Pair {
+    int x
+    int y
+}
+
+generic Probe<T> {
+    int missing_then_invalid() {
+        const if (T.has_member<"missing", 5>) {
+            return 1
+        } const else {
+            return 0
+        }
+    }
+
+    bool existing_then_invalid() {
+        return T.has_member<"x", 5>
+    }
+
+    bool all_existing() {
+        return T.has_member<"x", "y">
+    }
+}
+
+int main() {
+    Probe<Pair>
+    output(missing_then_invalid(), " ", existing_then_invalid(), " ", all_existing())
+    return 0
+}

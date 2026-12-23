@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include "export_manifest.hpp"
 #include "../common/diagnostics.hpp"
 #include "../common/token.hpp"
 #include "../codegen/codegen.hpp"
@@ -22,6 +23,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <unordered_set>
@@ -205,12 +207,12 @@ namespace {
             }
             if (token.type != TokenType::Keyword_Guide) { continue; }
             Token literal = lexer.next_token();
-            if (literal.type != TokenType::StringLiteral) { continue; }
-            std::string text(literal.lexeme);
-
-            if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
-                text = text.substr(1, text.size() - 2);
+            if (literal.type != TokenType::StringLiteral) {
+                continue;
             }
+            if (!is_quoted_string_lexeme(literal.lexeme)) { break; }
+            std::string text(
+                literal.lexeme.substr(1, literal.lexeme.size() - 2));
 
             references.emplace_back(std::move(text), token.location);
         }
@@ -292,6 +294,45 @@ namespace {
             return 2;
         }
 
+        if (options.export_list_count > 1) {
+            std::cerr << "sgc: --export-list may only be specified once\n";
+            return 2;
+        }
+
+        if (options.export_file_count > 1) {
+            std::cerr << "sgc: --export-file may only be specified once\n";
+            return 2;
+        }
+
+        if (options.export_list.has_value() &&
+            options.export_file.has_value()) {
+            std::cerr
+                << "sgc: --export-list and --export-file cannot be combined\n";
+            return 2;
+        }
+
+        ExportPolicy export_policy;
+
+        if (options.export_list.has_value()) {
+            ExportParseResult parsed =
+                parse_export_list(*options.export_list);
+            if (!parsed.ok) {
+                std::cerr << format_export_diagnostic(parsed.diagnostic)
+                          << '\n';
+                return 2;
+            }
+            export_policy = std::move(parsed.policy);
+        } else if (options.export_file.has_value()) {
+            ExportParseResult parsed =
+                parse_export_file(*options.export_file);
+            if (!parsed.ok) {
+                std::cerr << format_export_diagnostic(parsed.diagnostic)
+                          << '\n';
+                return 2;
+            }
+            export_policy = std::move(parsed.policy);
+        }
+
         if (options.input.empty()) {
             std::cerr << "sgc: no input file; use --input <file>\n";
             return pal::exit_failure_code();
@@ -352,8 +393,10 @@ namespace {
             LoadedSource ls;
             ls.canonical_path = canonical;
 
-            std::cout << (options.check_only ? "checking " : "compiling ")
-                      << pal::to_utf8(canonical.wstring()) << "\n";
+            if (!options.quiet) {
+                std::cout << (options.check_only ? "checking " : "compiling ")
+                          << pal::to_utf8(canonical.wstring()) << "\n";
+            }
 
             auto guide_lookup = [&](const std::string& reference)
                 -> std::optional<Parser::DeclaredNames> {
@@ -561,7 +604,9 @@ namespace {
             &diag, options.debug_symbols_level,
             emit_entry_point,
             options.runtime_link_mode == RuntimeLinkMode::None,
-            options.gallt_abi);
+            options.gallt_abi,
+            &checker.constexpr_aggregate_initializers(),
+            &export_policy);
         generator.generate();
 
         if (diag.has_errors()) {
@@ -571,6 +616,35 @@ namespace {
                 ", artifact emission and linking skipped");
             diag.print_all(std::cerr);
             return pal::exit_failure_code();
+        }
+
+        if (!generator.export_validation_errors().empty()) {
+            for (const ExportValidationError& error :
+                generator.export_validation_errors()) {
+                const ExportEntry* entry =
+                    export_policy.find(error.symbol);
+                if (entry != nullptr) {
+                    std::cerr << format_export_diagnostic(
+                        make_export_validation_diagnostic(*entry, error.kind))
+                              << '\n';
+                }
+            }
+            return 2;
+        }
+
+        if (output_kind == OutputKind::Executable &&
+            !generator.visible_export_symbols().empty() &&
+            !pal::executable_supports_dynamic_exports(
+                options.linker_mode == LinkerMode::Static)) {
+            const ExportEntry* entry = export_policy.find(
+                generator.visible_export_symbols().front());
+            if (entry != nullptr) {
+                std::cerr << format_export_diagnostic(
+                    make_export_validation_diagnostic(*entry,
+                        ExportValidationErrorKind::InvalidLinkageAttribute))
+                          << '\n';
+            }
+            return 2;
         }
 
         if (options.check_only) {
@@ -651,12 +725,26 @@ namespace {
             tool_args.push_back("-Wl,--enable-new-dtags,-rpath,$ORIGIN");
         }
 
-        if (output_kind == OutputKind::DynamicLibrary) {
-            tool_args.insert(tool_args.begin() + 2, "-shared");
+        if (output_kind != OutputKind::StaticLibrary) {
+            if (output_kind == OutputKind::DynamicLibrary) {
+                tool_args.insert(tool_args.begin() + 2, "-shared");
+            }
 
-            const std::vector<std::string> export_arguments =
-                pal::dynamic_library_export_arguments(
-                    generator.exported_functions());
+            std::vector<std::string> export_arguments;
+            bool export_arguments_ok = true;
+            if (output_kind == OutputKind::DynamicLibrary) {
+                export_arguments_ok = pal::dynamic_library_export_arguments(
+                    generator.visible_export_symbols(), export_arguments);
+            } else {
+                export_arguments_ok = pal::executable_dynamic_export_arguments(
+                    generator.visible_export_symbols(),
+                    options.linker_mode == LinkerMode::Static,
+                    export_arguments);
+            }
+            if (!export_arguments_ok) {
+                std::cerr << "sgc: cannot create temporary export configuration\n";
+                return pal::exit_failure_code();
+            }
             tool_args.insert(tool_args.end(), export_arguments.begin(),
                 export_arguments.end());
         }
@@ -808,6 +896,10 @@ namespace {
                 tool_args.push_back("none");
 
                 for (const std::string& library : resolved_libraries) {
+                    if (!options.quiet) {
+                        std::cout << "linking "
+                                  << pal::canonical_path(library) << "\n";
+                    }
                     tool_args.push_back(library);
                 }
             }

@@ -1,0 +1,26 @@
+// lang__emit_generic__pass__011.glt
+// expect output
+// nested
+
+guide "sl.glt"
+
+namespace outer {
+    namespace inner {
+        generic helper_generic<T> {
+            string label() {
+                return "nested"
+            }
+        }
+
+        generic wrapper_generic<T> {
+            emit "string wrapped() {\n"
+            emit "    return helper_generic<T>.label()\n"
+            emit "}\n"
+        }
+    }
+}
+
+int main() {
+    output(outer::inner::wrapper_generic<int>.wrapped(), "\n")
+    return 0
+}

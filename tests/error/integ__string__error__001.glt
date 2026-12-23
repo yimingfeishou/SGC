@@ -1,5 +1,5 @@
 // integ__string__error__001.glt
-// expect error ER 0100
+// expect error ER 0094
 
 generic Bad<T> {
     emit "clib(\"missing.lib\")\n"

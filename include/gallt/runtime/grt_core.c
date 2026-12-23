@@ -5,38 +5,6 @@
 #include <string.h>
 #include <errno.h>
 
-#if defined(_WIN32)
-#include <direct.h>
-#define GALLT_PLATFORM_MKDIR(path) _mkdir(path)
-#define GALLT_PLATFORM_RMDIR(path) _rmdir(path)
-#else
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-#define GALLT_PLATFORM_MKDIR(path) mkdir((path), 0755)
-#define GALLT_PLATFORM_RMDIR(path) rmdir(path)
-#endif
-
-static void gallt_platform_file_mode(const char* mode, char* out, size_t size) {
-    size_t n = 0;
-
-    if (mode == NULL || out == NULL || size == 0) {
-        if (out != NULL && size > 0) { out[0] = '\0'; }
-        return;
-    }
-#if defined(_WIN32)
-    for (size_t i = 0; mode[i] != '\0' && n + 1 < size; ++i) {
-        out[n++] = mode[i];
-    }
-#else
-    for (size_t i = 0; mode[i] != '\0' && n + 1 < size; ++i) {
-        if (mode[i] == 'b') { continue; }
-        out[n++] = mode[i];
-    }
-#endif
-    out[n] = '\0';
-}
-
 typedef struct gallt_string {
     int64_t length;
     int64_t capacity;
@@ -94,6 +62,12 @@ void gallt_string_init(gallt_string* out, const char* data, int64_t len) {
     if (out != NULL) {
         *out = gallt_string_from_bytes_impl(data == NULL ? "" : data, len);
     }
+}
+
+void gallt_string_from_cstr(gallt_string* out, const char* data) {
+    if (out == NULL) { return; }
+    int64_t len = data == NULL ? 0 : (int64_t)strlen(data);
+    *out = gallt_string_from_bytes_impl(data == NULL ? "" : data, len);
 }
 
 void gallt_string_assign(gallt_string* dest, const gallt_string* src) {

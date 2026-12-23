@@ -1,0 +1,51 @@
+// sl__pointer__pass__002.glt
+// expect output
+// 3 false false false
+// 2 0
+// 1 true
+// 1 true true
+// 1
+
+guide "pointer.glt"
+access namespace sl
+
+int destroyed = 0
+
+struct Payload {
+    int value
+
+    constructor (int input) {
+        value = input
+    }
+
+    destructor () {
+        destroyed = destroyed + 1
+    }
+}
+
+int main() {
+    shared_ptr_generic<Payload>
+    shared_ptr first
+    Payload* raw = construct Payload(42)
+    if (!shared_ptr_generic<Payload>.reset(&first, raw)) {
+        destruct raw
+        return 1
+    }
+    shared_ptr second = first
+    weak_ptr_generic<Payload>
+    weak_ptr observer = weak_ptr(&first)
+    shared_ptr locked
+    weak_ptr_generic<Payload>.lock(&observer, &locked)
+    output(shared_ptr_generic<Payload>.use_count(&first), " ", shared_ptr_generic<Payload>.unique(&first), " ", weak_ptr_generic<Payload>.expired(&observer), " ", shared_ptr_generic<Payload>.empty(&locked), "\n")
+    shared_ptr_generic<Payload>.reset(&second)
+    output(shared_ptr_generic<Payload>.use_count(&first), " ", destroyed, "\n")
+    shared_ptr_generic<Payload>.reset(&locked)
+    output(shared_ptr_generic<Payload>.use_count(&first), " ", shared_ptr_generic<Payload>.unique(&first), "\n")
+    shared_ptr_generic<Payload>.reset(&first)
+    shared_ptr after
+    weak_ptr_generic<Payload>.lock(&observer, &after)
+    output(destroyed, " ", weak_ptr_generic<Payload>.expired(&observer), " ", shared_ptr_generic<Payload>.empty(&after), "\n")
+    weak_ptr_generic<Payload>.reset(&observer)
+    output(destroyed, "\n")
+    return 0
+}

@@ -21,8 +21,16 @@ namespace gallt {
         bool retry_unresolved(AST::Program* program);
 
         bool lower_new_top_levels(std::vector<std::unique_ptr<AST::TopLevel>>& nodes);
+        bool lower_new_top_levels(
+            std::vector<std::unique_ptr<AST::TopLevel>>& nodes,
+            const std::string& namespace_context,
+            bool register_namespace_members = false);
         bool rewrite_new_generated_top_level(AST::TopLevel* node);
+        bool rewrite_new_generated_top_level(
+            AST::TopLevel* node, const std::string& namespace_context);
         bool rewrite_new_generated_statement(AST::Statement* node);
+        std::string namespace_context_for_generic(
+            const std::string& internal_generic_name) const;
 
         std::vector<std::string> access_names(
             const AST::AccessNamespaceStatement* node) const;

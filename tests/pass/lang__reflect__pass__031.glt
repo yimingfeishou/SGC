@@ -1,6 +1,6 @@
 // lang__reflect__pass__031.glt
 // expect output
-// int callback(int, int)*
+// int(int, int)* callback
 // int matrix[3][4]
 // int(int)* callbacks[2][3]
 // int* pointers[2][3]
@@ -10,17 +10,17 @@
 // int(int)*[2][3]
 // int*[2][3]
 // int(int)* *[2]
-// int callback(int, int)*
+// int(int, int)* callback
 
 struct Shapes {
-    int callback(int, int)*
+    int(int, int)* callback
     int matrix[3][4]
     int(int)* callbacks[2][3]
     int* pointers[2][3]
     int(int)* * function_pointer_pointers[2]
 }
 
-int apply(int callback(int, int)*) {
+int apply(int(int, int)* callback) {
     return callback(1, 2)
 }
 

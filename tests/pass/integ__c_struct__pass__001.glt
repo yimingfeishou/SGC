@@ -1,0 +1,65 @@
+// integ__c_struct__pass__001.glt
+// expect output
+// ok
+
+clib("c_struct_provider.lib")
+
+struct P8 {
+    int* p
+}
+
+struct P16 {
+    int* a
+    int* b
+}
+
+struct DD16 {
+    double a
+    double b
+}
+
+struct I24 {
+    lint a
+    lint b
+    lint c
+}
+
+extern P8 make_p8 from c_struct_provider (int* p)
+extern int* get_p8_p from c_struct_provider (P8 value)
+extern P16 make_p16 from c_struct_provider (int* a, int* b)
+extern int* get_p16_a from c_struct_provider (P16 value)
+extern DD16 make_dd16 from c_struct_provider (double a, double b)
+extern int check_dd16 from c_struct_provider (DD16 value)
+extern I24 make_i24 from c_struct_provider (lint a, lint b, lint c)
+extern lint sum_i24 from c_struct_provider (I24 value)
+
+int main() {
+    int first = 11
+    int second = 22
+
+    P8 p8 = make_p8(&first)
+    if (p8.p != &first) { return 1 }
+    if (get_p8_p(p8) != &first) { return 2 }
+
+    P16 p16 = make_p16(&first, &second)
+    if (get_p16_a(p16) != &first) { return 3 }
+
+    DD16 dd16 = make_dd16(1.5, 2.5)
+    if (check_dd16(dd16) != 1) { return 4 }
+
+    I24 i24 = make_i24(10, 20, 30)
+    if (sum_i24(i24) != 60) { return 5 }
+
+    P8(int*)* fp_make_p8 = &make_p8
+    P8 indirect_p8 = fp_make_p8(&second)
+    if (indirect_p8.p != &second) { return 6 }
+
+    P16(int*, int*)* fp_make_p16 = &make_p16
+    if (get_p16_a(fp_make_p16(&first, &second)) != &first) { return 7 }
+
+    lint(I24)* fp_sum_i24 = &sum_i24
+    if (fp_sum_i24(i24) != 60) { return 8 }
+
+    output("ok\n")
+    return 0
+}

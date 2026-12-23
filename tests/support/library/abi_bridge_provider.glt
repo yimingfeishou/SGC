@@ -1,0 +1,15 @@
+export int add(int a, int b) {
+    return a + b
+}
+
+export bool provider_matches(int(int, int)* p) {
+    return p == &add
+}
+
+export int text_length(string text) {
+    return builtin::strlen(text)
+}
+
+export string echo(string text) {
+    return text
+}

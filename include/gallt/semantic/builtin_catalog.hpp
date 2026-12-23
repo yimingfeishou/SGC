@@ -13,24 +13,17 @@ namespace gallt {
         inline constexpr std::string_view kInternalNamespacePrefix = "builtin$";
 
         enum class BuiltinFamily {
-            File,
             String,
         };
 
         enum class BuiltinParameterKind {
-            FileHandle,
-            Buffer,
             IntValue,
-            SizeValue,
             StringValue,
-            TextValue,
-            SeekOrigin,
             StringPointer,
             CharValue,
         };
 
         enum class BuiltinResultKind {
-            FileHandlePointer,
             Bool,
             Int,
             Char,
@@ -45,32 +38,6 @@ namespace gallt {
             BuiltinResultKind result;
             std::string_view runtime_symbol;
             bool wrapper;
-        };
-
-        inline constexpr BuiltinParameterKind kFileHandleParameter[] = {
-            BuiltinParameterKind::FileHandle,
-        };
-
-        inline constexpr BuiltinParameterKind kFileReadParameters[] = {
-            BuiltinParameterKind::FileHandle,
-            BuiltinParameterKind::Buffer,
-            BuiltinParameterKind::SizeValue,
-        };
-
-        inline constexpr BuiltinParameterKind kFileWriteParameters[] = {
-            BuiltinParameterKind::FileHandle,
-            BuiltinParameterKind::TextValue,
-        };
-
-        inline constexpr BuiltinParameterKind kFilePutcParameters[] = {
-            BuiltinParameterKind::FileHandle,
-            BuiltinParameterKind::IntValue,
-        };
-
-        inline constexpr BuiltinParameterKind kFileSeekParameters[] = {
-            BuiltinParameterKind::FileHandle,
-            BuiltinParameterKind::IntValue,
-            BuiltinParameterKind::SeekOrigin,
         };
 
         inline constexpr BuiltinParameterKind kStringValueParameter[] = {
@@ -115,33 +82,7 @@ namespace gallt {
             BuiltinParameterKind::IntValue,
         };
 
-        inline constexpr BuiltinParameterKind kStringWriteFileParameters[] = {
-            BuiltinParameterKind::FileHandle,
-            BuiltinParameterKind::StringValue,
-        };
-
         inline constexpr BuiltinFunctionInfo kBuiltinFunctions[] = {
-            { "fileopen", BuiltinFamily::File, kTwoStringParameters, BuiltinResultKind::FileHandlePointer, "@gallt_file_open", false },
-            { "fileclose", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Bool, "@gallt_file_close", false },
-            { "fileflush", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Bool, "@gallt_file_flush", false },
-            { "fileread", BuiltinFamily::File, kFileReadParameters, BuiltinResultKind::Int, "@gallt_file_read", false },
-            { "filewrite", BuiltinFamily::File, kFileWriteParameters, BuiltinResultKind::Int, "@gallt_file_write", false },
-            { "filewritebytes", BuiltinFamily::File, kFileReadParameters, BuiltinResultKind::Int, "@gallt_file_write_bytes", false },
-            { "filegetc", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Int, "@gallt_file_getc", false },
-            { "fileputc", BuiltinFamily::File, kFilePutcParameters, BuiltinResultKind::Int, "@gallt_file_putc", false },
-            { "filereadline", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::String, "", true },
-            { "filewriteline", BuiltinFamily::File, kFileWriteParameters, BuiltinResultKind::Int, "@gallt_file_writeline", false },
-            { "fileseek", BuiltinFamily::File, kFileSeekParameters, BuiltinResultKind::Bool, "@gallt_file_seek", false },
-            { "filetell", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Int, "@gallt_file_tell", false },
-            { "fileeof", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Bool, "@gallt_file_eof", false },
-            { "fileerror", BuiltinFamily::File, kFileHandleParameter, BuiltinResultKind::Int, "@gallt_file_error", false },
-            { "fileremove", BuiltinFamily::File, kStringValueParameter, BuiltinResultKind::Bool, "@gallt_file_remove", false },
-            { "filerename", BuiltinFamily::File, kTwoStringParameters, BuiltinResultKind::Bool, "@gallt_file_rename", false },
-            { "fileexists", BuiltinFamily::File, kStringValueParameter, BuiltinResultKind::Bool, "@gallt_file_exists", false },
-            { "filesize", BuiltinFamily::File, kStringValueParameter, BuiltinResultKind::Int, "@gallt_file_size", false },
-            { "filecopy", BuiltinFamily::File, kTwoStringParameters, BuiltinResultKind::Bool, "@gallt_file_copy", false },
-            { "filemkdir", BuiltinFamily::File, kStringValueParameter, BuiltinResultKind::Bool, "@gallt_file_mkdir", false },
-            { "fileremovedir", BuiltinFamily::File, kStringValueParameter, BuiltinResultKind::Bool, "@gallt_file_removedir", false },
             { "strlen", BuiltinFamily::String, kStringValueParameter, BuiltinResultKind::Int, "@gallt_string_length", false },
             { "strconcat", BuiltinFamily::String, kTwoStringParameters, BuiltinResultKind::String, "", true },
             { "strcopy", BuiltinFamily::String, kStringValueParameter, BuiltinResultKind::String, "", true },
@@ -160,7 +101,6 @@ namespace gallt {
             { "strsplitget", BuiltinFamily::String, kStringSplitGetParameters, BuiltinResultKind::String, "", true },
             { "strread", BuiltinFamily::String, {}, BuiltinResultKind::String, "", true },
             { "strwrite", BuiltinFamily::String, kStringValueParameter, BuiltinResultKind::Void, "@gallt_string_write", false },
-            { "strwritefile", BuiltinFamily::String, kStringWriteFileParameters, BuiltinResultKind::Int, "@gallt_string_write_file", false },
         };
 
         inline const BuiltinFunctionInfo* find_function(
@@ -198,10 +138,8 @@ namespace gallt {
         }
 
         inline bool has_side_effect(std::string_view name) {
-            return is_family(name, BuiltinFamily::File) ||
-                name == "strmove" || name == "strsetchar" ||
-                name == "strread" || name == "strwrite" ||
-                name == "strwritefile";
+            return name == "strmove" || name == "strsetchar" ||
+                name == "strread" || name == "strwrite";
         }
 
         inline bool is_constexpr_callable(std::string_view name) {
@@ -211,18 +149,9 @@ namespace gallt {
 
         inline AST::Type parameter_type(BuiltinParameterKind kind) {
             switch (kind) {
-            case BuiltinParameterKind::FileHandle:
-                return AST::Type::make_pointer(
-                    std::make_shared<AST::Type>(AST::Type::make_file()));
-            case BuiltinParameterKind::Buffer:
-                return AST::Type::make_pointer(
-                    std::make_shared<AST::Type>(AST::Type::make_void()));
             case BuiltinParameterKind::IntValue:
-            case BuiltinParameterKind::SizeValue:
-            case BuiltinParameterKind::SeekOrigin:
                 return AST::Type::make_int();
             case BuiltinParameterKind::StringValue:
-            case BuiltinParameterKind::TextValue:
                 return AST::Type::make_string();
             case BuiltinParameterKind::StringPointer:
                 return AST::Type::make_pointer(
@@ -235,9 +164,6 @@ namespace gallt {
 
         inline AST::Type result_type(BuiltinResultKind kind) {
             switch (kind) {
-            case BuiltinResultKind::FileHandlePointer:
-                return AST::Type::make_pointer(
-                    std::make_shared<AST::Type>(AST::Type::make_file()));
             case BuiltinResultKind::Bool:
                 return AST::Type::make_bool();
             case BuiltinResultKind::Int:

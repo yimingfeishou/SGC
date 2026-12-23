@@ -1,0 +1,40 @@
+// integ__abi__pass__005.glt
+// expect output
+// true true true 5 world direct
+
+clib("callback_identity_provider.lib")
+
+struct Payload {
+    int value
+
+    copy_constructor (Payload* other) {
+        value = other->value
+    }
+
+    destructor () {
+        return
+    }
+}
+
+extern int text_length from callback_identity_provider (string text)
+extern bool matches_length from callback_identity_provider (int(string)* p)
+extern string echo from callback_identity_provider (string text)
+extern bool matches_echo from callback_identity_provider (string(string)* p)
+extern int observe from callback_identity_provider (Payload value)
+extern bool matches_observe from callback_identity_provider (int(Payload)* p)
+
+int main() {
+    int(string)* length = &text_length
+    bool same_length = matches_length(length)
+    string(string)* echo_pointer = &echo
+    bool same_echo = matches_echo(echo_pointer)
+    int(Payload)* observe_pointer = &observe
+    bool same_observe = matches_observe(observe_pointer)
+    Payload payload = {9}
+    int observed = observe_pointer(payload)
+    string echoed = echo_pointer("world")
+    string direct = echo("direct")
+    if (observed != 9) { return 2 }
+    output(same_length, " ", same_echo, " ", same_observe, " ", text_length("hello"), " ", echoed, " ", direct, "\n")
+    return 0
+}

@@ -1,5 +1,5 @@
 // lang__namespace__error__007.glt
-// expect error ER 0092
+// expect error ER 0086
 
 int main() {
     zz::Box b = {1}

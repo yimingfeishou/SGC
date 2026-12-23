@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -59,8 +60,15 @@ namespace gallt {
         }
 
         long long load_integer(const ConstexprValue& value) {
-            return value.type.is_floating()
-                ? static_cast<long long>(value.float_value) : value.int_value;
+            if (!value.type.is_floating()) { return value.int_value; }
+            if (!std::isfinite(value.float_value) ||
+                value.float_value < static_cast<double>(
+                    std::numeric_limits<long long>::min()) ||
+                value.float_value >= static_cast<double>(
+                    std::numeric_limits<long long>::max())) {
+                return 0;
+            }
+            return static_cast<long long>(value.float_value);
         }
 
         double load_floating(const ConstexprValue& value) {
@@ -106,7 +114,14 @@ namespace gallt {
         ConstexprValue value;
         value.type = type;
         value.float_value = number;
-        value.int_value = static_cast<long long>(number);
+        value.int_value = 0;
+        if (std::isfinite(number) &&
+            number >= static_cast<double>(
+                std::numeric_limits<long long>::min()) &&
+            number < static_cast<double>(
+                std::numeric_limits<long long>::max())) {
+            value.int_value = static_cast<long long>(number);
+        }
         return value;
     }
 
@@ -160,15 +175,51 @@ namespace gallt {
         return value;
     }
 
+    ConstexprValue ConstexprValue::make_address(std::string address,
+        bool is_function) {
+        ConstexprValue value;
+        value.type = Type::make_pointer(
+            std::make_shared<Type>(Type::make_void()));
+        value.address_value = std::move(address);
+        value.is_address = true;
+        value.address_is_function = is_function;
+        return value;
+    }
+
+    std::string_view constexpr_failure_reason_text(
+        ConstexprFailureReason reason) {
+        switch (reason) {
+        case ConstexprFailureReason::InvalidOperation:
+            return "invalid operation for the concrete operand values";
+        case ConstexprFailureReason::InvalidEvaluationState:
+            return "invalid object or subscript state during evaluation";
+        case ConstexprFailureReason::MissingValue:
+            return "control reached the end of a non-void compile-time function";
+        case ConstexprFailureReason::ConversionFailure:
+            return "evaluated value cannot be represented as the declared type";
+        case ConstexprFailureReason::None:
+            return "";
+        }
+        return "";
+    }
+
     bool ConstexprValue::as_bool() const {
+        if (is_address) { return true; }
         if (type.is_floating()) { return float_value != 0.0; }
         if (type.kind == TypeKind::String) { return !string_value.empty(); }
         return int_value != 0;
     }
 
     long long ConstexprValue::as_integer() const {
-        return type.is_floating() ? static_cast<long long>(float_value)
-                                  : int_value;
+        if (!type.is_floating()) { return int_value; }
+        if (!std::isfinite(float_value) ||
+            float_value < static_cast<double>(
+                std::numeric_limits<long long>::min()) ||
+            float_value >= static_cast<double>(
+                std::numeric_limits<long long>::max())) {
+            return 0;
+        }
+        return static_cast<long long>(float_value);
     }
 
     double ConstexprValue::as_floating() const {
@@ -180,9 +231,22 @@ namespace gallt {
     }
 
     bool ConstexprInterpreter::fail(ConstexprFailure failure) {
+        return fail(failure, ConstexprFailureReason::None);
+    }
+
+    bool ConstexprInterpreter::fail(ConstexprFailureReason reason) {
+        return fail(ConstexprFailure::Unsupported, reason);
+    }
+
+    bool ConstexprInterpreter::fail(ConstexprFailure failure,
+        ConstexprFailureReason reason) {
         if (failure_ == ConstexprFailure::None ||
             failure == ConstexprFailure::LimitExceeded) {
             failure_ = failure;
+        }
+        if (failure_reason_ == ConstexprFailureReason::None &&
+            reason != ConstexprFailureReason::None) {
+            failure_reason_ = reason;
         }
         return false;
     }
@@ -308,8 +372,17 @@ namespace gallt {
         if (type.is_integer()) {
             if (value.type.kind == TypeKind::String) { return false; }
             if (!value.type.is_arithmetic()) { return false; }
-            const long long number = value.type.is_floating()
-                ? static_cast<long long>(value.float_value) : value.int_value;
+            long long number = value.int_value;
+            if (value.type.is_floating()) {
+                if (!std::isfinite(value.float_value) ||
+                    value.float_value < static_cast<double>(
+                        std::numeric_limits<long long>::min()) ||
+                    value.float_value >= static_cast<double>(
+                        std::numeric_limits<long long>::max())) {
+                    return false;
+                }
+                number = static_cast<long long>(value.float_value);
+            }
             out = ConstexprValue::make_integer(wrap_integer(number, type.kind), type);
             return true;
         }
@@ -502,11 +575,11 @@ namespace gallt {
 
         if (op == ArithmeticOp::Add && (left.type.kind == TypeKind::String ||
             right.type.kind == TypeKind::String)) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         if (!left.type.is_arithmetic() || !right.type.is_arithmetic()) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         if (result_type.is_floating()) {
@@ -519,11 +592,9 @@ namespace gallt {
             case ArithmeticOp::Subtract: result = a - b; break;
             case ArithmeticOp::Multiply: result = a * b; break;
             case ArithmeticOp::Divide:
-                if (b == 0.0) { return fail(ConstexprFailure::Unsupported); }
                 result = a / b;
                 break;
             case ArithmeticOp::Remainder:
-                if (b == 0.0) { return fail(ConstexprFailure::Unsupported); }
                 result = std::fmod(a, b);
                 break;
             case ArithmeticOp::Power:
@@ -544,7 +615,9 @@ namespace gallt {
         case ArithmeticOp::Subtract: result = a - b; break;
         case ArithmeticOp::Multiply: result = a * b; break;
         case ArithmeticOp::Divide:
-            if (b == 0) { return fail(ConstexprFailure::Unsupported); }
+            if (b == 0) {
+                return fail(ConstexprFailureReason::InvalidOperation);
+            }
             if (result_type.is_unsigned_integer()) {
                 result = static_cast<long long>(
                     static_cast<unsigned long long>(a) /
@@ -554,12 +627,14 @@ namespace gallt {
             }
             break;
         case ArithmeticOp::Remainder:
-            if (b == 0) { return fail(ConstexprFailure::Unsupported); }
+            if (b == 0) {
+                return fail(ConstexprFailureReason::InvalidOperation);
+            }
             result = a % b;
             break;
         case ArithmeticOp::Power: {
             if (b < 0) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
 
             if (static_cast<std::uint64_t>(b) > max_integer_exponent_) {
@@ -585,11 +660,26 @@ namespace gallt {
         ConstexprValue& out) {
         bool result = false;
 
+        if (left.is_address || right.is_address) {
+            if (!left.is_address || !right.is_address) {
+                return fail(ConstexprFailureReason::InvalidOperation);
+            }
+            if (op == CompareOp::Equal || op == CompareOp::NotEqual) {
+                const bool equal =
+                    left.address_is_function == right.address_is_function &&
+                    left.address_value == right.address_value;
+                out = ConstexprValue::make_bool(
+                    op == CompareOp::Equal ? equal : !equal);
+                return true;
+            }
+            return fail(ConstexprFailureReason::InvalidOperation);
+        }
+
         if (left.type.kind == TypeKind::String ||
             right.type.kind == TypeKind::String) {
             if (left.type.kind != TypeKind::String ||
                 right.type.kind != TypeKind::String) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
 
             const int order = left.string_value.compare(right.string_value);
@@ -608,7 +698,7 @@ namespace gallt {
         }
 
         if (!left.type.is_arithmetic() || !right.type.is_arithmetic()) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         if (left.type.is_floating() || right.type.is_floating()) {
@@ -645,7 +735,7 @@ namespace gallt {
         const ConstexprValue& left, const ConstexprValue& right,
         ConstexprValue& out) {
         if (!left.type.is_integer() || !right.type.is_integer()) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         const AST::Type result_type = arithmetic_result_type(left, right);
@@ -668,12 +758,12 @@ namespace gallt {
         const ConstexprValue& left, const ConstexprValue& right,
         ConstexprValue& out) {
         if (!left.type.is_integer() || !right.type.is_integer()) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         const long long count = right.int_value;
         if (count < 0 || count >= 64) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         AST::Type result_type = left.type;
@@ -704,13 +794,13 @@ namespace gallt {
         switch (static_cast<UnaryExpression::Operator>(op)) {
         case UnaryExpression::Operator::UnaryPlus:
             if (!operand.type.is_arithmetic()) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
             out = wrap_numeric(operand);
             return true;
         case UnaryExpression::Operator::UnaryMinus: {
             if (!operand.type.is_arithmetic()) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
             if (operand.type.is_floating()) {
                 out = ConstexprValue::make_floating(-operand.as_floating(),
@@ -725,20 +815,20 @@ namespace gallt {
         case UnaryExpression::Operator::LogicalNot:
             if (!operand.type.is_arithmetic() &&
                 operand.type.kind != TypeKind::String) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
             out = ConstexprValue::make_bool(!operand.as_bool());
             return true;
         case UnaryExpression::Operator::BitwiseNot:
             if (!operand.type.is_integer()) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidOperation);
             }
             out = ConstexprValue::make_integer(
                 wrap_integer(~operand.int_value, operand.type.kind),
                 operand.type);
             return true;
         default:
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
     }
 
@@ -789,7 +879,7 @@ namespace gallt {
                         current_function->parameters[i], converted)) {
                     scopes_.pop_back();
                     --call_depth_;
-                    return fail(ConstexprFailure::Unsupported);
+                    return fail(ConstexprFailureReason::ConversionFailure);
                 }
 
                 scopes_.back()[name] = std::move(converted);
@@ -818,7 +908,7 @@ namespace gallt {
                     out = std::move(converted);
                     return true;
                 }
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::ConversionFailure);
             }
 
             if (current_function->return_type.kind == TypeKind::Void) {
@@ -826,7 +916,7 @@ namespace gallt {
                 return true;
             }
 
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::MissingValue);
         }
     }
 
@@ -1012,12 +1102,14 @@ namespace gallt {
             ConstexprValue right;
             if (!eval(assignment->right.get(), right)) { return false; }
             ConstexprValue* target = lvalue(assignment->left.get());
-            if (target == nullptr) { return fail(ConstexprFailure::Unsupported); }
+            if (target == nullptr) {
+                return fail(ConstexprFailureReason::InvalidEvaluationState);
+            }
 
             if (assignment->op == AssignmentExpression::Operator::Assign) {
                 ConstexprValue converted;
                 if (!coerce(right, target->type, converted)) {
-                    return fail(ConstexprFailure::Unsupported);
+                    return fail(ConstexprFailureReason::ConversionFailure);
                 }
                 *target = std::move(converted);
                 out = *target;
@@ -1086,7 +1178,7 @@ namespace gallt {
 
             ConstexprValue converted;
             if (!coerce(result, target->type, converted)) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::ConversionFailure);
             }
             *target = std::move(converted);
             out = *target;
@@ -1298,7 +1390,10 @@ namespace gallt {
             if (expression->op == UnaryExpression::Operator::Increment ||
                 expression->op == UnaryExpression::Operator::Decrement) {
                 ConstexprValue* target = lvalue(expression->operand.get());
-                if (target == nullptr) { return fail(ConstexprFailure::Unsupported); }
+                if (target == nullptr) {
+                    return fail(
+                        ConstexprFailureReason::InvalidEvaluationState);
+                }
                 ConstexprValue result;
                 if (!apply_arithmetic(
                     expression->op == UnaryExpression::Operator::Increment
@@ -1309,10 +1404,24 @@ namespace gallt {
                 }
                 ConstexprValue converted;
                 if (!coerce(result, target->type, converted)) {
-                    return fail(ConstexprFailure::Unsupported);
+                    return fail(ConstexprFailureReason::ConversionFailure);
                 }
                 *target = std::move(converted);
                 out = *target;
+                return true;
+            }
+
+            if (expression->op == UnaryExpression::Operator::AddressOf) {
+                std::string address;
+                bool is_function = false;
+                if (!host_.lookup_address ||
+                    !host_.lookup_address(expression->operand.get(), address,
+                        is_function)) {
+                    return fail(
+                        ConstexprFailureReason::InvalidEvaluationState);
+                }
+                out = ConstexprValue::make_address(std::move(address),
+                    is_function);
                 return true;
             }
 
@@ -1504,13 +1613,13 @@ namespace gallt {
             if (handled) { return true; }
 
             if (base.type.kind != TypeKind::Array) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidEvaluationState);
             }
 
             const long long position = index.as_integer();
             if (position < 0 ||
                 static_cast<std::size_t>(position) >= base.elements.size()) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::InvalidEvaluationState);
             }
 
             out = base.elements[static_cast<std::size_t>(position)];
@@ -1520,7 +1629,9 @@ namespace gallt {
             ConstexprValue base;
             if (!eval(expr->base.get(), base)) { return false; }
             ConstexprValue* member = struct_member(base, expr->member_name);
-            if (member == nullptr) { return fail(ConstexprFailure::Unsupported); }
+            if (member == nullptr) {
+                return fail(ConstexprFailureReason::InvalidEvaluationState);
+            }
             out = *member;
             return true;
         }
@@ -1529,7 +1640,9 @@ namespace gallt {
         case PostfixExpression::Operator::Increment:
         case PostfixExpression::Operator::Decrement: {
             ConstexprValue* target = lvalue(expr->base.get());
-            if (target == nullptr) { return fail(ConstexprFailure::Unsupported); }
+            if (target == nullptr) {
+                return fail(ConstexprFailureReason::InvalidEvaluationState);
+            }
             const ConstexprValue previous = *target;
             ConstexprValue result;
             if (!apply_arithmetic(
@@ -1541,7 +1654,7 @@ namespace gallt {
             }
             ConstexprValue converted;
             if (!coerce(result, target->type, converted)) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::ConversionFailure);
             }
             *target = std::move(converted);
             out = previous;
@@ -1559,7 +1672,7 @@ namespace gallt {
             }
             if (handled) { return true; }
             if (!coerce(base, expr->cast_type, out)) {
-                return fail(ConstexprFailure::Unsupported);
+                return fail(ConstexprFailureReason::ConversionFailure);
             }
             return true;
         }
@@ -1908,7 +2021,7 @@ namespace gallt {
 
         if (!value.type.is_arithmetic() &&
             value.type.kind != TypeKind::String) {
-            return fail(ConstexprFailure::Unsupported);
+            return fail(ConstexprFailureReason::InvalidOperation);
         }
 
         out = value.as_bool();
@@ -1922,7 +2035,10 @@ namespace gallt {
         if (auto* expression = dynamic_cast<const ExpressionInitializer*>(init)) {
             ConstexprValue value;
             if (!eval(expression->expr.get(), value)) { return false; }
-            return coerce(value, type, out);
+            if (coerce(value, type, out)) {
+                return true;
+            }
+            return fail(ConstexprFailureReason::ConversionFailure);
         }
 
         if (auto* array = dynamic_cast<const ArrayInitializer*>(init)) {
@@ -2091,6 +2207,10 @@ namespace gallt {
         }
 
         if (auto* statement = dynamic_cast<const ExpressionStatement*>(stmt)) {
+            if (statement->resolved_as_type ||
+                statement->expr == nullptr) {
+                return control;
+            }
             ConstexprValue value;
             if (!eval(statement->expr.get(), value)) {
                 control.kind = Control::Kind::Break;
@@ -2138,7 +2258,7 @@ namespace gallt {
                     return control;
                 }
                 if (size.as_integer() < 0) {
-                    fail(ConstexprFailure::Unsupported);
+                    fail(ConstexprFailureReason::InvalidOperation);
                     control.kind = Control::Kind::Break;
                     return control;
                 }

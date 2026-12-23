@@ -1,0 +1,20 @@
+// lang__union__pass__015.glt
+// expect output
+// 1 1 0 union
+
+union Empty {}
+
+Empty global_empty
+const Empty global_const
+Empty global_braced = {}
+
+int main() {
+    Empty local_empty
+    Empty local_braced = {}
+    Empty* constructed = construct Empty()
+    destruct constructed
+
+    output(size(Empty), " ", align(Empty), " ")
+    output(reflect<Empty>.field_count, " ", reflect<Empty>.type_category)
+    return 0
+}

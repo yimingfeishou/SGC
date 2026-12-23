@@ -1,5 +1,5 @@
 // lang__generics__error__016.glt
-// expect error ER 0063
+// expect error ER 0057
 
 generic Pair<T, U> {
     struct Pair {

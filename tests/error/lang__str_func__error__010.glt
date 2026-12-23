@@ -1,5 +1,5 @@
 // lang__str_func__error__010.glt
-// expect error ER 0143
+// expect error ER 0137
 
 string runtime_text = "abc"
 int len_of(string s) const {
